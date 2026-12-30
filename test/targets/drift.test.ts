@@ -37,7 +37,7 @@ describe.each(TARGET_IDS)("%s", (target) => {
   const required = [...declared].filter(([, body]) => !/^\s*default\s*=/m.test(body)).map(([name]) => name);
 
   it("sets only declared variables, and every required one", () => {
-    for (const over of [{}, { dnsZone: "example.com" }, { image: { kind: "custom", image: "registry.example.com/d:1" } as const }]) {
+    for (const over of [{}, { dnsZone: "example.com" }, { project: { id: "", name: "Docs" } }, { image: { kind: "custom", image: "registry.example.com/d:1" } as const }]) {
       const names = Object.keys(varsOf(target, over, "203.0.113.7/32"));
       expect([...declared.keys()]).toEqual(expect.arrayContaining(names));
       expect(names).toEqual(expect.arrayContaining(required));
@@ -138,6 +138,12 @@ it("gcp: refuses everyone else at the web ports while the site is limited", () =
 it("aws: keeps the text whose change would replace the firewall of a running server", () => {
   expect(terraform("aws", "main.tf")).toContain('description = "${local.what}: HTTP and HTTPS from anywhere, SSH from the allowed ranges"');
   expect(terraform("aws", "main.tf")).toContain('what = var.product == null ? "DraftMesh" : var.product.id');
+});
+
+it("aws: tags with the project only when there is one, so that an older configuration never sees the variable", () => {
+  expect(varsOf("aws")).not.toHaveProperty("project");
+  expect(varsOf("aws", { project: { id: "", name: "Docs" } })).toMatchObject({ project: "Docs" });
+  expect(terraform("aws", "versions.tf")).toContain('var.project == "" ? {} : { Project = var.project }');
 });
 
 it("a new size can be applied to a running server", () => {

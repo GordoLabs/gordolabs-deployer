@@ -93,6 +93,12 @@ variable "web_allowed_cidrs" {
   }
 }
 
+variable "project" {
+  description = "The value of a Project tag on every resource, to group them with others in the account. Empty adds no such tag."
+  type        = string
+  default     = ""
+}
+
 variable "route53_zone_id" {
   description = "The id of a Route 53 hosted zone to create the DNS record for var.domain in. Empty leaves DNS to you."
   type        = string

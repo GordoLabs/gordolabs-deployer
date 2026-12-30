@@ -195,6 +195,7 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
           .map((z) => ({ value: z.name, label: bareName(z), detail: z.name }))
           .sort((a, b) => a.label.localeCompare(b.label)),
         defaults: { region: picked, zone: zones[0]!, size: DEFAULT_SIZE },
+        projects: null,
         notices,
       };
     },

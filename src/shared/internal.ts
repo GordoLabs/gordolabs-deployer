@@ -1,6 +1,6 @@
 // The seams between the main-process modules, so each can be built and tested against fakes.
 import type {
-  Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, ProductId, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, UserError, WorkosAddress,
+  Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, PlanReview, ProductId, ProjectSettings, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, UserError, WorkosAddress,
 } from "./contract";
 
 import type { Product } from "../products";
@@ -184,6 +184,8 @@ export interface DeploymentStore {
   folder(id: string): string;
   /** The frozen template copy can limit who reaches the site. Terraform only warns about a variable it does not know. */
   canLimitWeb(id: string): Promise<boolean>;
+  /** The frozen configuration has a `project` variable. */
+  canTagProject(id: string): Promise<boolean>;
   /** Session secrets win over remembered ones. */
   secrets(id: string): Promise<DeploymentSecrets>;
   secretsKind(id: string): Promise<"missing" | "session" | "remembered">;
@@ -316,6 +318,13 @@ export interface TargetAdapter {
   prepare(ctx: TargetContext): Promise<Record<string, unknown>>;
   /** Terraform variables, except extra_env, which the manager passes in the environment. */
   vars(ctx: TargetContext, prepared: Record<string, unknown>): Record<string, unknown>;
+  /**
+   * For a provider whose projects are moved into through its API, and not by Terraform (DigitalOcean): what
+   * placeInProject() would do. Changes nothing. Throws DeployError when the chosen project is gone.
+   */
+  planProject?(ctx: TargetContext): Promise<PlanReview["project"]>;
+  /** After an apply: makes the project if need be, and moves the resources to it. Safe to repeat. Returns the project as it is now. */
+  placeInProject?(ctx: TargetContext): Promise<ProjectSettings>;
   /** Provider credentials for the Terraform process. */
   env(credentials: StoredCredentials): Record<string, string>;
   secretsOf(credentials: StoredCredentials): string[];

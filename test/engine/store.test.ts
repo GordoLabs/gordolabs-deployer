@@ -24,7 +24,7 @@ function record(id: string, extra: Partial<DeploymentRecord> = {}): DeploymentRe
   return {
     version: 1, id, product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-01T00:00:00.000Z", accountLabel: null, accountId: null,
     settings: {
-      domain: "docs.example.com", name: "draftmesh", region: "nyc3", zone: "", size: "s", diskGb: 20, dnsZone: "", dnsHost: null, onlyCloudflare: true,
+      domain: "docs.example.com", name: "draftmesh", region: "nyc3", zone: "", size: "s", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
       signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {},
     },
     releaseCommit: "0".repeat(40), repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main", privateRepository: false, hasResources: false, applied: false, everApplied: false, deployedDns: null, attemptedDns: null, dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false,
@@ -82,6 +82,7 @@ describe("records", () => {
     expect(await store.canLimitWeb("one")).toBe(false);
     await store.refreshTemplates("one");
     expect(await store.canLimitWeb("one")).toBe(true);
+    expect(await store.canTagProject("one")).toBe(false);
   });
 
   it("skips folders it cannot read", async () => {

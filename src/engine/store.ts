@@ -66,6 +66,11 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
     rmSync(old, { recursive: true, force: true });
   }
 
+  function hasVariable(id: string, name: string): boolean {
+    const path = join(folder(id), "templates", read(id)?.target ?? "", "variables.tf");
+    return existsSync(path) && readFileSync(path, "utf8").includes(`variable "${name}" {`);
+  }
+
   const KEPT = "templates.from-";
 
   /** Copied, not moved: at no moment may a crash leave the new files without the old ones. */
@@ -103,6 +108,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       dnsProxyAgreed: saved.dnsProxyAgreed ?? false,
       settings: {
         ...saved.settings,
+        project: saved.settings.project ?? null,
         dnsHost: saved.settings.dnsHost ?? null,
         // A server from before keeps its open firewall until the user says otherwise.
         onlyCloudflare: saved.settings.onlyCloudflare ?? !saved.hasResources,
@@ -217,11 +223,8 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       }
     },
 
-    async canLimitWeb(id) {
-      const record = read(id);
-      const path = join(folder(id), "templates", record?.target ?? "", "variables.tf");
-      return existsSync(path) && /^variable "web_allowed_cidrs"/m.test(readFileSync(path, "utf8"));
-    },
+    canLimitWeb: async (id) => hasVariable(id, "web_allowed_cidrs"),
+    canTagProject: async (id) => hasVariable(id, "project") && read(id)?.target === "aws",
 
     async secrets(id) {
       const [kept, current] = [unseal(id), session.get(id)];

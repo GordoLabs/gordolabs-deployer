@@ -14,6 +14,6 @@ provider "aws" {
   region = var.region
 
   default_tags {
-    tags = { Application = var.name }
+    tags = merge({ Application = var.name }, var.project == "" ? {} : { Project = var.project })
   }
 }

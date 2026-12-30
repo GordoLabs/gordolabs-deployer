@@ -1450,3 +1450,59 @@ describe("another product", () => {
     expect(s.saved.get("one")).toMatchObject({ releaseCommit: NEWER, definition: s.state.tracker, settings: { answers: { team: "Core" } } });
   });
 });
+
+describe("projects", () => {
+  const DOCS = { id: "", name: "Docs" };
+  const withProjects = (s: ReturnType<typeof setup>, planned: { name: string; create: boolean } | null, placed: () => Promise<{ id: string; name: string }>) => {
+    s.deps.targets.digitalocean.planProject = async ({ record: r }) => (s.log.push(`project ${r.settings.project?.name}`), planned);
+    s.deps.targets.digitalocean.placeInProject = async ({ record: r }) => (s.log.push(`place ${r.outputs?.publicIp}`), placed());
+  };
+
+  it("shows the move in the review, makes it after the apply, and keeps the project's id", async () => {
+    const s = setup([record({ settings: input({ project: DOCS }) })]);
+    s.state.plan = [];
+    withProjects(s, { name: "Docs", create: true }, async () => ({ id: "p1", name: "Docs" }));
+    await s.manager.plan("one");
+    await s.manager.idle("one");
+    expect(await s.view()).toMatchObject({ stage: "review", review: { create: [], project: { name: "Docs", create: true } } });
+    expect(s.log).not.toContain("place 203.0.113.50");
+    await s.manager.apply("one");
+    await s.manager.idle("one");
+    expect(s.log.indexOf("place 203.0.113.50")).toBeGreaterThan(s.log.indexOf("apply"));
+    expect(await s.view()).toMatchObject({ stage: "ready", problem: null, settings: { project: { id: "p1", name: "Docs" } } });
+  });
+
+  it("has nothing to review when the server is there already, and asks nothing without a project", async () => {
+    const s = setup([record({ settings: input({ project: { id: "p1", name: "Docs" } }) }), record({ id: "two" })]);
+    s.state.plan = [];
+    withProjects(s, null, async () => DOCS);
+    for (const id of ["one", "two"]) {
+      await s.manager.plan(id);
+      await s.manager.idle(id);
+      expect((await s.view(id)).stage).toBe("ready");
+    }
+    expect(s.log.filter((line) => line.startsWith("project"))).toEqual(["project Docs"]);
+  });
+
+  it("finishes a server that could not be moved, and says so", async () => {
+    const s = setup([record({ settings: input({ project: DOCS }) })]);
+    withProjects(s, { name: "Docs", create: false }, async () => { throw new DeployError({ title: "Not allowed.", hint: `Not with ${TOKEN}.` }); });
+    await s.manager.plan("one");
+    await s.manager.idle("one");
+    await s.manager.apply("one");
+    await s.manager.idle("one");
+    const view = await s.view();
+    expect(view).toMatchObject({ stage: "ready", error: null, problem: { title: "The server could not be moved to the project Docs." } });
+    expect(JSON.stringify(view)).not.toContain(TOKEN);
+  });
+
+  it("refuses a tag that the server's own configuration does not know, until an update", async () => {
+    const s = setup([record({ target: "aws" })], { releaseCommit: NEWER });
+    s.secrets.set("one", { credentials: { target: "aws", kind: "profile", profile: "work" } });
+    s.state.taggable = false;
+    expect((await s.view()).canSetProject).toBe(false);
+    const refused = await s.manager.saveSettings("one", input({ project: DOCS }));
+    expect(!refused.ok && refused.fields).toHaveProperty("project");
+    expect((await s.manager.saveSettings("one", input())).ok).toBe(true);
+  });
+});

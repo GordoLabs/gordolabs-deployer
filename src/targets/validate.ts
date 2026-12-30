@@ -124,6 +124,15 @@ export function validateCloud(s: SettingsInput): FieldErrors {
   });
 }
 
+/** `max` and `allowed`: what the provider takes in a name. */
+export function projectError(project: SettingsInput["project"], max: number, allowed?: RegExp): FieldErrors {
+  if (!project) return {};
+  const { name } = project;
+  if (!name.trim()) return { project: "Enter a name for the new project." };
+  if (Array.from(name).length > max || CONTROL.test(name)) return { project: `Use at most ${max} characters, on one line.` };
+  return allowed && !allowed.test(name) ? { project: "Use only letters, digits, spaces and these characters: + - = . _ : / @" } : {};
+}
+
 /** For a provider whose zone value is the domain name itself. */
 export function zoneNameError(domain: string, zone: string): FieldErrors {
   return zone === "" || inZone(domain, zone)

@@ -59,6 +59,8 @@ export interface Runtime {
   givenUp: boolean;
   /** The frozen configuration knows how to limit who reaches the site. */
   limitable: boolean;
+  /** The same, for the project tag on AWS. */
+  taggable: boolean;
   /** What this run of the app knows about the limit beyond the record. */
   web: Extract<WebLimitState, "changing" | "stuck" | "outdated" | "bypassed"> | null;
 }
@@ -111,6 +113,10 @@ export function canDiscard(rt: Runtime): boolean {
   return rt.stage === "failed" && (applied || !hasResources) && (rt.finishing === null || hasEdits(rt));
 }
 
+/** DigitalOcean's projects need nothing from the configuration; the tag on AWS is part of it. */
+export const canSetProject = ({ record: { target }, taggable, pending }: Runtime): boolean =>
+  target === "digitalocean" || (target === "aws" && (taggable || pending?.release !== undefined));
+
 /** Whether forget() may drop a deployment that has resources. */
 export function canAbandon({ record, stage, givenUp }: Runtime): boolean {
   if (!record.hasResources || stage === "removing") return false;
@@ -152,6 +158,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
     sshOpen: record.target !== "server" && record.hasResources && record.sshCidr !== "",
     webLimit: webLimitState(rt),
     canLimitWeb: record.target !== "server" && (rt.limitable || pending?.release !== undefined),
+    canSetProject: canSetProject(rt),
     releaseCommit: isDraft ? newest.commit! : record.releaseCommit,
     repository: isDraft ? newest.repository : record.repository,
     upgradeAvailable: canUpgrade(record, newest.commit),
@@ -167,7 +174,7 @@ export const labeller = (record: DeploymentRecord, adapter: TargetAdapter) => (t
     ? `Install ${productOf(record).name} on ${record.server?.host ?? "your server"}`
     : adapter.resourceLabels[type] ?? OTHER_LABEL;
 
-export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"]): PlanReview {
+export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"]): PlanReview {
   const count = (...actions: PlannedChange["action"][]) => {
     const totals = new Map<string, number>();
     for (const c of changes) if (actions.includes(c.action)) totals.set(labelOf(c.type), (totals.get(labelOf(c.type)) ?? 0) + 1);
@@ -182,5 +189,6 @@ export function toReview(changes: PlannedChange[], labelOf: (type: string) => st
     pricingUrl: monthlyUsd === null ? pricingUrl : null,
     dns,
     workos,
+    project,
   };
 }

@@ -8,6 +8,7 @@ export const LINKS: Record<LinkId, string> = {
   "aws-keys": "https://console.aws.amazon.com/iam/home#/users",
   "aws-pricing": "https://aws.amazon.com/ec2/pricing/on-demand/",
   "gcp-signup": "https://console.cloud.google.com/freetrial",
+  "gcp-new-project": "https://console.cloud.google.com/projectcreate",
   "gcp-service-accounts": "https://console.cloud.google.com/iam-admin/serviceaccounts",
   "gcp-compute-api": "https://console.cloud.google.com/apis/library/compute.googleapis.com",
   "gcp-pricing": "https://cloud.google.com/products/compute/pricing",

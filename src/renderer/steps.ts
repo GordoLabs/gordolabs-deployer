@@ -130,7 +130,7 @@ export function railStep(view: DeploymentView, screen: Screen): StepId | null {
 
 const FIELD_STEP: Record<string, ConfigStep> = {
   domain: "address", dnsZone: "address", dnsHost: "address",
-  region: "server", zone: "server", size: "server", diskGb: "server", name: "server",
+  region: "server", zone: "server", size: "server", diskGb: "server", name: "server", project: "server",
   signIn: "signin", issuer: "signin", clientId: "signin", oidcName: "signin", organizationId: "signin", authkitDomain: "signin", clientSecret: "signin", image: "signin",
   allowedNetworks: "signin",
 };
@@ -205,6 +205,9 @@ export function mergeSettings(
     if (value !== "" && (view.hasResources || choices.length === 0 || choices.some((c) => c.value === value))) return value;
     return choices.some((c) => c.value === fallback) ? fallback : choices[0]?.value ?? fallback;
   };
+  // A draft can hold a project of an account that was connected before.
+  const { project } = merged;
+  if (project?.id && !view.hasResources && options.projects && !options.projects.choices.some((c) => c.value === project.id)) merged.project = null;
   merged.region = pick(merged.region, options.regions, defaults.region);
   merged.zone = options.zones.length > 0 ? pick(merged.zone, options.zones, defaults.zone) : merged.zone;
   const sizes = usableSizes(options.sizes, merged.image, view.about.memoryGb);
