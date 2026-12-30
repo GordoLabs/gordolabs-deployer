@@ -470,6 +470,81 @@ describe("upgrade", () => {
   });
 });
 
+describe("dev, staging and production", () => {
+  const STAGED = "d".repeat(40);
+  const production = (over: Partial<DeploymentRecord> = {}) => record({ environment: "production", ...over });
+  const staging = (over: Partial<DeploymentRecord> = {}) =>
+    record({ id: "two", environment: "staging", releaseCommit: STAGED, settings: input({ domain: "docs.staging.example.com", name: "draftmesh-staging" }), ...over });
+
+  it("labels a new server, also in the name the provider shows", async () => {
+    const { manager } = setup();
+    const made = [await manager.create("aws", "draftmesh", "production"), await manager.create("aws", "draftmesh", "staging"), await manager.create("aws", "draftmesh", "staging")];
+    expect(made.map((r) => r.ok && [r.value.environment, r.value.settings.name])).toEqual([
+      ["production", "draftmesh-prod"], ["staging", "draftmesh-staging"], ["staging", "draftmesh-staging-2"],
+    ]);
+  });
+
+  it("changes a label without touching the server", async () => {
+    const s = setup([record()]);
+    expect(await s.manager.setEnvironment("one", "production")).toEqual({ ok: true, value: null });
+    expect(s.saved.get("one")!.environment).toBe("production");
+    expect(await s.view()).toMatchObject({ environment: "production", stage: "ready" });
+    expect(s.runs).toEqual([]);
+    await s.manager.setEnvironment("one", null);
+    expect((await s.view()).environment).toBeNull();
+  });
+
+  it("updates production to exactly what staging runs, not to the newest", async () => {
+    const s = setup([production(), staging()], { releaseCommit: NEWER });
+    expect(await s.manager.promote("one", "two")).toEqual({ ok: true, value: null });
+    await s.manager.idle("one");
+    expect(s.runs[0]!.vars.commit).toBe(STAGED);
+    expect(s.saved.get("one")!.releaseCommit).toBe(COMMIT);
+    await s.manager.apply("one");
+    await s.manager.idle("one");
+    expect(s.saved.get("one")).toMatchObject({ releaseCommit: STAGED, environment: "production", ready: true });
+    expect(s.saved.get("two")).toEqual(staging());
+  });
+
+  it("follows staging to its repository, with the token to read it", async () => {
+    const fork = "https://github.com/acme/draftmesh_oss";
+    const s = setup([production(), staging({ repository: fork, branch: "release", privateRepository: true })]);
+    expect(problem(await s.manager.promote("one", "two"))).toContain("access token");
+    s.secrets.set("two", { ...s.secrets.get("two"), gitToken: "fake-git-token" });
+    expect((await s.manager.promote("one", "two")).ok).toBe(true);
+    await s.manager.idle("one");
+    expect(s.runs[0]!.vars.commit).toBe(STAGED);
+    await s.manager.apply("one");
+    await s.manager.idle("one");
+    expect(s.saved.get("one")).toMatchObject({ repository: fork, branch: "release", privateRepository: true, releaseCommit: STAGED });
+    expect(s.secrets.get("one")!.gitToken).toBe("fake-git-token");
+  });
+
+  it.each<[string, Partial<DeploymentRecord>, Partial<DeploymentRecord>, string]>([
+    ["a server that is not production", { environment: null }, {}, "can't be updated"],
+    ["a production server with an image of the user's own", { settings: input({ image: { kind: "custom", image: "example.com/a:1" } }) }, {}, "can't be updated"],
+    ["a server that is not labelled staging", {}, { environment: "dev" }, "not a staging server"],
+    ["another product", {}, { product: "deployer" }, "not a staging server"],
+    ["a staging server that is not ready", {}, { ready: false }, "not ready"],
+    ["the same version", {}, { releaseCommit: COMMIT }, "same version"],
+  ])("refuses %s", async (_name, one, two, why) => {
+    const s = setup([production(one), staging(two)]);
+    expect(problem(await s.manager.promote("one", "two"))).toContain(why);
+    expect(s.runs).toEqual([]);
+  });
+
+  it("refuses to take production back, or to guess", async () => {
+    const s = setup([production(), staging()]);
+    s.state.ahead = false;
+    expect(problem(await s.manager.promote("one", "two"))).toContain("changes that staging does not have");
+    s.state.ahead = null;
+    expect(problem(await s.manager.promote("one", "two"))).toContain("could not compare");
+    expect(problem(await s.manager.promote("one", "one"))).toContain("not a staging server");
+    expect(s.runs).toEqual([]);
+    expect(await s.view()).toMatchObject({ stage: "ready", releaseCommit: COMMIT });
+  });
+});
+
 describe("the source", () => {
   const FORK = "https://github.example.com/team/draftmesh";
   const FORK_TOKEN = "fake-repository-token";

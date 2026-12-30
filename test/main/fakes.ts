@@ -39,7 +39,7 @@ export const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({
 
 export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
-    version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
+    version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
     releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
     dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, server: null, hostKey: "SHA256:old",
     outputs: { publicIp: "203.0.113.50", url: `https://${DOMAIN}` }, ...over,
@@ -85,6 +85,8 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     source: { repository: REPOSITORY, branch: "main", commit: releaseCommit as string | null, token: undefined as string | undefined, lost: false, found: releaseCommit },
     /** The source's Dockerfile can build a Deployer. */
     hasDeployer: true as boolean | null,
+    /** What staging runs has everything production has, and more. */
+    ahead: true as boolean | null,
     /** The answers of opensThroughProxy, in order; then true. */
     opens: [] as boolean[],
     /** What WorkOS does not have yet, and what the key may not look up, by kind. */
@@ -136,6 +138,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     save: async ({ repository, branch, token }) => void Object.assign(state.source, { repository, branch, token, lost: false, commit: state.source.found }),
     check: async () => void (state.source.commit = state.source.found),
     hasDeployer: async () => state.hasDeployer,
+    isAhead: async () => state.ahead,
   };
   /** The Deployer's own, which is another repository with the same newest commit. */
   const deployerSource: Source = {

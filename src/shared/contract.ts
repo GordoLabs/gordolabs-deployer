@@ -314,8 +314,15 @@ export type WebLimitState =
   /** Not wanted any more, but the firewall may still have it. */
   | "opening";
 
+/** What a server is for. Only a label, except that a production server can be updated to what a staging server runs. */
+export const ENVIRONMENTS = ["dev", "staging", "production"] as const;
+export type Environment = (typeof ENVIRONMENTS)[number];
+export const ENVIRONMENT_NAMES: Record<Environment, string> = { dev: "Dev", staging: "Staging", production: "Production" };
+
 export interface DeploymentView {
   id: string;
+  /** null: not said. */
+  environment: Environment | null;
   product: ProductId;
   /** The product, as the next deployment installs it. */
   about: ProductInfo;
@@ -448,7 +455,9 @@ export interface DeployerApi {
   /** Looks for a newer commit now. */
   checkSource(product?: ProductId): Promise<SourceView>;
 
-  create(target: TargetId, product?: ProductId): Promise<Result<DeploymentView>>;
+  create(target: TargetId, product?: ProductId, environment?: Environment): Promise<Result<DeploymentView>>;
+  /** Changes the label at once. Nothing on the server changes. */
+  setEnvironment(id: string, environment: Environment | null): Promise<Result<null>>;
   pickFile(purpose: "gcp-key" | "ssh-key"): Promise<PickedFile | null>;
   awsProfiles(): Promise<string[]>;
   /** What the user can pick instead of entering it again: for the cloud account, or for a DNS provider. */
@@ -493,6 +502,8 @@ export interface DeployerApi {
   setWebLimit(id: string, on: boolean): Promise<Result<null>>;
   /** Pins the deployment to the newest commit of the source, then plans. */
   upgrade(id: string): Promise<Result<null>>;
+  /** As upgrade(), to the version the staging server `from` runs. For a production server of the same product. */
+  promote(id: string, from: string): Promise<Result<null>>;
   /** Deletes everything, documents included. `confirmDomain` must equal the domain. */
   destroy(id: string, confirmDomain: string): Promise<Result<null>>;
   /**

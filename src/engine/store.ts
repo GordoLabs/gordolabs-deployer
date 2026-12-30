@@ -89,6 +89,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
     return {
       ...saved,
       product: saved.product ?? "draftmesh",
+      environment: saved.environment ?? null,
       definition: saved.definition ?? null,
       repository: saved.repository ?? RELEASE_REPOSITORY,
       branch: saved.branch ?? RELEASE_BRANCH,

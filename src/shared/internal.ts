@@ -1,6 +1,6 @@
 // The seams between the main-process modules, so each can be built and tested against fakes.
 import type {
-  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, ProductId, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, UserError, WorkosAddress,
+  Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, ProductId, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, UserError, WorkosAddress,
 } from "./contract";
 
 import type { Product } from "../products";
@@ -87,6 +87,7 @@ export interface DeploymentRecord {
   /** What its settings file said at `releaseCommit`; null for DraftMesh and the Deployer, which this app knows. Read it with productOf(). */
   definition: Product | null;
   target: TargetId;
+  environment: Environment | null;
   createdAt: string;
   settings: DeploymentSettings;
   accountLabel: string | null;
@@ -231,6 +232,8 @@ export interface Source {
   check(): Promise<void>;
   /** The Deployer can be installed from this commit. null when that could not be found out. */
   hasDeployer(release: Release): Promise<boolean | null>;
+  /** The release has everything `commit` has, and more. null when that could not be found out. */
+  isAhead(release: Release, commit: string): Promise<boolean | null>;
 }
 
 /** The products that were added, each with a source of its own. */

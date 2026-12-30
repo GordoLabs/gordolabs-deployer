@@ -50,7 +50,7 @@ A field the Deployer does not know is refused, so a spelling mistake shows when 
 | `name`, `summary` | What people see. |
 | `data` | What the server holds, such as `Your issues`. `Your data` when left out. |
 | `exampleDomain` | An example of its address. |
-| `memoryGb` | The smallest server that can build and run it: 4 (the default) to 64. |
+| `memoryGb` | The smallest server that can build and run it: 2 to 64. 4 when left out. |
 | `health` | A path that answers with status 200 while the product works. |
 | `install.compose` | The Compose file. |
 | `install.service`, `install.port` | The service that answers web requests, and its port inside the container. |

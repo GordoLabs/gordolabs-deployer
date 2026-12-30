@@ -89,7 +89,7 @@ describe("options", () => {
     expect(o.zones.map((z) => z.value)).toEqual(["us-central1-a", "us-central1-f"]);
     expect(o.defaults).toEqual({ region: "us-central1", zone: "us-central1-a", size: "e2-medium" });
     expect(o.dnsZones).toEqual([{ value: "example-com", label: "example.com", detail: "example-com" }]);
-    expect(o.sizes.every((s) => s.memoryMb! >= 4096)).toBe(true);
+    expect(o.sizes.every((s) => s.memoryMb! >= 2048)).toBe(true);
     expect((await gcp.options(credentials, "europe-west1")).defaults.zone).toBe("europe-west1-b");
   });
 

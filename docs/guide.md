@@ -32,14 +32,15 @@ It can set up:
 | DigitalOcean | An account, and an API token the app asks for |
 | AWS | An account, and an access key or a profile already on this computer |
 | Google Cloud | A project with billing on, and the key file of a service account |
-| A Linux server you have | Its address, and a user name with a password or key file. The user must be root, or able to use `sudo` without a password. The server needs systemd (as Ubuntu and Debian have), 4 GB of memory, and ports 80 and 443 free and open to the internet |
+| A Linux server you have | Its address, and a user name with a password or key file. The user must be root, or able to use `sudo` without a password. The server needs systemd (as Ubuntu and Debian have), 2 GB of memory (4 GB for some products), and ports 80 and 443 free and open to the internet |
 
 You also need a **domain name** you can add a DNS record to. A cloud server costs money from the moment it
 is created until you delete it. The app shows a monthly price when the provider gives one.
 
 ### The steps on screen
 
-1. **Where.** Pick one of the four.
+1. **Where.** Pick one of the four. You can also say what the server is for; see
+   [Dev, staging and production](#dev-staging-and-production).
 2. **Connect.** Paste the token or key, or pick the file. The app checks it with the provider. For a server
    you have, it shows the server's fingerprint, asks you to confirm it, and then installs a key of its own so
    that it does not need your password again.
@@ -47,8 +48,9 @@ is created until you delete it. The app shows a monthly price when the provider 
    cloud account, the app can add the record itself. It can also do that at Cloudflare, GoDaddy, Amazon
    Route 53, DigitalOcean, Hetzner or Porkbun, wherever the server is; see
    [Letting the app write the DNS record](#letting-the-app-write-the-dns-record).
-4. **Server.** Region, size and disk. A server you already have skips this step. The app builds DraftMesh on
-   the server, which needs 4 GB of memory.
+4. **Server.** Region, size and disk. A server you already have skips this step. The app builds the
+   product on the server, which needs 2 GB of memory for DraftMesh and may need more for others. It suggests 4 GB: choose
+   less to save money on a test server or for a small team.
 5. **Sign-in.** Email and password, your own identity provider (OpenID Connect), or
    [WorkOS](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/workos.md). For WorkOS, the app adds the server's redirect addresses to your WorkOS
    environment when you deploy. It never removes one, also not when you change the address or delete the server.
@@ -63,6 +65,22 @@ Later, the same window can change the settings, open or close SSH on a cloud ser
 newest DraftMesh in [the repository you chose](#choosing-where-a-product-comes-from), or delete it. Deleting removes the documents too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with your documents in it, and charges for it until you
 delete it in the AWS console. On a server you already have, the app stops DraftMesh and leaves the documents where they are.
+
+### Dev, staging and production
+
+Set up the same product once for each server you want, and label each one **Dev**, **Staging** or **Production**. A label
+changes nothing on a server. You can change it on the server's page at any time, and the list shows it.
+
+A production server can be updated to exactly what a staging server of the same product runs, with
+**Update to what staging runs** on its page:
+
+1. Update the staging server to the newest version, and try that version there.
+2. Open the production server and choose **Update to what staging runs**. The app shows the plan before anything changes.
+
+- Only the version is taken over (the repository, the branch and the commit). Settings, documents and accounts stay apart.
+- The app refuses when production has changes that staging does not have, or when it can't compare the two versions.
+- Production can still be updated to the newest version directly. The page then says that staging has not run it.
+- A new server always starts with the newest version, also when you label it Production.
 
 ### Letting the app write the DNS record
 

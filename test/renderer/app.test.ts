@@ -79,7 +79,7 @@ describe("setting up on DigitalOcean", () => {
 
     await heading("Choose the server");
     expect((await screen.findByRole<HTMLInputElement>("radio", { name: "4 GB memory" })).checked).toBe(true);
-    expect(screen.queryByRole("radio", { name: "2 GB memory" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "2 GB memory" })).toBeTruthy();
     await press("Continue");
 
     await heading("Choose how people sign in");
@@ -1411,6 +1411,66 @@ describe("where DraftMesh comes from", () => {
   });
 });
 
+describe("dev, staging and production", () => {
+  const views = PREVIEWS.production!();
+  const [production, staging, dev] = [views[0]!, views[1]!, views[2]!];
+
+  it("asks what a new server is for, and keeps the answer", async () => {
+    const api = open();
+    await press("Get started");
+    await heading("What do you want to set up?");
+    await press("Continue");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "What is it for?" }), "Staging");
+    await press("Continue");
+    await heading("Connect your DigitalOcean account");
+    expect(called(api, "create")).toEqual([["digitalocean", "draftmesh", "staging"]]);
+    await press("Back");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "What is it for?" }), "Dev");
+    await press("Continue");
+    await heading("Connect your DigitalOcean account");
+    expect(called(api, "create")).toHaveLength(1);
+    expect(called(api, "setEnvironment")).toEqual([["d1", "dev"]]);
+  });
+
+  it("shows the labels in the list, and updates production to what staging runs", async () => {
+    const api = open({ deployments: views });
+    for (const name of ["Dev", "Staging", "Production"]) expect(await screen.findByText(name)).toBeTruthy();
+    await press("Open docs.example.com");
+    await screen.findByText("Your staging server has not run it.");
+    expect(screen.getByRole("button", { name: "Update to the newest" })).toBeTruthy();
+    await press("Update to what staging runs");
+    await waitFor(() => expect(called(api, "promote")).toEqual([[production.id, staging.id]]));
+  });
+
+  it("offers one update when staging runs the newest version", async () => {
+    const api = open({ deployments: [production, staging], found: { commit: staging.releaseCommit } });
+    await press("Check for updates");
+    await press("Open docs.example.com");
+    expect(await screen.findByRole("button", { name: "Update to what staging runs" })).toBeTruthy();
+    expect(screen.queryByText("An update is available")).toBeNull();
+    expect(called(api, "checkSource")).toHaveLength(1);
+  });
+
+  it.each<[string, DeploymentView[]]>([
+    ["no staging server", [production, dev]],
+    ["a staging server that is not ready", [production, { ...staging, stage: "failed" }]],
+    ["a staging server of another product", [production, { ...staging, product: "tracker" }]],
+    ["the same version on both", [production, { ...staging, releaseCommit: production.releaseCommit }]],
+    ["no production label", [{ ...production, environment: null }, staging]],
+  ])("does not offer it with %s", async (_name, deployments) => {
+    open({ deployments });
+    await press("Open docs.example.com");
+    await screen.findByRole("combobox", { name: "What is it for?" });
+    expect(screen.queryByRole("button", { name: /staging runs/ })).toBeNull();
+  });
+
+  it("changes the label of a running server", async () => {
+    const api = await openView(dev);
+    await user.selectOptions(await screen.findByRole("combobox", { name: "What is it for?" }), "No label");
+    await waitFor(() => expect(called(api, "setEnvironment")).toEqual([[dev.id, null]]));
+  });
+});
+
 describe("checking for updates", () => {
   const NEWER = "b".repeat(40);
   const current = { ...preview("ready"), upgradeAvailable: false };
@@ -1504,7 +1564,7 @@ describe("on a Deployer server", () => {
   it.each(Object.keys(PREVIEWS))("does not speak of the reader's own computer on the %s screen", async (name) => {
     const views = PREVIEWS[name]!();
     openServer({ deployments: views });
-    if (name !== "home" && views.length > 0) await press(/^Open /);
+    if (name !== "home" && views.length > 0) await user.click((await screen.findAllByRole("button", { name: /^Open / }))[0]!);
     await screen.findByRole("heading", { level: 1 });
     expect(wording()).not.toMatch(/this computer|your computer|app open|open the app|this app|quit the app|Show the folder|Set up a Deployer server/i);
   });

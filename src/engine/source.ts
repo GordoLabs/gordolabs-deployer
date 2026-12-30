@@ -238,5 +238,15 @@ export function createSource(opts: SourceOptions): Source {
         return null;
       }
     },
+
+    async isAhead({ repository, commit: head, token: withToken }, commit) {
+      try {
+        const reply = await request(repository, `compare/${commit}...${head}?per_page=1`, "application/vnd.github+json", withToken);
+        const { status } = await reply.json() as { status?: unknown };
+        return reply.status === 200 && typeof status === "string" ? status === "ahead" : null;
+      } catch {
+        return null;
+      }
+    },
   };
 }

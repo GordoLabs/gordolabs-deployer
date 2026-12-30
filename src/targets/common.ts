@@ -3,8 +3,8 @@ import { productOf } from "../products";
 import type { TargetId } from "../shared/contract";
 import { DeployError, type DeploymentRecord, type StoredCredentials } from "../shared/internal";
 
-/** Building the image on the server needs this much. */
-export const MIN_MEMORY_MB = 4096;
+/** The smallest any product may ask for (memoryGb). The settings step leaves out what is too small for the one at hand. */
+export const MIN_MEMORY_MB = 2048;
 
 export const fail = (title: string, hint: string, detail?: string): DeployError =>
   new DeployError(detail ? { title, hint, detail } : { title, hint });

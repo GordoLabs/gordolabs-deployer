@@ -1,7 +1,7 @@
 // The calls the renderer may make: one table of argument validators, used by the preload script (for
 // the method names) and by main (for the checks). Pure, because the preload script is sandboxed.
 import {
-  DNS_PROVIDER_IDS, LINK_IDS, TARGET_IDS,
+  DNS_PROVIDER_IDS, ENVIRONMENTS, LINK_IDS, TARGET_IDS,
   type Credentials, type DeployerApi, type DnsCredentials, type DnsHost, type FieldErrors, type Result, type SettingsInput,
 } from "../shared/contract";
 import { APP_ORIGIN } from "./origin";
@@ -136,7 +136,8 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   source: [optional(product)],
   saveSource: [sourceInput, optional(product)],
   checkSource: [optional(product)],
-  create: [oneOf(...TARGET_IDS), optional(product)],
+  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS))],
+  setEnvironment: [id, any(none, oneOf(...ENVIRONMENTS))],
   pickFile: [oneOf("gcp-key", "ssh-key")],
   awsProfiles: [],
   savedKeys: [id, optional(dnsProvider)],
@@ -159,6 +160,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   setSsh: [id, bool],
   setWebLimit: [id, bool],
   upgrade: [id],
+  promote: [id, id],
   destroy: [id, text],
   forget: [id, optional(bool)],
   copyText: [str(20_000)],

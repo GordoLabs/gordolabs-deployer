@@ -17,7 +17,10 @@ const SERVER = { target: "server", host: "a.example.com", port: 22, user: "root"
 describe("arguments", () => {
   it.each<[CallName, unknown[]]>([
     ["appInfo", []],
-    ["create", ["gcp", "deployer"]],
+    ["create", ["gcp", "deployer", "staging"]],
+    ["setEnvironment", ["d1", "production"]],
+    ["setEnvironment", ["d1", null]],
+    ["promote", ["d1", "d2"]],
     ["saveSource", [{ repository: "team/draftmesh", branch: "main", token: "" }, undefined]],
     ["saveSource", [{ repository: "team/tracker", branch: "main" }, "tracker"]],
     ["addProduct", [{ repository: "team/tracker", branch: "main" }]],
@@ -60,7 +63,7 @@ describe("arguments", () => {
     expect(parseArguments("options", [ID])).toEqual([ID, undefined]);
     expect(parseArguments("options", [ID, undefined])).toEqual([ID, undefined]);
     expect(parseArguments("forget", [ID])).toEqual([ID, undefined]);
-    expect(parseArguments("create", ["aws"])).toEqual(["aws", undefined]);
+    expect(parseArguments("create", ["aws"])).toEqual(["aws", undefined, undefined]);
   });
 
   it.each<[string, CallName, unknown[]]>([

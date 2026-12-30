@@ -5,6 +5,7 @@ import { hasSignInChoice, isClosed, isDeleted, liveDomain, TARGETS, whatOf } fro
 import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, TextField, useSay, type PageAction, type Runner } from "../ui";
 import { DnsConnect } from "./dns";
 import { CheckForUpdates, LastCheck, shortRepository } from "./source";
+import { EnvironmentField } from "./start";
 
 interface Props {
   api: DeployerApi;
@@ -405,12 +406,16 @@ function WebLimit({ runner, view, state, onLimit }: Pick<Props, "runner" | "view
   );
 }
 
-export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onDiscard, onAbandon }: Props & {
+export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onDiscard, onAbandon, staging, onPromote }: Props & {
+  staging: DeploymentView[]; onPromote: (from: string) => void;
   onChange: () => void; onDelete: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onDiscard: () => void;
   onAbandon: () => void; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
 }) {
   const say = useSay();
   const what = whatOf(view);
+  const others = staging.filter((v) => v.releaseCommit !== view.releaseCommit);
+  // Then the update and what staging runs are the same.
+  const staged = others.some((v) => v.releaseCommit === source?.commit);
   // The app refuses anything else while it changes the firewall.
   const busy = runner.busy !== null || view.webLimit === "changing";
   const cloud = view.target !== "server";
@@ -433,15 +438,25 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
       <ServerGone runner={runner} view={view} onAbandon={onAbandon} />
       {view.canDiscard && <Undeployed runner={runner} onDiscard={onDiscard} />}
       <OldRecords api={api} runner={runner} view={view} info={info} />
-      {view.upgradeAvailable && (
+      {others.map((v) => (
+        <Panel key={v.id} tone="note" title="Staging runs another version">
+          <p>
+            Once you have tried it at <b>{liveDomain(v)}</b>, you can bring this server to the same version ({v.releaseCommit.slice(0, 7)}).
+            You see the plan before anything changes. Take a backup first.
+          </p>
+          <Button onClick={() => onPromote(v.id)} disabled={busy}>{others.length > 1 ? `Update to what ${liveDomain(v)} runs` : "Update to what staging runs"}</Button>
+        </Panel>
+      ))}
+      {view.upgradeAvailable && !staged && (
         <Panel tone="note" title="An update is available">
           <p>
             {source && source.repository.toLowerCase() !== view.repository.toLowerCase()
               ? `This server was built from ${shortRepository(view.repository)}. The update brings it to the newest version in ${shortRepository(source.repository)}.`
               : source ? `${shortRepository(source.repository)} has a newer version on the branch ${source.branch}.` : "There is a newer version."}
+            {staging.length > 0 && <b> Your staging server has not run it.</b>}
             {" "}You see the plan before anything changes. Take a backup first.
           </p>
-          <Button onClick={onUpgrade} disabled={busy}>Update</Button>
+          <Button onClick={onUpgrade} disabled={busy}>{staging.length > 0 ? "Update to the newest" : "Update"}</Button>
         </Panel>
       )}
       <div className="manage">
@@ -460,6 +475,11 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
           </div>
           {view.settings.image.kind === "release" && <CheckForUpdates api={api} runner={runner} products={[view.product]} onSource={onSource} disabled={busy} />}
         </section>
+        {view.product !== "deployer" && (
+          <section>
+            <EnvironmentField value={view.environment} disabled={busy} onChange={(environment) => void runner.call("label", () => api.setEnvironment(view.id, environment))} />
+          </section>
+        )}
         {view.about.ownerLink && <section>
           <div>
             <h2>Owner account</h2>

@@ -859,6 +859,30 @@ export function createManager(deps: ManagerDeps): Manager {
     return { ...recorded, token };
   }
 
+  /** What a server runs, with the token to read it. */
+  async function releaseOf({ record: { id, product, repository, branch, releaseCommit: commit, privateRepository, definition } }: Entry): Promise<Release> {
+    const source = sourceOf(product);
+    // The one in the source settings is the newer one.
+    const token = source.latest().repository === repository ? source.release().token : privateRepository ? (await store.secrets(id)).gitToken : undefined;
+    if (privateRepository && !token) {
+      throw refuse("The access token for the staging server's repository is not on this computer any more.", `Choose ${repository} in the ${sourceName(product)} source settings again.`);
+    }
+    return { repository, branch, commit, ...(token ? { token } : {}), ...(definition ? { definition } : {}) };
+  }
+
+  /** Chooses another version for the plan that follows. */
+  async function moveTo(rt: Entry, release: Release): Promise<void> {
+    const before = rt.pending;
+    rt.pending = { ...before, release };
+    await checkPlan(rt).catch((error: unknown) => {
+      // A question that is new in this version can only be answered while the version stays chosen.
+      const asks = error instanceof InvalidSettings && Object.keys(error.fields).some((field) => field.startsWith(ANSWER_FIELD));
+      if (!asks) rt.pending = before;
+      emit(rt);
+      throw error;
+    });
+  }
+
   /** Better now than after the server has been paid for. */
   async function checkRelease(rt: Entry): Promise<void> {
     const release = await releaseFor(rt);
@@ -1374,14 +1398,16 @@ export function createManager(deps: ManagerDeps): Manager {
       return [...entries.values()].map((rt) => viewOf(rt));
     },
 
-    async create(target, product = DRAFTMESH.id) {
+    async create(target, product = DRAFTMESH.id, environment) {
       try {
         await loaded;
         const taken = new Set([...entries.values()].filter((e) => e.record.target === target).map((e) => viewOf(e).settings.name));
         const newest = sourceOf(product).latest();
         const definition = newest.definition ?? null;
         const { signIn } = productOf({ product, definition });
-        const first = product === DEPLOYER.id ? "draftmesh-deployer" : product;
+        // The provider's console shows it, and 40 characters is the most every provider takes.
+        const suffix = environment ? { dev: "-dev", staging: "-staging", production: "-prod" }[environment] : "";
+        const first = `${product === DEPLOYER.id ? "draftmesh-deployer" : product}${suffix}`;
         let name = first;
         for (let n = 2; taken.has(name); n += 1) name = `${first}-${n}`;
         const record: DeploymentRecord = {
@@ -1390,6 +1416,7 @@ export function createManager(deps: ManagerDeps): Manager {
           product,
           definition,
           target,
+          environment: environment ?? null,
           createdAt: deps.now().toISOString(),
           settings: {
             domain: "", name, region: "", zone: "", size: "", diskGb: 20, dnsZone: "", dnsHost: null, onlyCloudflare: true,
@@ -1723,16 +1750,35 @@ export function createManager(deps: ManagerDeps): Manager {
       notRemoving(rt);
       const source = sourceOf(rt.record.product);
       if (!canUpgrade(rt.record, source.latest().commit)) throw refuse("There is no newer release to install.", "This deployment already runs the newest one the app knows.");
-      const before = rt.pending;
-      rt.pending = { ...before, release: source.release() };
-      await checkPlan(rt).catch((error: unknown) => {
-        // A question that is new in this version can only be answered while the version stays chosen.
-        const asks = error instanceof InvalidSettings && Object.keys(error.fields).some((field) => field.startsWith(ANSWER_FIELD));
-        if (!asks) rt.pending = before;
-        emit(rt);
-        throw error;
-      });
+      await moveTo(rt, source.release());
     }, planJob),
+
+    promote: (id, from) => start(id, async (rt) => {
+      notRemoving(rt);
+      const { record } = rt;
+      const staging = entries.get(from);
+      if (!staging || staging === rt || staging.record.product !== record.product || staging.record.environment !== "staging") {
+        throw refuse("This is not a staging server of the same product any more.", "Go back to the list and check what each server is for.");
+      }
+      if (record.environment !== "production" || !record.applied || record.settings.image.kind !== "release") {
+        throw refuse("This server can't be updated to what staging runs.", "That is for a production server that is set up and does not run an image of your own.");
+      }
+      const { applied, ready, settings, releaseCommit } = staging.record;
+      if (!applied || !ready || settings.image.kind !== "release") throw refuse("The staging server is not ready.", "Finish what is going on there first, and check that its site works.");
+      if (releaseCommit === record.releaseCommit) throw refuse("Both servers run the same version.", "There is nothing to update.");
+      const release = await releaseOf(staging);
+      const ahead = await sourceOf(record.product).isAhead(release, record.releaseCommit);
+      if (ahead === null) throw refuse("The app could not compare the two versions.", "Check the internet connection and that the repository can still be read, then try again.");
+      // What production stored may not fit an older version, and there is no way back from that.
+      if (!ahead) throw refuse("Production has changes that staging does not have.", "Update the staging server first and try it there. Then update production to it.");
+      await moveTo(rt, release);
+    }, planJob),
+
+    setEnvironment: (id, environment) => run(id, async (rt) => {
+      await save(rt, { environment });
+      emit(rt);
+      return null;
+    }),
 
     destroy: (id, confirmDomain) => start(id, async (rt) => {
       if (!rt.record.hasResources) throw refuse("There is nothing to delete.", "Remove the deployment from the list instead.");

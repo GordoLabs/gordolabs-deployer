@@ -148,7 +148,7 @@ export function parseProduct(value: unknown): Product {
     summary: text(200),
     data: (v, at) => (v === undefined ? "Your data" : text(40)(v, at)),
     exampleDomain: (v, at) => (v === undefined ? "app.example.com" : text(100, DOMAIN, "must be a name such as app.example.com")(v, at)),
-    memoryGb: (v, at) => (v === undefined ? 4 : whole(4, 64)(v, at)),
+    memoryGb: (v, at) => (v === undefined ? 4 : whole(2, 64)(v, at)),
     health: urlPath,
     install,
     ownerLink: (v, at) => (v === undefined ? undefined : shape<NonNullable<Product["ownerLink"]>>(v, at, {

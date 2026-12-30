@@ -51,6 +51,7 @@ export interface FakeApi extends DeployerApi {
 }
 
 const COMMIT = "a1b2c3d4".repeat(5);
+const STAGED = "b2c3d4e5".repeat(5);
 const IP = "203.0.113.10";
 export const FAKE_FINGERPRINT = "SHA256:q8Yw2nT0fJx7bVd4LkMzR1sHcPgAeU5oWi9tXyE3KjN";
 
@@ -165,7 +166,7 @@ const BLANK: DeploymentSettings = {
 
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
-    id: "d1", product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
+    id: "d1", environment: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false,
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
@@ -224,6 +225,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
     ...created("session"), product: "tracker", url: "https://issues.example.com", stage: "ready", diskFixed: true, answered: ["password"],
     settings: { ...settled.settings!, domain: "issues.example.com", name: "tracker", answers: { email: "you@example.com" } }, finishing: { ...finished, setupLinkReady: false },
   })],
+  production: () => [
+    fakeView({ ...created("session"), environment: "production", stage: "ready", diskFixed: true, finishing: finished, upgradeAvailable: true }),
+    fakeView({ ...created("session"), id: "d2", environment: "staging", stage: "ready", releaseCommit: STAGED, settings: { ...settled.settings!, domain: "docs.staging.example.com" }, url: "https://docs.staging.example.com" }),
+    fakeView({ ...created("session"), id: "d3", environment: "dev", stage: "ready", settings: { ...settled.settings!, domain: "docs.dev.example.com" }, url: "https://docs.dev.example.com" }),
+  ],
   welcome: () => [],
   home: () => [
     fakeView({ ...created("missing"), stage: "ready", diskFixed: true }),
@@ -545,8 +551,8 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       removed.add(listener);
       return () => void removed.delete(listener);
     },
-    async create(target, product = "draftmesh") {
-      const view = fakeView({ id: `d${nextId++}`, target, product });
+    async create(target, product = "draftmesh", environment) {
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },
@@ -697,6 +703,16 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       if (views.get(id)?.credentials === "missing") return reconnect;
       patch(id, { upgradeAvailable: false });
       void runPlan(id);
+      return done;
+    },
+    async promote(id, from) {
+      if (views.get(id)?.credentials === "missing") return reconnect;
+      patch(id, { releaseCommit: views.get(from)!.releaseCommit });
+      void runPlan(id);
+      return done;
+    },
+    async setEnvironment(id, environment) {
+      patch(id, { environment });
       return done;
     },
     async destroy(id, confirmDomain) {

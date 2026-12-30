@@ -5,7 +5,7 @@
   "summary": "Read, comment on and edit Markdown documents with your team and its AI agents.",
   "data": "Your documents",
   "exampleDomain": "docs.example.com",
-  "memoryGb": 4,
+  "memoryGb": 2,
   "health": "/v1/health",
   "install": { "service": "draftmesh" },
   "ownerLink": { "path": "/auth/setup", "signIn": "/auth/login", "started": "DraftMesh is running at" },
