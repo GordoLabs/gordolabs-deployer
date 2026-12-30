@@ -8,6 +8,7 @@ import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { fromIni } from "@aws-sdk/credential-providers";
 import type { Choice } from "../shared/contract";
 import { DeployError, type StoredCredentials, type TargetAdapter } from "../shared/internal";
+import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, mustCheckRecord, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
   zoneMismatch,
@@ -274,6 +275,6 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
       aws_route53_record: "DNS record",
     },
     pricingUrl: "https://aws.amazon.com/ec2/pricing/on-demand/",
-    bootLogCommand: "sudo -n tail -n 40 /var/log/cloud-init-output.log",
+    bootLogCommand: `sudo -n tail -n ${BOOT_LINES} /var/log/cloud-init-output.log`,
   };
 }

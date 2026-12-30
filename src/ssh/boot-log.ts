@@ -3,6 +3,9 @@
 import { foldersOf, type Product } from "../products";
 import { composeOf, quote, rootSh } from "./shell";
 
+/** How much of the log is read, and shown. */
+export const BOOT_LINES = 200;
+
 const STATE_MARK = "@@draftmesh-deployer-state";
 const scriptOf = (product: Product): string => `${foldersOf(product).install}/bootstrap.sh`;
 const rerunLogOf = (product: Product): string => `${foldersOf(product).install}/install-again.log`;
@@ -40,7 +43,7 @@ export const rerunState = (stdout: string): "started" | "booting" | "missing" | 
   (/^rerun=(started|booting|missing)\s*$/m.exec(stdout)?.[1] as "started" | "booting" | "missing" | undefined) ?? null;
 
 /** Without the containers and cloud-init: both still tell of the first boot. */
-export const rerunLogCommand = (product: Product): string => rootSh(`$S tail -n 40 ${rerunLogOf(product)} 2>&1; exit 0`);
+export const rerunLogCommand = (product: Product): string => rootSh(`$S tail -n ${BOOT_LINES} ${rerunLogOf(product)} 2>&1; exit 0`);
 
 export interface BootState {
   verdict: "running" | "done" | "failed";
@@ -74,6 +77,16 @@ function clean(raw: string): string[] {
     .filter((line) => line.trim() !== "");
 }
 
+/** A cleaned line as the app shows it. */
+const shown = (line: string): string => {
+  // The script's last line names a command, which is not for this app's users.
+  const text = line.replace(/(draftmesh-bootstrap: started)\b.*/, "$1");
+  return text.length > 300 ? `${text.slice(0, 300)}...` : text;
+};
+
+/** What a program printed, as lines to show. */
+export const displayLines = (raw: string): string[] => clean(raw).map(shown);
+
 export function readBoot(product: Product, output: string): BootState {
   const [log = "", state = ""] = output.split(STATE_MARK);
   const all = clean(log);
@@ -102,12 +115,7 @@ export function readBoot(product: Product, output: string): BootState {
     imageMissing = false;
   }
 
-  const lines = all
-    // The script's last line names a command, which is not for this app's users.
-    .map((line) => line.replace(/(draftmesh-bootstrap: started)\b.*/, "$1"))
-    .map((line) => (line.length > 300 ? `${line.slice(0, 300)}...` : line))
-    .slice(-8);
-  return { verdict, lines, imageMissing };
+  return { verdict, lines: all.map(shown).slice(-BOOT_LINES), imageMissing };
 }
 
 type OwnerLink = NonNullable<Product["ownerLink"]>;

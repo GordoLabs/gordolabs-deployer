@@ -61,6 +61,10 @@ is created until you delete it. The app shows a monthly price when the provider 
    installation and the certificate, which takes several minutes, and opens the page where you create the
    owner account.
 
+While the app checks the plan, deploys, finishes or deletes, each step has a **Show logs** button. It opens the step's
+messages right below it, as they come in, and works on finished and failed steps too. Passwords, tokens, keys and setup links are
+taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.
+
 Later, the same window can change the settings, open or close SSH on a cloud server, update the server to the
 newest DraftMesh in [the repository you chose](#choosing-where-a-product-comes-from), or delete it. Deleting removes the documents too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with your documents in it, and charges for it until you

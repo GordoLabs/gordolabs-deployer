@@ -6,7 +6,7 @@ import { isPublicIpv4 } from "../dns/public-ip";
 import { sentence, type Product } from "../products";
 import { DeployError, type ExecResult, type Finisher, type FinishUpdate, type ProxyLead, type Site, type Ssh, type SshTarget } from "../shared/internal";
 import {
-  bootCommand, certificateCommand, holdsCertificate, readBoot, readSetupLink, rerunInstall as rerunInstallCommand, rerunLogCommand, rerunState,
+  BOOT_LINES, bootCommand, certificateCommand, holdsCertificate, readBoot, readSetupLink, rerunInstall as rerunInstallCommand, rerunLogCommand, rerunState,
   restartCaddy, restartCommand, restartedAt, setupLogCommand,
 } from "./boot-log";
 import { SshError } from "./client";
@@ -230,7 +230,7 @@ export function createFinisher({
 
       const followInstall = async (): Promise<void> => {
         if (installed) return;
-        const fail = (title: string, hint: string, detail = state.installLines.join("\n")): never => {
+        const fail = (title: string, hint: string, detail = state.installLines.slice(-8).join("\n")): never => {
           update({ installState: "failed" });
           throw new DeployError({ title, hint, detail });
         };
@@ -245,7 +245,7 @@ export function createFinisher({
             // The site may still come up: many office networks block SSH, not https.
             if (sshLost === null && now() - lastContact >= SSH_PATIENCE) {
               sshLost = { at: now(), error: result.error };
-              update({ installLines: [...state.installLines, "Remote access to the server does not work from this computer. Waiting for the site to answer instead."].slice(-8) });
+              update({ installLines: [...state.installLines, "Remote access to the server does not work from this computer. Waiting for the site to answer instead."].slice(-BOOT_LINES) });
             }
             // One failed look, such as while the server restarts a service, says nothing new.
             if (sshLost !== null) installing = false;

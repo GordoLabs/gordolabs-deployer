@@ -1,8 +1,8 @@
 // The screens of a deployment that is under way, finished or in trouble.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DNS_NAMES, type AppInfo, type DeployerApi, type DeploymentView, type Finishing, type SourceView, type UserError, type WebLimitState } from "../../shared/contract";
 import { hasSignInChoice, isClosed, isDeleted, liveDomain, TARGETS, whatOf } from "../steps";
-import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, TextField, useSay, type PageAction, type Runner } from "../ui";
+import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, StepLogs, TextField, useSay, type PageAction, type Runner } from "../ui";
 import { DnsConnect } from "./dns";
 import { CheckForUpdates, LastCheck, shortRepository } from "./source";
 import { EnvironmentField } from "./start";
@@ -118,6 +118,7 @@ function Dns({ api, runner, view, info, finishing }: Props & { info: AppInfo | n
           </div>
         </>
       )}
+      <StepLogs label="Address" lines={dns.log} state={mark} />
     </section>
   );
 }
@@ -125,6 +126,7 @@ function Dns({ api, runner, view, info, finishing }: Props & { info: AppInfo | n
 function FinishingTasks(props: Props & { info: AppInfo | null; finishing: Finishing }) {
   const { view, finishing: { install, site } } = props;
   const { name } = whatOf(view);
+  const installLog = useMemo(() => install.lines.map((text) => ({ text })), [install.lines]);
   return (
     <>
       <Dns {...props} />
@@ -133,26 +135,27 @@ function FinishingTasks(props: Props & { info: AppInfo | null; finishing: Finish
         {install.state === "active" && <p>The server is installing {name}. This can take up to 15 minutes.</p>}
         {install.state === "failed" && (
           <p>
-            The installation stopped.{install.lines.length > 0 && " The log below shows where."}
+            The installation stopped.{install.lines.length > 0 && " The logs show where."}
             {view.stage === "failed" && " When you try again, the app runs the installation again."}
           </p>
         )}
-        {install.lines.length > 0 && (
-          <details>
-            <summary>Show the installation log</summary>
-            <pre tabIndex={0}>{install.lines.join("\n")}</pre>
-          </details>
-        )}
+        <StepLogs label={`Install ${name}`} lines={installLog} state={install.state} />
       </section>
       <section className="panel task">
         <h2><StateMark state={site.state} /> Open the site securely</h2>
         <p>{site.state === "done"
           ? `https://${liveDomain(props.view)} is up.`
           : `Once the address works and ${name} is installed, the server gets a security certificate by itself.`}</p>
+        <StepLogs label="Open the site securely" lines={site.log} state={site.state} />
       </section>
     </>
   );
 }
+
+/** The steps of the work that failed, for their logs. Gone after the app was closed. */
+const LastSteps = ({ view }: { view: DeploymentView }) => (view.finishing || view.progress.length === 0 ? null : (
+  <section aria-label="What the app did"><Progress steps={view.progress} /></section>
+));
 
 const leftovers = (view: DeploymentView) => view.target === "server"
   ? "Parts of the installation may already be on your server. If you don't want to continue, delete the deployment."
@@ -219,6 +222,7 @@ export function Failed(props: Props & {
       primary={{ label: "Try again", onClick: onRetry, disabled: busy }}
     >
       <ErrorPanel error={view.error ?? UNKNOWN} />
+      <LastSteps view={view} />
       {view.finishing && <FinishingTasks {...props} finishing={view.finishing} />}
       {view.finishing && view.target !== "server" && (
         <Panel title="If the app can't reach the server">
@@ -307,6 +311,7 @@ function RemovalFailed({ runner, view, onRetry, onConnect, onAbandon }: Props & 
       primary={{ label: "Try again", onClick: onRetry, disabled: busy }}
     >
       <ErrorPanel error={view.error ?? { title: "Something stopped the delete.", hint: "Try again to delete the rest." }} />
+      <LastSteps view={view} />
       {view.canAbandon ? <Panel title="If the server is gone"><p>{goneText(view)}</p></Panel> : (
         <Panel title="What is left">
           <p>Parts of the deployment may still exist in your {TARGETS[view.target].account} and cost money. Trying again deletes the rest.</p>

@@ -105,6 +105,58 @@ describe("a new deployment", () => {
     expect(problem(await s.manager.forget(id))).toContain("still has a server");
   });
 
+  it("logs what each step does, without secrets, and keeps it when the step fails", async () => {
+    const s = setup();
+    const id = await draft(s);
+    s.deps.terraform.plan = async (_run, onEvent) => {
+      onEvent({ kind: "init", message: `Initializing with ${TOKEN}` });
+      throw boom("The plan could not be worked out.");
+    };
+    await s.manager.plan(id);
+    await s.manager.idle(id);
+    const logs = (await s.view(id)).progress.map(({ state, log }) => [state, log?.map(({ text }) => text)]);
+    expect(logs).toEqual([
+      ["done", ["Looking for the deployment tool on this computer.", "The deployment tool is ready."]],
+      ["done", expect.arrayContaining([`Version ${COMMIT.slice(0, 7)} from ${REPOSITORY}, branch main`, "All checks passed."])],
+      ["failed", ["Initializing with [hidden]", "The plan could not be worked out."]],
+    ]);
+
+    // The next try starts with empty logs.
+    s.deps.terraform.plan = async () => s.state.plan;
+    const hold = gate();
+    s.deps.terraform.apply = async (_run, onEvent) => {
+      onEvent({ kind: "progress", address: "digitalocean_droplet.this", message: `Open ${SETUP_URL} with ${PRIVATE_KEY}` });
+      await hold.wait;
+    };
+    await s.manager.plan(id);
+    await s.manager.idle(id);
+    s.views.length = 0;
+    await s.manager.apply(id);
+    // A line of output reaches the pages by itself, a moment later.
+    await vi.waitFor(() => expect(s.views.at(-1)!.progress[1]!.log?.map(({ text }) => text)).toEqual(["Open [setup link hidden] with [hidden]"]));
+    hold.open();
+    await s.manager.idle(id);
+  });
+
+  it("logs what the checks after a deployment found, each thing once", async () => {
+    const s = setup([record({ ready: false })]);
+    s.deps.finisher.follow = async ({ onUpdate }) => {
+      onUpdate(update({ dnsState: "waiting", siteState: "pending", setupUrl: null }));
+      onUpdate(update({ dnsState: "waiting", siteState: "pending", setupUrl: null }));
+      onUpdate(update({ dnsState: "wrong", dnsFound: ["198.51.100.4"], siteState: "pending", setupUrl: null }));
+      onUpdate(update({ siteState: "active", setupUrl: null }));
+      onUpdate(update({ siteState: "failed", setupUrl: null }));
+      throw boom("No certificate.");
+    };
+    await s.manager.list();
+    await s.manager.idle("one");
+    const { dns, site } = (await s.view()).finishing!;
+    expect(dns.log.map(({ text }) => text)).toEqual([
+      `Looked up ${DOMAIN}: no address yet.`, `Looked up ${DOMAIN}: it leads to 198.51.100.4, not to 203.0.113.50.`, `${DOMAIN} leads to the server at 203.0.113.50.`,
+    ]);
+    expect(site.log.map(({ text }) => text)).toEqual([`Asking https://${DOMAIN} until it answers with a security certificate.`, "No certificate."]);
+  });
+
   it("turns an unknown exception into a generic error without a stack", async () => {
     const s = setup();
     const id = await draft(s);

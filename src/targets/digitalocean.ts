@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Choice } from "../shared/contract";
 import { DeployError, type TargetAdapter } from "../shared/internal";
+import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken,
   requestJson, sshAt, unnamedAccount, type Reply,
@@ -218,6 +219,6 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
       digitalocean_record: "DNS record",
     },
     pricingUrl: "https://www.digitalocean.com/pricing",
-    bootLogCommand: "sudo -n tail -n 40 /var/log/cloud-init-output.log",
+    bootLogCommand: `sudo -n tail -n ${BOOT_LINES} /var/log/cloud-init-output.log`,
   };
 }

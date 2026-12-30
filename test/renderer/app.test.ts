@@ -896,6 +896,34 @@ describe("after the deployment", () => {
     expect(wording()).not.toContain("15 minutes");
   });
 
+  it("opens the logs of each step in place, and closes them again", async () => {
+    await openView(preview("applying"));
+    await heading("Deploying");
+    const toggles = screen.getAllByRole("button", { name: /^Show logs: / }) as HTMLButtonElement[];
+    // Four steps: two done, one running, and one that has not started.
+    expect(toggles.map((b) => b.disabled)).toEqual([false, false, false, true]);
+    expect(screen.queryByRole("region", { name: /^Logs: / })).toBeNull();
+    await user.click(toggles[0]!);
+    await user.click(toggles[2]!);
+    const [first, running] = screen.getAllByRole("region", { name: /^Logs: / });
+    expect(first!.closest("li")).toBe(toggles[0]!.closest("li"));
+    expect(first!.textContent).toContain("Create the server: done");
+    expect(running!.textContent).toContain("still working");
+    expect(toggles[0]!.getAttribute("aria-expanded")).toBe("true");
+    await press("Hide logs: Create the server");
+    expect(screen.getAllByRole("region", { name: /^Logs: / })).toEqual([running]);
+    cleanup();
+
+    await openView(preview("failed"));
+    await press("Show logs: Create the server");
+    expect(screen.getByRole("region", { name: "Logs: Create the server" }).textContent).toContain("stopped");
+    cleanup();
+
+    await openView(preview("failed-install"));
+    await press("Show logs: Install DraftMesh");
+    expect(screen.getByRole("region", { name: "Logs: Install DraftMesh" }).textContent).toContain("Installing system updates");
+  });
+
   it("tries a failed finish again without a new plan", async () => {
     const api = await openView({ ...preview("wrong-dns"), stage: "failed" });
     await press("Try again");

@@ -104,7 +104,8 @@ function toEvent(m: LogMessage): TerraformEvent | null {
     case "provision_errored":
       return { ...about, kind: "error" };
     case "diagnostic":
-      return m.diagnostic?.severity === "error" ? { kind: "error", message: m.diagnostic.summary ?? message } : null;
+      return m.diagnostic?.severity === "error" 
+        ? { kind: "error", message: m.diagnostic.summary ?? message, ...(m.diagnostic.address ? { address: m.diagnostic.address } : {}) } : null;
     default:
       return null;
   }

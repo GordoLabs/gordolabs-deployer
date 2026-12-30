@@ -196,6 +196,22 @@ describe("what is shown", () => {
     expect(duration(120)).toBe("2 min");
   });
 
+  it("keeps what each step printed, without control codes or the command at the end, and only the newest lines", () => {
+    const at = new Date("2026-01-02T03:04:05.000Z");
+    const steps = createResourceSteps((type) => type, [{ address: "a_b.this", type: "a_b", action: "create" }], () => at);
+    expect(steps.steps()[0]).not.toHaveProperty("log");
+    const say = (message: string, address = "a_b.this") => steps.onEvent({ kind: "progress", address, message });
+    say("\u001b[1mPulling\u001b[0m\r\n\ndraftmesh-bootstrap: started. The link is in: docker compose logs");
+    say("other", "c_d.this");
+    expect(steps.steps().map(({ log }) => log)).toEqual([
+      [{ at: at.toISOString(), text: "Pulling" }, { at: at.toISOString(), text: "draftmesh-bootstrap: started" }], [{ at: at.toISOString(), text: "other" }],
+    ]);
+    for (let i = 0; i < 250; i++) say(`line ${i}`);
+    const { log } = steps.steps()[0]!;
+    expect(log).toHaveLength(200);
+    expect(log!.at(-1)!.text).toBe("line 249");
+  });
+
   it("reads the type from an address and ignores data sources", () => {
     expect(resourceType('module.x["a.b"].aws_route53_record.this[0]')).toBe("aws_route53_record");
     expect(resourceType("data.aws_ami.ubuntu")).toBeNull();
