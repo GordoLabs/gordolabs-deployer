@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { DeployerApi, DeploymentView, ProductId, ProductInfo, SourceView, TargetId } from "../../shared/contract";
+import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type ProductId, type ProductInfo, type SourceView, type TargetId } from "../../shared/contract";
 import { nameWhat, TARGETS } from "../steps";
-import { Button, LinkButton, Page, Panel, RadioCards, type PageAction, type Runner } from "../ui";
+import { Button, LinkButton, Page, Panel, RadioCards, SelectField, type PageAction, type Runner } from "../ui";
 import { AddHere, CheckForUpdates, LastCheck, type Offer } from "./source";
 
 /** The way to a Deployer that is not on one person's computer. */
@@ -83,7 +83,7 @@ export function Home({ api, runner, views, source, notice, onSource, onOpen, onN
           return (
             <li key={view.id} className="panel">
               <div>
-                <h2>{name}</h2>
+                <h2>{name}{view.environment && <> <span className="badge">{ENVIRONMENT_NAMES[view.environment]}</span></>}</h2>
                 <p className="muted">{view.product === "deployer" ? "Deployer server, " : view.product !== "draftmesh" && `${view.about.name}, `}{TARGETS[view.target].name}</p>
                 <p className={`status ${status.tone}`}>{status.text}{canUpdate(view) && ", update available"}</p>
                 {view.problem && <p className="deployment-problem"><b>{view.problem.title}</b> {view.problem.hint}</p>}
@@ -136,9 +136,21 @@ export function ChooseProduct({ runner, offers, onChoose, onAdd, onBack }: {
   );
 }
 
-export function Where({ runner, product, initial, back, onChoose }: {
-  runner: Runner; product: ProductInfo; initial: TargetId; back?: PageAction; onChoose: (target: TargetId) => void;
+/** Which of several servers of one product this is. */
+export function EnvironmentField({ value, onChange, disabled }: { value: Environment | null; onChange: (value: Environment | null) => void; disabled?: boolean }) {
+  return (
+    <SelectField
+      label="What is it for?" value={value ?? "none"} disabled={disabled} onChange={(chosen) => onChange(chosen === "none" ? null : chosen as Environment)}
+      hint="Set up the same product once for each. When you label one Staging and one Production, you can try a version on staging, then update production to exactly that one."
+      choices={[{ value: "none", label: "No label" }, ...ENVIRONMENTS.map((id) => ({ value: id, label: ENVIRONMENT_NAMES[id] }))]}
+    />
+  );
+}
+
+export function Where({ runner, product, initial, environment: before = null, back, onChoose }: {
+  runner: Runner; product: ProductInfo; initial: TargetId; environment?: Environment | null; back?: PageAction; onChoose: (target: TargetId, environment: Environment | null) => void;
 }) {
+  const [environment, setEnvironment] = useState(before);
   const [target, setTarget] = useState<TargetId>(initial);
   return (
     <Page
@@ -147,7 +159,7 @@ export function Where({ runner, product, initial, back, onChoose }: {
         ? "It gets a server of its own, with its own address. It can then deploy to any of these places."
         : "You can't move a deployment later, but you can set up another one."}
       error={runner.error} back={back}
-      primary={{ label: "Continue", onClick: () => onChoose(target), disabled: runner.busy !== null }}
+      primary={{ label: "Continue", onClick: () => onChoose(target, environment), disabled: runner.busy !== null }}
     >
       <RadioCards
         legend={`Where ${nameWhat(product).name} runs`} hideLegend value={target} onChange={setTarget}
@@ -158,6 +170,7 @@ export function Where({ runner, product, initial, back, onChoose }: {
           badge: id === "digitalocean" ? "Simplest" : undefined,
         }))}
       />
+      {product.id !== "deployer" && <EnvironmentField value={environment} onChange={setEnvironment} />}
     </Page>
   );
 }

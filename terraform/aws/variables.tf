@@ -61,7 +61,7 @@ variable "region" {
 }
 
 variable "instance_type" {
-  description = "The EC2 instance type. It must be a Nitro x86-64 type (t3, m6i, c7i, ...): the data disk is found by its NVMe id. Building the image on the server (build_from_git) wants 4 GB of memory or more."
+  description = "The EC2 instance type. It must be a Nitro x86-64 type (t3, m6i, c7i, ...): the data disk is found by its NVMe id. Building the image on the server (build_from_git) wants 2 GB of memory or more."
   type        = string
   default     = "t3.small"
 }

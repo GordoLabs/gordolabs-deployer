@@ -112,12 +112,14 @@ describe("steps", () => {
   });
 
   it("fills blanks from the defaults, keeps edits, and never picks a size that is too small", () => {
-    const view = fakeView();
+    const small = fakeView();
+    expect(mergeSettings(small, {}, options).size).toBe("small");
+    const view = { ...small, about: { ...small.about, memoryGb: 4 } };
     const merged = (edits: Partial<SettingsInput>, v = view) => mergeSettings(v, edits, options);
     expect(merged({})).toMatchObject({ region: "west", size: "medium" });
     expect(merged({ region: "east" }).region).toBe("east");
     expect(merged({ image: { kind: "custom", image: "x" } }).size).toBe("small");
-    const running = fakeView({ hasResources: true, settings: { ...view.settings, region: "gone", size: "gone" } });
+    const running = { ...view, hasResources: true, settings: { ...view.settings, region: "gone", size: "gone" } };
     expect(merged({}, running)).toMatchObject({ region: "gone", size: "gone" });
     expect(mergeSettings(view, {}, null).region).toBe("");
   });

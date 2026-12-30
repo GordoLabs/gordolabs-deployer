@@ -12,7 +12,10 @@ const VENDOR = "Google Cloud";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DEFAULT_REGION = "us-central1";
 
+const DEFAULT_SIZE = "e2-medium";
+
 const SIZES: Choice[] = [
+  { value: "e2-small", label: "Smallest (e2-small)", detail: "2 shared vCPU, 2 GB memory", memoryMb: 2048 },
   { value: "e2-medium", label: "Small (e2-medium)", detail: "2 shared vCPU, 4 GB memory", memoryMb: 4096 },
   { value: "e2-standard-2", label: "Medium (e2-standard-2)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
   { value: "n2-standard-2", label: "Steady (n2-standard-2)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
@@ -190,7 +193,7 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
           .filter((z) => z.visibility !== "private")
           .map((z) => ({ value: z.name, label: bareName(z), detail: z.name }))
           .sort((a, b) => a.label.localeCompare(b.label)),
-        defaults: { region: picked, zone: zones[0]!, size: SIZES[0]!.value },
+        defaults: { region: picked, zone: zones[0]!, size: DEFAULT_SIZE },
         notices,
       };
     },

@@ -77,8 +77,8 @@ describe("options", () => {
     const fetchFn = fakeFetch(routes);
     const o = await adapter(fetchFn).options(credentials, undefined);
     expect(o.regions.map((r) => r.value)).toEqual(["nyc3", "sfo3"]);
-    expect(o.sizes.map((s) => s.value)).toEqual(["s-2vcpu-4gb", "s-4vcpu-8gb"]);
-    expect(o.sizes[0]).toMatchObject({ detail: "2 vCPU, 4 GB memory", monthlyUsd: 20.48, memoryMb: 4096 });
+    expect(o.sizes.map((s) => s.value)).toEqual(["s-1vcpu-2gb", "s-2vcpu-4gb", "s-4vcpu-8gb"]);
+    expect(o.sizes[1]).toMatchObject({ detail: "2 vCPU, 4 GB memory", monthlyUsd: 20.48, memoryMb: 4096 });
     expect(o.dnsZones.map((z) => z.value)).toEqual(["example.com", "example.org"]);
     expect(o.defaults).toEqual({ region: "nyc3", zone: "", size: "s-2vcpu-4gb" });
     expect(o.notices).toEqual([]);

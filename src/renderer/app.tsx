@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppInfo, DeployerApi, DeploymentView, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, UserError } from "../shared/contract";
+import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, UserError } from "../shared/contract";
 import { Rail } from "./rail";
 import { Connect } from "./screens/connect";
 import { People, type ServerSession } from "./screens/people";
@@ -89,8 +89,8 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }, [api, setSource]);
   useEffect(() => { quiet(loadProducts()); }, [loadProducts, quiet, at, attempt]);
 
-  const create = async (target: TargetId, product: ProductId, replaces?: string) => {
-    const result = await runner.call("create", () => api.create(target, product));
+  const create = async (target: TargetId, product: ProductId, environment: Environment | null, replaces?: string) => {
+    const result = await runner.call("create", () => (environment ? api.create(target, product, environment) : api.create(target, product)));
     if (!result?.ok) return;
     const view = result.value;
     setViews((all) => (all?.has(view.id) ? all : new Map(all).set(view.id, view)));
@@ -126,7 +126,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     return (
       <Deployment
         key={open.id} api={api} view={open} info={info} source={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })}
-        onReplace={(target) => create(target, open.product, open.id)} replacing={runner}
+        onReplace={(target, environment) => create(target, open.product, environment, open.id)} replacing={runner} staging={stagingOf(open, views)}
       />
     );
   }
@@ -136,7 +136,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     return (
       <Shell rail={<Rail target={null} current="where" view={null} canOpen={never} onOpen={noop} onHome={home ? () => go({ at: "home" }) : null} who={who} version={version} />}>
         <Where
-          runner={runner} product={chosen} initial="digitalocean" onChoose={(target) => void create(target, chosen.id)}
+          runner={runner} product={chosen} initial="digitalocean" onChoose={(target, environment) => void create(target, chosen.id, environment)}
           back={{ label: "Back", onClick: () => go({ at: "home" }) }}
         />
       </Shell>
@@ -190,6 +190,11 @@ function homeSource(views: ReadonlyMap<string, DeploymentView>, sources: Readonl
   const used = [...new Set([...views.values()].map((view) => view.product))].flatMap((product) => sources[product] ?? []);
   return used.find((source) => source.problem) ?? used.sort((a, b) => (a.checkedAt ?? "").localeCompare(b.checkedAt ?? ""))[0] ?? null;
 }
+
+/** The staging servers whose version a production server can be updated to. */
+const stagingOf = (view: DeploymentView, views: ReadonlyMap<string, DeploymentView>): DeploymentView[] =>
+  view.environment !== "production" || view.settings.image.kind !== "release" ? []
+    : [...views.values()].filter((v) => v.product === view.product && v.environment === "staging" && v.stage === "ready" && v.settings.image.kind === "release");
 
 const never = () => false;
 const noop = () => {};
@@ -252,10 +257,10 @@ function useOptions(api: DeployerApi, id: string, wanted: boolean, region: strin
   return { value, current, loading: need && state.error === null, error: need ? state.error : null, retry: () => setAttempt((n) => n + 1) };
 }
 
-function Deployment({ api, view, info, source, onSource, who, onHome, onReplace, replacing }: {
+function Deployment({ api, view, info, source, onSource, who, onHome, onReplace, replacing, staging }: {
   api: DeployerApi; view: DeploymentView; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
   who?: { name: string; onSignOut: () => void }; onHome: () => void;
-  onReplace: (target: TargetId) => Promise<void>; replacing: Runner;
+  onReplace: (target: TargetId, environment: Environment | null) => Promise<void>; replacing: Runner; staging: DeploymentView[];
 }) {
   const { id, target, stage } = view;
   const runner = useRunner();
@@ -345,6 +350,10 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
     else showErrors(result.fields, result.error);
   };
 
+  const relabel = async (environment: Environment | null) => {
+    if (environment === view.environment || (await replacing.call("label", () => api.setEnvironment(id, environment)))?.ok) leave("where");
+  };
+
   const plan = () => act("plan", () => api.plan(id), screen === "failed" ? null : { step: "review" });
   const setSsh = (open: boolean) => act("ssh", () => api.setSsh(id, open));
   const setLimit = (on: boolean) => act("limit", () => api.setWebLimit(id, on));
@@ -394,8 +403,8 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
       case "where":
         return (
           <Where
-            runner={replacing} product={view.about} initial={target} back={previous("where")}
-            onChoose={(chosen) => (chosen === target ? leave("where") : void onReplace(chosen))}
+            runner={replacing} product={view.about} initial={target} environment={view.environment} back={previous("where")}
+            onChoose={(chosen, environment) => (chosen === target ? void relabel(environment) : void onReplace(chosen, environment))}
           />
         );
       case "connect": return <Connect {...shared} info={info} back={previous("connect")} onDone={() => { setConnection((n) => n + 1); leave("connect"); }} />;
@@ -429,6 +438,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
           <Manage
             {...shared} info={info} source={source} onSource={onSource} onChange={() => go({ step: "review" })} onDelete={askDelete} onAbandon={askAbandon}
             onSsh={(on) => void setSsh(on)} onLimit={(on) => void setLimit(on)} onUpgrade={() => void act("upgrade", () => api.upgrade(id))}
+            staging={staging} onPromote={(from) => void act("promote", () => api.promote(id, from))}
             onDiscard={() => void discard()}
           />
         );

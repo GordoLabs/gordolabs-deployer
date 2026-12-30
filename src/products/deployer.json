@@ -5,7 +5,7 @@
   "summary": "This Deployer as a server that administrators open in a browser.",
   "data": "Its records",
   "exampleDomain": "deploy.example.com",
-  "memoryGb": 4,
+  "memoryGb": 2,
   "health": "/v1/health",
   "install": {
     "service": "draftmesh",

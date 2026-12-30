@@ -62,13 +62,16 @@ const realClients: AwsClients = {
   sts: (c) => new STSClient(clientConfig(c, DEFAULT_REGION)),
 };
 
-/** x86-64 types on Nitro (the data disk is found by its NVMe id), with memory enough to build the image. */
+/** x86-64 types on Nitro (the data disk is found by its NVMe id), with memory enough to build an image. */
 const SIZES: Choice[] = [
+  { value: "t3.small", label: "Smallest (t3.small)", detail: "2 vCPU, 2 GB memory", memoryMb: 2048 },
   { value: "t3.medium", label: "Small (t3.medium)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
   { value: "t3.large", label: "Medium (t3.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
   { value: "m6i.large", label: "Steady (m6i.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
   { value: "c7i.large", label: "Fast processor (c7i.large)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
 ];
+
+const DEFAULT_SIZE = "t3.medium";
 
 const REGION_NAMES: Record<string, string> = {
   "af-south-1": "Africa (Cape Town)", "ap-east-1": "Asia Pacific (Hong Kong)", "ap-east-2": "Asia Pacific (Taipei)",
@@ -192,7 +195,7 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
         zones: [],
         sizes: SIZES,
         dnsZones,
-        defaults: { region: picked.value, zone: "", size: SIZES[0]!.value },
+        defaults: { region: picked.value, zone: "", size: DEFAULT_SIZE },
         notices,
       };
     },

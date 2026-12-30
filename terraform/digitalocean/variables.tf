@@ -61,7 +61,7 @@ variable "region" {
 }
 
 variable "size" {
-  description = "The Droplet size slug. Building the image on the server (build_from_git) wants 4 GB of memory or more."
+  description = "The Droplet size slug. Building the image on the server (build_from_git) wants 2 GB of memory or more."
   type        = string
   default     = "s-1vcpu-2gb"
 }

@@ -296,7 +296,7 @@ export function Connect({ api, runner, view, info, back, onDone }: {
           <Panel>
             <h2>What the server needs</h2>
             <ul className="plain-list">
-              <li>A recent Ubuntu or Debian with at least 4 GB of memory</li>
+              <li>A recent Ubuntu or Debian with at least {view.about.memoryGb} GB of memory</li>
               <li>An address the internet can reach, with ports 80 and 443 open and not used by another website</li>
               <li>The root user, or an administrator who is not asked for a password again</li>
             </ul>

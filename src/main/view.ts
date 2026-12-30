@@ -124,6 +124,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
   const isDraft = !record.hasResources && newest.commit !== null;
   return structuredClone({
     id: record.id,
+    environment: record.environment,
     product: record.product,
     about: infoOf(nextProduct(rt, newest)),
     target: record.target,

@@ -99,7 +99,7 @@ describe("options", () => {
       { value: "Z2", label: "example.org", detail: "Z2" },
     ]);
     expect(o.defaults).toEqual({ region: "us-west-2", zone: "", size: "t3.medium" });
-    expect(o.sizes.every((s) => s.memoryMb! >= 4096)).toBe(true);
+    expect(o.sizes.every((s) => s.memoryMb! >= 2048)).toBe(true);
     expect((await adapter.options(keys, undefined)).defaults.region).toBe("us-east-1");
   });
 

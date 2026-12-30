@@ -127,7 +127,7 @@ test.each([
   ["no systemd", { systemd: undefined }, "systemd"],
   ["a 32-bit processor", { arch: "i686" }, "processor"],
   ["no administrator rights", { uid: "1000" }, "cannot manage the server"],
-  ["too little memory", { memory: "MemTotal: 2000000 kB SwapTotal: 500000 kB" }, "2.5 GB"],
+  ["too little memory", { memory: "MemTotal: 1000000 kB SwapTotal: 500000 kB" }, "1.5 GB"],
   ["port 80 taken", { listen0050: "yes" }, "port 80"],
   ["both ports taken", { listen0050: "yes", listen01BB: "yes" }, "port 80 and port 443"],
 ])("refuses a server with %s, before it changes anything", async (_name, change, title) => {

@@ -153,4 +153,20 @@ describe("the source", () => {
     reply.now = new Error("offline");
     expect(await source.hasDeployer(release)).toBeNull();
   });
+
+  it("can tell whether one version comes after another", async () => {
+    const { source, requests, reply } = open({}, { status: 200, body: JSON.stringify({ status: "ahead" }) });
+    const release = { ...PUBLIC, commit: NEWEST };
+    const before = "c".repeat(40);
+    expect(await source.isAhead(release, before)).toBe(true);
+    expect(requests[0]!.url).toBe(`https://api.github.com/repos/GordoLabs/draftmesh_oss/compare/${before}...${NEWEST}?per_page=1`);
+    for (const status of ["behind", "diverged", "identical"]) {
+      reply.now = { status: 200, body: JSON.stringify({ status }) };
+      expect(await source.isAhead(release, before)).toBe(false);
+    }
+    for (const now of [{ status: 404, body: "{}" }, { status: 200, body: "{}" }, { status: 200, body: "<html>" }, new Error("offline")]) {
+      reply.now = now;
+      expect(await source.isAhead(release, before)).toBeNull();
+    }
+  });
 });

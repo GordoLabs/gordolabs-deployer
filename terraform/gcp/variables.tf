@@ -72,7 +72,7 @@ variable "zone" {
 }
 
 variable "machine_type" {
-  description = "The VM's machine type. Building the image on the server (build_from_git) wants 4 GB of memory or more."
+  description = "The VM's machine type. Building the image on the server (build_from_git) wants 2 GB of memory or more."
   type        = string
   default     = "e2-small"
 }
