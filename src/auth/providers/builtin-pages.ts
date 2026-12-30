@@ -18,7 +18,7 @@
 
 import { timingSafeEqual } from "node:crypto";
 import type * as http from "node:http";
-import type { InviteRole } from "@draftmesh/platform/meta/meta-store";
+import type { InviteRole } from "../meta/meta-store";
 import type {
   AuthProduct,
   AuthProviderContext,
@@ -26,10 +26,10 @@ import type {
   BuiltinAuthError,
   CookiePolicy,
   IssuedSession,
-} from "../provider.js";
-import { clientKey, clientKeyInfo, createSlidingWindowLimiter } from "../client-rate-limit.js";
-import { sanitizeReturnTo } from "../return-to.js";
-import { mintSessionToken } from "../session-token.js";
+} from "../provider";
+import { clientKey, clientKeyInfo, createSlidingWindowLimiter } from "../client-rate-limit";
+import { sanitizeReturnTo } from "../return-to";
+import { mintSessionToken } from "../session-token";
 
 // ---------------------------------------------------------------------------
 // Constants

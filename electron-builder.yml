@@ -3,7 +3,7 @@ appId: org.draftmesh.deployer
 # What people see. package.json keeps the first name, which decides where the app finds its data (src/main/main.ts).
 # appId and the Linux names stay too, so that a new version replaces an old one.
 productName: GordoLabs Deployer
-copyright: Copyright DraftMesh contributors
+copyright: Copyright 2026 GordoLabs
 artifactName: GordoLabs-Deployer-${version}-${os}-${arch}.${ext}
 publish: null
 npmRebuild: false
@@ -14,7 +14,7 @@ directories:
 
 # The Linux package needs a home page.
 extraMetadata:
-  homepage: https://github.com/GordoLabs/draftmesh_oss
+  homepage: https://github.com/GordoLabs/gordolabs-deployer
 
 # dist/ is self-contained: nothing from node_modules is needed at run time.
 files:
@@ -25,7 +25,7 @@ files:
 extraResources:
   # Each deployment gets its own copy of these. The exclusions keep a developer's own settings,
   # state and credentials out of the installer.
-  - from: ../../deploy/terraform
+  - from: terraform
     to: terraform
     filter:
       - "**/*"
@@ -36,7 +36,6 @@ extraResources:
       - "!**/*.tfvars.json"
       - "!**/*_override.tf"
       - "!**/*.tfplan"
-      - "!env.sh"
   - from: locks
     to: locks
 
@@ -72,7 +71,7 @@ linux:
   icon: icon.png
   executableName: draftmesh-deployer
   category: Development
-  maintainer: DraftMesh contributors
+  maintainer: GordoLabs
   synopsis: Sets up software on a server of your own
   target:
     - target: AppImage

@@ -48,8 +48,10 @@ import {
 
 export interface ManagerDeps {
   store: DeploymentStore;
-  /** Where DraftMesh and the Deployer come from. */
+  /** Where DraftMesh comes from. */
   source: Source;
+  /** Where the Deployer comes from, to set it up as a server. */
+  deployerSource: Source;
   shelf: Shelf;
   terraform: Terraform;
   targets: Record<TargetId, TargetAdapter>;
@@ -152,19 +154,20 @@ export function createManager(deps: ManagerDeps): Manager {
   // --- State -----------------------------------------------------------------
 
   const adapterOf = (rt: Entry): TargetAdapter => deps.targets[rt.record.target];
+  const findSource = (product: ProductId): Source | null =>
+    (product === DEPLOYER.id ? deps.deployerSource : isBuiltIn(product) ? deps.source : shelf.source(product));
   /** Where a product comes from. One that was taken off the shelf has no deployments left that could ask. */
   const sourceOf = (product: ProductId): Source => {
-    if (isBuiltIn(product)) return deps.source;
-    const found = shelf.source(product);
+    const found = findSource(product);
     if (!found) throw refuse("This product is no longer in the Deployer.", "Add its repository again, then try once more.");
     return found;
   };
   /** The newest of a deployment's product. Its files may be gone when somebody tidied up by hand: then there is just no update. */
   const newestOf = ({ record }: Pick<Entry, "record">): ReturnType<Source["latest"]> =>
-    (isBuiltIn(record.product) ? deps.source : shelf.source(record.product))?.latest() ?? { repository: record.repository, branch: record.branch, commit: null };
+    findSource(record.product)?.latest() ?? { repository: record.repository, branch: record.branch, commit: null };
   const viewOf = (rt: Entry): DeploymentView => toView(rt, newestOf(rt));
   /** As the texts call its source. */
-  const sourceName = (product: ProductId): string => (isBuiltIn(product) ? DRAFTMESH.name : shelf.source(product)?.latest().definition?.name ?? product);
+  const sourceName = (product: ProductId): string => (product === DEPLOYER.id ? "Deployer" : isBuiltIn(product) ? DRAFTMESH.name : shelf.source(product)?.latest().definition?.name ?? product);
   const comingProduct = (rt: Entry): Product => nextProduct(rt, newestOf(rt));
   const isCloud = (rt: Entry): boolean => rt.record.target !== "server";
   const emit = (rt: Entry): void => {
@@ -861,8 +864,8 @@ export function createManager(deps: ManagerDeps): Manager {
     const release = await releaseFor(rt);
     const { image } = rt.pending?.settings ?? rt.record.settings;
     if (rt.record.product !== DEPLOYER.id || image.kind !== "release" || (rt.record.applied && release.commit === rt.record.releaseCommit)) return;
-    if (await deps.source.hasDeployer(release) === false) {
-      throw refuse("This version of DraftMesh does not contain the Deployer.", `Bring ${release.repository} up to date with the public DraftMesh repository, check for updates under Products, and try again.`);
+    if (await deps.deployerSource.hasDeployer(release) === false) {
+      throw refuse("This version does not contain the Deployer as a server.", `Under Products, Deployer server, choose the public Deployer repository or bring ${release.repository} up to date with it. Then try again.`);
     }
   }
 
@@ -1335,7 +1338,7 @@ export function createManager(deps: ManagerDeps): Manager {
     async removeProduct(product) {
       try {
         await loaded;
-        if (isBuiltIn(product)) throw refuse("DraftMesh can't be removed.", "It comes with the Deployer.");
+        if (isBuiltIn(product)) throw refuse("This product can't be removed.", "It comes with the Deployer.");
         if ([...entries.values()].some(({ record }) => record.product === product)) {
           throw refuse("A deployment still uses this product.", "Delete its servers, or remove them from the list, first.");
         }

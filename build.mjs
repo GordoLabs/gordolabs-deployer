@@ -3,10 +3,11 @@
 //   dist-server/  the Deployer server: server.cjs and web/, the same pages for a browser. Only with
 //                 --server, which builds nothing else and needs no commit: the server reads its branch.
 //
-// DRAFTMESH_RELEASE_COMMIT: the commit of this repository that new servers build. It must already be
-// pushed. Without it, the newest commit this branch shares with origin/main.
+// DRAFTMESH_RELEASE_COMMIT: the commit of draftmesh_oss that a new DraftMesh server builds while the app has
+// not read the repository itself. Without it, the newest one on its public main branch.
 import * as esbuild from "esbuild";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,12 +22,15 @@ export function releaseCommit(env = process.env) {
   }
   let found = "";
   try {
-    found = execFileSync("git", ["merge-base", "HEAD", "origin/main"], { cwd: APP_DIR, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const [, repository] = /RELEASE_REPOSITORY = "([^"]+)"/.exec(readFileSync(path.join(APP_DIR, "src/shared/release.ts"), "utf8"));
+    found = execFileSync("git", ["ls-remote", repository, "refs/heads/main"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000, env: { ...env, GIT_TERMINAL_PROMPT: "0" },
+    }).split(/\s/)[0];
   } catch {
     // Reported below.
   }
   if (!/^[0-9a-f]{40}$/.test(found)) {
-    throw new Error("Cannot tell which pushed commit new servers should build. Fetch origin/main, or set DRAFTMESH_RELEASE_COMMIT to a commit that is on it.");
+    throw new Error("Could not read the newest DraftMesh commit from GitHub. Check the internet connection, or set DRAFTMESH_RELEASE_COMMIT to a commit on its main branch.");
   }
   return found;
 }
@@ -105,7 +109,7 @@ export async function bundleServer({ srcDir = path.join(APP_DIR, "src"), outDir 
 if (process.argv[1] && import.meta.url === pathToFileURL(await fs.realpath(process.argv[1])).href) {
   const server = process.argv.includes("--server");
   const { outDir, commit } = server ? await bundleServer() : await bundle();
-  if (commit) console.log(`New servers build commit ${commit}`);
+  if (commit) console.log(`New DraftMesh servers build commit ${commit}`);
   for (const entry of (await fs.readdir(outDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile())) {
     const file = path.join(entry.parentPath, entry.name);
     console.log(`${String(Math.ceil((await fs.stat(file)).size / 1024)).padStart(7)} KB  ${path.relative(APP_DIR, file)}`);

@@ -246,7 +246,7 @@ export interface Shelf {
 // --- Terraform -------------------------------------------------------------
 
 export interface TerraformRun {
-  /** The configuration folder's name under deploy/terraform. */
+  /** The configuration folder's name under terraform. */
   root: TargetId;
   /** The deployment folder (DeploymentStore.folder). */
   folder: string;

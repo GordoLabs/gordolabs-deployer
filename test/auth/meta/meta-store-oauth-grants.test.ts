@@ -1,8 +1,8 @@
 // Connected apps (oauth_grant / oauth_token): single-use refresh tokens, the grace period, revocation
 // and the sweep.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MetaStore, NewOAuthTokens } from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
+import type { MetaStore, NewOAuthTokens } from "../../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../../src/auth/meta/sqlite-meta-store";
 
 const HOUR = 3_600_000;
 const T0 = 1_800_000_000_000;

@@ -7,9 +7,9 @@
 //
 // The SDK is loaded lazily by dynamic import, and only when this provider is configured.
 // Phase 7: the publish bundle marks @workos-inc/node external and optional, so the default loader goes
-// through importOptional (p7-interfaces §4, E13): when the package is absent, start() refuses the boot
+// through importOptional: when the package is absent, start() refuses the boot
 // with the OptionalModuleMissingError (install hint, exit 2) instead of serving a dead-end sign-in.
-import { OptionalModuleMissingError, importOptional } from "@draftmesh/platform/optional-module";
+import { OptionalModuleMissingError, importOptional } from "../optional-module";
 import { decodeJwt } from "jose";
 import {
   UpstreamAuthError,
@@ -20,7 +20,7 @@ import {
   type WorkosProviderConfig,
   type WorkosSdkLike,
   type WorkosUser,
-} from "./external-types.js";
+} from "./external-types";
 
 /** The feature named in the missing-package message. */
 export const WORKOS_SDK_FEATURE = "WorkOS sign-in (auth.provider workos)";

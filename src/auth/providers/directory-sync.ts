@@ -18,16 +18,16 @@ import {
   MetaConflictError,
   type MemberRecord,
   type MetaStore,
-} from "@draftmesh/platform/meta/meta-store";
-import { validateEmail } from "./builtin-core.js";
-import { displayNameFor, foldsOnlyAscii } from "./external-membership.js";
+} from "../meta/meta-store";
+import { validateEmail } from "./builtin-core";
+import { displayNameFor, foldsOnlyAscii } from "./external-membership";
 import {
   externalSubjectKey,
   subjectInNamespace,
   UpstreamAuthError,
   type ExternalIdentity,
   type UpstreamDirectory,
-} from "./external-types.js";
+} from "./external-types";
 
 /** The pause between the end of one sync and the start of the next. */
 export const DIRECTORY_SYNC_INTERVAL_MS = 60_000;

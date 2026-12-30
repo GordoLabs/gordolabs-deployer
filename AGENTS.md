@@ -1,0 +1,40 @@
+# AGENTS.md
+
+For contributors, and for the coding agents they work with. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: the layout, the rules that
+hold everywhere, how to run and test, and how to build installers.
+
+## Commands
+
+```sh
+pnpm install
+pnpm start                      # the app, from source (downloads Electron once)
+pnpm typecheck                  # there is no linter; this is the gate
+npx vitest run <files>          # the tests of what you touched
+pnpm test                       # all of them: no network, Docker, Terraform or cloud account
+pnpm bundle && pnpm check       # starts the real app and waits for its first page
+pnpm bundle:server              # the server edition, into dist-server/
+```
+
+Never publish anything: no `npm publish`, `docker push` or release.
+
+## Conventions
+
+- TypeScript, ES modules, `strict` and `noUncheckedIndexedAccess`. Relative imports carry no suffix.
+- Never print a token, password, key or setup link in a log, an error or a test snapshot.
+- The only contact address is the one in [SECURITY.md](SECURITY.md). Don't add it elsewhere. Examples use `example.com`.
+- No text in the app may ask its user to run a command or install a tool.
+- When you change what people see, change [the guide](docs/guide.md) in the same pull request.
+
+## Traps
+
+- **Names that must not change.** `productName` in `package.json`, `STORED_NAME` in `src/main/main.ts`, the `DRAFTMESH_*` settings,
+  the `draftmesh-deployer` markers on servers and `DraftMesh is running at` in the server's output come from the Deployer's first name.
+  Installed apps and running servers look for them.
+- **The Dockerfile's `FROM … AS deployer` line.** The Deployer looks for it in a repository before it deploys itself from there.
+- **`terraform/` with no `product`** must render the same script to the byte. Another one replaces running servers.
+- **Two repositories.** `RELEASE_REPOSITORY` in `src/shared/release.ts` is DraftMesh's source, `DEPLOYER_REPOSITORY` is this one.
+  `src/auth/` began as a copy of DraftMesh's code, and `terraform/modules/bootstrap/` has a twin there.
+- **The product file format is public.** Other people write `deployer.json`: `parseProduct` checks every value before it reaches a
+  script or a page, and [docs/products.md](docs/products.md) describes it.
+- **`electron` stays out of pnpm's approved build scripts.** Small servers install these packages too, to build the image.
+- **jsdom is kinder than a browser.** It submits a form inside a form and sends no `Origin`. Try a change to a page in Chromium.

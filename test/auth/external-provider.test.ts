@@ -1,10 +1,10 @@
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { KV_INSTALL, type InviteRole, type MemberRecord, type MetaStore } from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
-import type { AuthProviderContext } from "@draftmesh/server/auth/provider";
-import { hashSessionToken, mintSessionToken } from "@draftmesh/server/auth/session-token";
+import { KV_INSTALL, type InviteRole, type MemberRecord, type MetaStore } from "../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../src/auth/meta/sqlite-meta-store";
+import type { AuthProviderContext } from "../../src/auth/provider";
+import { hashSessionToken, mintSessionToken } from "../../src/auth/session-token";
 import {
   AUTH_FLOW_MAX,
   AUTH_FLOW_TTL_MS,
@@ -19,13 +19,13 @@ import {
   type ExternalRateLimits,
   createExternalAuthProvider,
   flowCookieName,
-} from "@draftmesh/server/auth/providers/external";
+} from "../../src/auth/providers/external";
 import {
   externalSubjectKey,
   type ExternalAuthProvider,
   type ExternalIdentity,
-} from "@draftmesh/server/auth/providers/external-types";
-import { createFakeAuthUpstream, type FakeAuthUpstream } from "../../helpers/fake-auth-upstream.js";
+} from "../../src/auth/providers/external-types";
+import { createFakeAuthUpstream, type FakeAuthUpstream } from "../helpers/fake-auth-upstream";
 
 const NS = "oidc:https://idp.test";
 const OWNER_EMAIL = "owner@example.com";

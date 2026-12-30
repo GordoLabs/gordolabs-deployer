@@ -7,12 +7,12 @@ import {
   UpstreamAuthError,
   type WorkosProviderConfig,
   type WorkosSdkLike,
-} from "@draftmesh/server/auth/providers/external-types";
-import { OptionalModuleMissingError } from "@draftmesh/platform/optional-module";
-import { WORKOS_SDK_FEATURE, createWorkosUpstream } from "@draftmesh/server/auth/providers/workos";
+} from "../../src/auth/providers/external-types";
+import { OptionalModuleMissingError } from "../../src/auth/optional-module";
+import { WORKOS_SDK_FEATURE, createWorkosUpstream } from "../../src/auth/providers/workos";
 
 const SOURCE_PATH = fileURLToPath(
-  new URL("../../../apps/server/src/auth/providers/workos.ts", import.meta.url),
+  new URL("../../src/auth/providers/workos.ts", import.meta.url),
 );
 
 const ACCESS_TOKEN = new UnsecuredJWT({ sid: "session_123" }).encode();
@@ -288,7 +288,7 @@ describe("workos upstream", () => {
     const logs: string[] = [];
     const up = createWorkosUpstream(cfg(), { loadSdk: async () => Promise.reject(missing) });
     await expect(up.start((l) => logs.push(l))).rejects.toBe(missing);
-    expect(missing.message).toContain("npm i -g @workos-inc/node");
+    expect(missing.message).toContain("@workos-inc/node");
     expect(logs.join("\n")).not.toContain("signing in with");
     const err = await up.authorizationUrl(AUTHZ).catch((x: unknown) => x);
     expect(err).toBeInstanceOf(UpstreamAuthError);

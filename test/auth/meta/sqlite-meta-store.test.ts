@@ -7,14 +7,14 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { KV_INSTALL, type MetaStore } from "@draftmesh/platform/meta/meta-store";
+import { KV_INSTALL, type MetaStore } from "../../../src/auth/meta/meta-store";
 import {
   MetaUnavailableError,
   MetaUrlError,
   openMetaStore,
-} from "@draftmesh/platform/meta/open-meta-store";
-import { SCHEMA_VERSION } from "@draftmesh/platform/meta/schema";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
+} from "../../../src/auth/meta/open-meta-store";
+import { SCHEMA_VERSION } from "../../../src/auth/meta/schema";
+import { openSqliteMetaStore } from "../../../src/auth/meta/sqlite-meta-store";
 
 let dir: string;
 const open: MetaStore[] = [];

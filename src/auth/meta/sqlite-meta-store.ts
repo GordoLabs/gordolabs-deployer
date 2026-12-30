@@ -45,8 +45,8 @@ import {
   type TokenKind,
   type TokenRecord,
   type WorkspaceRecord,
-} from "./meta-store.js";
-import { BASELINE_DDL, CONNECTION_PRAGMAS, FILE_PRAGMAS, MIGRATIONS, SCHEMA_VERSION } from "./schema.js";
+} from "./meta-store";
+import { BASELINE_DDL, CONNECTION_PRAGMAS, FILE_PRAGMAS, MIGRATIONS, SCHEMA_VERSION } from "./schema";
 
 const MEMORY = ":memory:";
 const SETUP_KEY = "setup";

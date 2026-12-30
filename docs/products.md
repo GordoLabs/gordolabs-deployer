@@ -1,14 +1,14 @@
 # Deploying other products with the GordoLabs Deployer
 
 The Deployer can set up any web app that runs in containers on one server, not only DraftMesh. It creates the server in
-[one of the clouds it knows](deployment.md), or uses a Linux server you have, and takes care of the certificate, updates and
+[one of the clouds it knows](guide.md), or uses a Linux server you have, and takes care of the certificate, updates and
 deletion. The product's repository says the rest in one file, `deployer.json`.
 
 The Deployer comes with a list of products. Choose one under **Products** and set it up. To add one that is not in the list,
 choose **Products**, then **Add a product**, and enter its GitHub repository and branch.
 
 To put a product in the list for everybody, add its `id`, `name`, `summary`, `repository` and `branch` to
-[`catalog.json`](../apps/desktop/src/products/catalog.json). The repository has to be public and its branch has to hold a working
+[`catalog.json`](../src/products/catalog.json). The repository has to be public and its branch has to hold a working
 `deployer.json` with the same `id`, which the Deployer reads when somebody chooses the product.
 
 **Only add software you trust.** Its developers decide what runs on the servers you set up for it, with full control over
@@ -113,4 +113,4 @@ Deployer then offers the choice and asks for the details:
 - One product on a server: each one needs ports 80 and 443.
 - The product is built from its repository on the server. Compose services can also use ready-made images.
 - Repositories on github.com and GitHub Enterprise only.
-- Every administrator of a [Deployer server](deployment.md#deploy-the-deployer-as-a-server) can add products and deploy them.
+- Every administrator of a [Deployer server](guide.md#deploy-the-deployer-as-a-server) can add products and deploy them.

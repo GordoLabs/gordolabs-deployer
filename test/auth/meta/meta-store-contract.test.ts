@@ -12,8 +12,8 @@ import {
   type MetaConflictReason,
   type MetaStore,
   type NewSession,
-} from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
+} from "../../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../../src/auth/meta/sqlite-meta-store";
 
 /** A server-minted id: a Crockford base32 ULID (26 chars, no I/L/O/U). */
 const isValidWorkspaceId = (id: string): boolean => /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(id);

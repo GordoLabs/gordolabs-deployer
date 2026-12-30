@@ -387,7 +387,7 @@ export interface SourceView {
   /** Without ".git" at the end. */
   repository: string;
   branch: string;
-  /** The public DraftMesh repository and its main branch. Always false for an added product. */
+  /** The public repository of DraftMesh or the Deployer, and its main branch. Always false for an added product. */
   isDefault: boolean;
   /** For a private repository. "missing": it was not kept, and has to be entered again. */
   token: "none" | "saved" | "missing";

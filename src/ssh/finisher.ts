@@ -109,7 +109,7 @@ export function createFinisher({
   /** The setup page sends everyone to sign-in once there is an owner; the log still has the old link. */
   async function ownerExists({ path, signIn }: NonNullable<Product["ownerLink"]>, { domain, publicIp, exactAddress }: Site, signal?: AbortSignal): Promise<boolean> {
     const response = await get(`https://${domain}${path}`, signal, exactAddress ? publicIp : undefined);
-    // Single sign-on answers with a page instead (apps/server/src/auth/providers/external.ts).
+    // Single sign-on answers with a page instead (src/auth/providers/external.ts).
     if (response?.status === 200) return (await response.text().catch(() => "")).includes("<h1>Already set up</h1>");
     await response?.body?.cancel().catch(() => undefined);
     return response?.status === 302 && (response.headers.get("location") ?? "").endsWith(signIn);

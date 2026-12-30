@@ -3,10 +3,10 @@
 // someone who may deploy.
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readJsonObjectBody, sendJson } from "@draftmesh/daemon/oss/json-body";
-import { hostAllowed, originAllowedForPost } from "@draftmesh/daemon/oss/request-gates";
-import type { AuthenticatedMember, AuthProvider } from "@draftmesh/server/auth/provider";
-import { isProxyPeerRange, normalizeAddress } from "@draftmesh/server/auth/client-rate-limit";
+import { readJsonObjectBody, sendJson } from "../auth/json-body";
+import { hostAllowed, originAllowedForPost } from "../auth/request-gates";
+import type { AuthenticatedMember, AuthProvider } from "../auth/provider";
+import { isProxyPeerRange, normalizeAddress } from "../auth/client-rate-limit";
 import { fileAt, readAsset } from "../main/assets";
 import { CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
 import type { DeploymentView, Result } from "../shared/contract";

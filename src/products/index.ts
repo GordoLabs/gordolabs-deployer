@@ -1,7 +1,7 @@
 // What the Deployer knows about the software it installs, read from a settings file. The files of DraftMesh and of the
 // Deployer itself are beside this one. Any other product keeps its own in its repository, as deployer.json, where
 // somebody else writes it: every value is checked here before it reaches a page, a script or a server.
-// The format is described in docs/deployer-products.md.
+// The format is described in docs/products.md.
 import { answerField, type DeploymentSettings, type FieldErrors, type ListedProduct, type ProductInfo, type Question, type SettingsInput } from "../shared/contract";
 import catalogFile from "./catalog.json";
 import deployerFile from "./deployer.json";

@@ -1,5 +1,5 @@
-// The settings checks. They mirror deploy/terraform/modules/bootstrap/variables.tf and the server's
-// own reading of the oidc and workos settings (apps/daemon/src/oss/auth-config.ts): a value either one refuses
+// The settings checks. They mirror terraform/modules/bootstrap/variables.tf and the server's
+// own reading of the oidc and workos settings (src/auth/auth-config.ts): a value either one refuses
 // would otherwise fail only after the machine has been paid for.
 import type { FieldErrors, SettingsInput } from "../shared/contract";
 import { envFor, productOf } from "../products";

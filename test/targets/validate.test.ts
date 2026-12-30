@@ -140,12 +140,10 @@ describe("a Deployer", () => {
     }
   });
 
-  it("gets its networks, and the source of the Deployer that sets it up", () => {
+  it("gets its networks", () => {
     const deployer = { product: "deployer", definition: null, repository: "https://github.example.com/team/draftmesh", branch: "stable" } as const;
     expect(extraEnv({ ...deployer, settings: settings({ allowedNetworks: ["203.0.113.0/24", "2001:db8::/32"] }) }, undefined)).toEqual({
       DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS: "203.0.113.0/24,2001:db8::/32",
-      DRAFTMESH_DEPLOYER_REPOSITORY: "https://github.example.com/team/draftmesh",
-      DRAFTMESH_DEPLOYER_BRANCH: "stable",
     });
     expect(extraEnv({ ...deployer, settings: settings() }, undefined)).not.toHaveProperty("DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS");
   });

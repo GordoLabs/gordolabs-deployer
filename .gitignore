@@ -1,0 +1,20 @@
+.DS_Store
+.vscode/
+*.swp
+*.log
+.env
+node_modules/
+dist/
+dist-server/
+# Installers
+/release/
+
+# Terraform: a user's own settings, state and provider locks. The ones shipped with the app are in locks/.
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars
+*.tfstate
+*.tfstate.*
+
+.claude/worktrees/
+.claude/settings.local.json

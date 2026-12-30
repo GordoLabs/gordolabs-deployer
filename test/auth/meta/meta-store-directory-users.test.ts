@@ -4,8 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import type { NewDirectoryUser } from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
+import type { NewDirectoryUser } from "../../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../../src/auth/meta/sqlite-meta-store";
 
 const ada: NewDirectoryUser = {
   userName: "ada", externalId: "1", email: "Ada@example.com", profile: { displayName: "Ada" }, active: true, memberId: null, disabledAt: null,

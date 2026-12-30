@@ -9,8 +9,8 @@ import {
   type MetaStore,
   type NewCredentialedMember,
   type NewSession,
-} from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
+} from "../../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../../src/auth/meta/sqlite-meta-store";
 
 const DAY = 24 * 60 * 60 * 1000;
 const SUB = "oidc:https://id.example.com#user-1";

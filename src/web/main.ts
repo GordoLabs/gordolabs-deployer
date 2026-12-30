@@ -1,4 +1,4 @@
-import "@draftmesh/daemon/oss/quiet-sqlite-warning";
+import "../auth/quiet-sqlite-warning";
 // The program of a Deployer server.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ async function run(): Promise<void> {
     assetsDir: join(__dirname, "web"),
     buildManager: (parts) => buildManager({
       ...parts,
-      templatesDir: beside("terraform", "../../../deploy/terraform"),
+      templatesDir: beside("terraform", "../terraform"),
       locksDir: beside("locks", "../locks"),
       fetchFn: fetch,
       version: APP_VERSION,

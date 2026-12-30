@@ -10,13 +10,13 @@
 
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import type { JWTPayload, JWTVerifyGetKey } from "jose";
-import { constantTimeEqual } from "../pkce.js";
+import { constantTimeEqual } from "../pkce";
 import {
   ASYMMETRIC_JWS_ALGORITHMS,
   JWT_CLOCK_TOLERANCE_SECONDS,
   UpstreamAuthError,
-} from "./external-types.js";
-import { entraEmailVerified, isEntraIssuer } from "./microsoft-entra.js";
+} from "./external-types";
+import { entraEmailVerified, isEntraIssuer } from "./microsoft-entra";
 import type {
   ExternalIdentity,
   McpAuthorizationServer,
@@ -24,7 +24,7 @@ import type {
   UpstreamAuthorizationRequest,
   UpstreamCompleteRequest,
   UpstreamIdentityProvider,
-} from "./external-types.js";
+} from "./external-types";
 
 export interface OidcUpstreamDeps {
   /** Default globalThis.fetch. jose's JWKS fetch always uses the global fetch. */

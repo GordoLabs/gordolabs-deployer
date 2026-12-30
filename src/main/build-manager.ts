@@ -6,12 +6,11 @@ import { createDnsProviders } from "../dns";
 import { fetchCloudflareRanges } from "../dns/cloudflare-ranges";
 import { detectDns } from "../dns/detect";
 import { createSource } from "../engine/source";
-import { DEPLOYER } from "../products";
 import { createShelf } from "../engine/shelf";
 import { createStore } from "../engine/store";
 import { createTerraform } from "../engine/terraform";
 import type { SecretBox } from "../shared/internal";
-import { RELEASE_BRANCH, RELEASE_COMMIT, RELEASE_REPOSITORY } from "../shared/release";
+import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY, RELEASE_BRANCH, RELEASE_COMMIT, RELEASE_REPOSITORY } from "../shared/release";
 import { createWorkosSetup } from "../signin/workos";
 import { createSsh } from "../ssh/client";
 import { createFinisher } from "../ssh/finisher";
@@ -39,6 +38,7 @@ export interface Host extends Pick<
 export function buildManager(host: Host): Manager {
   const { data, templatesDir, locksDir, box, fetchFn, source, ...own } = host;
   const standard = { repository: RELEASE_REPOSITORY, branch: RELEASE_BRANCH };
+  const deployer = { repository: DEPLOYER_REPOSITORY, branch: DEPLOYER_BRANCH };
   const now = (): Date => new Date();
   const isStandard = !source || (source.repository === standard.repository && source.branch === standard.branch);
   const manager = createManager({
@@ -46,8 +46,11 @@ export function buildManager(host: Host): Manager {
     store: createStore({ root: join(data, "deployments"), templatesDir, locksDir, box }),
     source: createSource({
       path: join(data, "source.json"), box, fetchFn, now, standard,
-      // The commit in the bundle is one of the public repository.
+      // The commit in the bundle is one of the public DraftMesh repository.
       defaults: isStandard ? { ...standard, commit: RELEASE_COMMIT } : { ...source, commit: "" },
+    }),
+    deployerSource: createSource({
+      path: join(data, "deployer-source.json"), box, fetchFn, now, standard: deployer, defaults: { ...deployer, commit: "" }, name: "Deployer",
     }),
     shelf: createShelf({ dir: join(data, "products"), box, fetchFn, now }),
     terraform: createTerraform({ toolsDir: join(data, "tools"), fetchFn }),
@@ -66,7 +69,7 @@ export function buildManager(host: Host): Manager {
   });
   const look = async (): Promise<void> => {
     // One after the other: each product is one or two requests to its GitHub.
-    for (const { id } of await manager.products()) if (id !== DEPLOYER.id) await manager.checkSource(id).catch(() => undefined);
+    for (const { id } of await manager.products()) await manager.checkSource(id).catch(() => undefined);
   };
   void look();
   setInterval(() => void look(), LOOK_FOR_UPDATES_MS).unref();

@@ -7,8 +7,8 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import path from "node:path";
 
-import type { MetaStore } from "./meta-store.js";
-import { openSqliteMetaStore } from "./sqlite-meta-store.js";
+import type { MetaStore } from "./meta-store";
+import { openSqliteMetaStore } from "./sqlite-meta-store";
 
 export { openSqliteMetaStore };
 

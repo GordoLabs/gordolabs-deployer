@@ -1393,6 +1393,18 @@ describe("where DraftMesh comes from", () => {
     await waitFor(() => expect(called(api, "saveSource").at(-1)).toEqual([{ repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main", token: "" }, "draftmesh"]));
   });
 
+  it("has a source of its own for the Deployer as a server", async () => {
+    const api = open();
+    await press("Products");
+    await press("Deployer server source");
+    const repository = await screen.findByLabelText("Repository");
+    await user.clear(repository);
+    await user.type(repository, "https://github.example.com/tools/deployer");
+    await press("Save");
+    await screen.findByText(/^Saved\./);
+    expect(called(api, "saveSource").at(-1)).toEqual([{ repository: "https://github.example.com/tools/deployer", branch: "main" }, "deployer"]);
+  });
+
   it("says what an update brings", async () => {
     await openView({ ...preview("ready"), repository: "https://github.com/GordoLabs/draftmesh_oss" }, { source: { repository: "https://github.example.com/tools/draftmesh", isDefault: false } });
     await waitFor(() => expect(document.body.textContent).toContain("The update brings it to the newest version in github.example.com/tools/draftmesh."));

@@ -29,17 +29,17 @@
  */
 
 import type * as http from "node:http";
-import { clientKeyInfo, createSlidingWindowLimiter, type ClientKeyInfo } from "../client-rate-limit.js";
+import { clientKeyInfo, createSlidingWindowLimiter, type ClientKeyInfo } from "../client-rate-limit";
 import type {
   AuthenticatedMember,
   AuthMeBody,
   AuthProviderContext,
-} from "../provider.js";
-import { createPendingStore } from "../pending-store.js";
-import { codeChallengeS256, constantTimeEqual, generateCodeVerifier, generateNonce, generateState } from "../pkce.js";
-import { sanitizeReturnTo } from "../return-to.js";
-import { createBuiltinAuthCore } from "./builtin-core.js";
-import type { DirectorySync } from "./directory-sync.js";
+} from "../provider";
+import { createPendingStore } from "../pending-store";
+import { codeChallengeS256, constantTimeEqual, generateCodeVerifier, generateNonce, generateState } from "../pkce";
+import { sanitizeReturnTo } from "../return-to";
+import { createBuiltinAuthCore } from "./builtin-core";
+import type { DirectorySync } from "./directory-sync";
 import {
   ERROR_MESSAGES,
   PAGE_SECURITY_HEADERS,
@@ -48,7 +48,7 @@ import {
   pageSender,
   sendRedirect,
   tokensEqual,
-} from "./builtin-pages.js";
+} from "./builtin-pages";
 import {
   checkInviteToken,
   checkSetupToken,
@@ -56,13 +56,13 @@ import {
   type ExternalSignInError,
   type ExternalSignInIntent,
   type ExternalSignInResult,
-} from "./external-membership.js";
+} from "./external-membership";
 import {
   UpstreamAuthError,
   type ExternalAuthProvider,
   type ExternalProviderOptions,
   type UpstreamIdentityProvider,
-} from "./external-types.js";
+} from "./external-types";
 
 // ---------------------------------------------------------------------------
 // Constants

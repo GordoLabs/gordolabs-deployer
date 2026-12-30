@@ -1,15 +1,5 @@
-// ---------------------------------------------------------------------------
-// Optional packages (Phase 7, p7-interfaces §4).
-//
-// The published `draftmesh` bundle leaves a few packages external and declares
-// them as OPTIONAL peer dependencies (apps/daemon/optional-packages.mjs): npm
-// does not install them, so a feature that needs one must load it lazily and,
-// when it is absent, say which package to install instead of crashing.
-//
-// Every site goes through `importOptional` with a STRING-LITERAL `import()` in
-// its thunk, so esbuild records the edge and keeps the package (and the chunk
-// that imports it) off the static path of the CLI.
-// ---------------------------------------------------------------------------
+// Loads the WorkOS package only when WorkOS is the way to sign in. The bundle has it inside; from source, a package
+// that is missing is named instead of failing somewhere else.
 
 export class OptionalModuleMissingError extends Error {
   readonly code = "optional_module_missing" as const;
@@ -19,8 +9,7 @@ export class OptionalModuleMissingError extends Error {
   constructor(packageName: string, feature: string, options?: { cause?: unknown }) {
     super(
       `${feature} needs the optional package ${packageName}, which is not installed. ` +
-        `Install it beside DraftMesh: npm i -g ${packageName}` +
-        ` (or npm i ${packageName} in the project that runs DraftMesh).`,
+        "Run pnpm install.",
       options?.cause !== undefined ? { cause: options.cause } : undefined,
     );
     this.name = "OptionalModuleMissingError";

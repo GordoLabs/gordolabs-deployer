@@ -1,8 +1,8 @@
 // Who may use a Deployer server. The accounts, sessions and invitations are DraftMesh's own, with its
 // roles read differently: an owner is an owner, an editor deploys, and a commenter waits to be let in.
-import { createInstanceAdmin, isInstanceAdminError } from "@draftmesh/daemon/oss/instance-admin";
-import { MetaConflictError, type InviteRole, type MemberRecord, type MetaStore } from "@draftmesh/platform/meta/meta-store";
-import type { AuthProduct } from "@draftmesh/server/auth/provider";
+import { createInstanceAdmin, isInstanceAdminError } from "../auth/instance-admin";
+import { MetaConflictError, type InviteRole, type MemberRecord, type MetaStore } from "../auth/meta/meta-store";
+import type { AuthProduct } from "../auth/provider";
 import { wordmark } from "../shared/brand";
 import type { FieldErrors, Result } from "../shared/contract";
 import type { Access, Grant, Me, People as PeopleView } from "../shared/server-contract";

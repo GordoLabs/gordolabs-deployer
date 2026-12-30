@@ -1,4 +1,4 @@
-// The OSS front's Host allowlist and Origin rule (p2-interfaces §9.2, §9.3).
+// The OSS front's Host allowlist and Origin rule.
 import type * as http from "node:http";
 import { describe, expect, it } from "vitest";
 import {
@@ -6,7 +6,7 @@ import {
   isLoopbackHostname,
   originAllowedForPost,
   wantsHtml,
-} from "../../src/oss/request-gates.js";
+} from "../../src/auth/request-gates";
 
 const LOCAL = "http://127.0.0.1:4400";
 const PUBLIC = "https://docs.example.com";

@@ -5,15 +5,15 @@ import {
   type InviteRole,
   type MemberRecord,
   type MetaStore,
-} from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
-import { cookiePolicyFor } from "@draftmesh/server/auth/oss-cookies";
-import { hashSessionToken, mintSessionToken } from "@draftmesh/server/auth/session-token";
+} from "../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../src/auth/meta/sqlite-meta-store";
+import { cookiePolicyFor } from "../../src/auth/oss-cookies";
+import { hashSessionToken, mintSessionToken } from "../../src/auth/session-token";
 import {
   externalSubjectKey,
   UpstreamAuthError,
   type ExternalIdentity,
-} from "@draftmesh/server/auth/providers/external-types";
+} from "../../src/auth/providers/external-types";
 import {
   checkInviteToken,
   checkSetupToken,
@@ -22,7 +22,7 @@ import {
   signInExternal,
   type ExternalSignInIntent,
   type SignInExternalInput,
-} from "@draftmesh/server/auth/providers/external-membership";
+} from "../../src/auth/providers/external-membership";
 
 const ORIGIN = "http://127.0.0.1:4400";
 const NS = "oidc:https://id.example.com";

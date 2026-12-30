@@ -28,7 +28,7 @@ variable "build_target" {
 }
 
 variable "product" {
-  description = "Another product to install instead of DraftMesh, from the repository in build_from_git. The Deployer fills this in from the product's deployer.json (docs/deployer-products.md)."
+  description = "Another product to install instead of DraftMesh, from the repository in build_from_git. The Deployer fills this in from the product's deployer.json (docs/products.md)."
   type = object({
     id      = string
     compose = string
@@ -48,7 +48,7 @@ variable "git_token" {
 }
 
 variable "extra_env" {
-  description = "Extra DRAFTMESH_* settings for the server, as documented in docs/configuration.md (for example the oidc sign-in settings)."
+  description = "Extra DRAFTMESH_* settings for the server, as documented in docs/configuration.md of draftmesh_oss (for example the oidc sign-in settings)."
   type        = map(string)
   default     = {}
   sensitive   = true

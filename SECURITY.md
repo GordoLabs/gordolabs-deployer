@@ -1,0 +1,26 @@
+# Security policy
+
+Email **support@draftmesh.com** with "security" in the subject line. Do not open a public issue, pull request or
+discussion for a vulnerability.
+
+Please include:
+
+- the commit you are running, and whether it is the app or the server;
+- where it deploys to, with every key, token and password left out;
+- the steps to reproduce, and what you expected to happen instead.
+
+We aim to acknowledge reports within 5 working days, and will tell you when a fix is released. There is no bug bounty.
+Fixes land on `main`.
+
+## How it is meant to behave
+
+A way around any of these is in scope.
+
+- The window never gets a secret back, never names a file path and never sends a command.
+- Remembered credentials are encrypted. The SSH keys and the Terraform state in the data folder are not: see
+  [Protect it](docs/guide.md#protect-it).
+- The server edition never runs without sign-in, and checks who asks, from where and with which arguments on every call.
+- The link that creates the owner account is printed only in the server's own output, and works once.
+
+A product you add runs its developers' code on the servers you set up for it. That is by design, and not a vulnerability
+in the Deployer.

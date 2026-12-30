@@ -1,6 +1,6 @@
 import type * as http from "node:http";
 import { describe, expect, it } from "vitest";
-import { clientKey, clientKeyInfo, createSlidingWindowLimiter, normalizeAddress } from "@draftmesh/server/auth/client-rate-limit";
+import { clientKey, clientKeyInfo, createSlidingWindowLimiter, normalizeAddress } from "../../src/auth/client-rate-limit";
 
 function req(remoteAddress: string | undefined, xff?: string | string[]): http.IncomingMessage {
   return {

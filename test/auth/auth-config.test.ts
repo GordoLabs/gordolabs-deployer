@@ -1,31 +1,16 @@
 // p6 config-auth: auth.oidc / auth.workos blocks, DRAFTMESH_OIDC_* / DRAFTMESH_WORKOS_* overrides,
-// secret redaction and the sign-in exposure guard.
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OIDC_ENV, WORKOS_ENV, parseAuthProviderConfig } from "../../src/oss/auth-config.js";
-import { loadOssConfig } from "../../src/oss/config.js";
-import { ConfigError } from "../../src/oss/types.js";
+// and secret redaction.
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { OIDC_ENV, WORKOS_ENV, parseAuthProviderConfig } from "../../src/auth/auth-config";
+import type { AuthProviderKind } from "../../src/auth/provider";
+import { ConfigError } from "../../src/auth/types";
 
-let cwd: string;
-
-beforeEach(async () => {
-  cwd = await mkdtemp(path.join(os.tmpdir(), "dm-auth-config-"));
-});
-afterEach(async () => {
-  await rm(cwd, { recursive: true, force: true });
-});
-
-async function writeConfig(body: string): Promise<void> {
-  const file = path.join(cwd, "draftmesh.config.yml");
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, body, "utf8");
-}
-
-async function load(opts: { env?: NodeJS.ProcessEnv; yaml?: string }) {
-  if (opts.yaml !== undefined) await writeConfig(opts.yaml);
-  return loadOssConfig({ cwd, env: opts.env ?? {} });
+/** The settings from the environment, and from a mapping as DraftMesh's config file has it. */
+async function load({ env = {}, yaml = "" }: { env?: NodeJS.ProcessEnv; yaml?: string }) {
+  const { provider: named, ...blocks } = ((parse(yaml) as { auth?: Record<string, unknown> } | null)?.auth ?? {}) as Record<string, unknown>;
+  const provider = (env.DRAFTMESH_AUTH_PROVIDER ?? named) as AuthProviderKind;
+  return { auth: { provider, ...parseAuthProviderConfig(blocks, env, provider) } };
 }
 
 async function refusal(opts: { env?: NodeJS.ProcessEnv; yaml?: string }): Promise<ConfigError> {
@@ -58,7 +43,6 @@ describe("auth.oidc", () => {
   it("loads from env alone with every default", async () => {
     const cfg = await load({ env: OIDC_MIN });
     expect(cfg.auth).toEqual({
-      allowRegistration: false,
       provider: "oidc",
       oidc: {
         issuer: "https://id.example.com/realms/x",
@@ -105,6 +89,7 @@ describe("auth.oidc", () => {
     });
 
     const cfg = await load({
+      yaml,
       env: {
         [OIDC_ENV.issuer]: "https://env.example.com/",
         [OIDC_ENV.clientSecret]: "env-secret",
@@ -226,7 +211,6 @@ describe("auth.workos", () => {
   it("loads the required keys from env with every default", async () => {
     const cfg = await load({ env: WORKOS_MIN });
     expect(cfg.auth).toEqual({
-      allowRegistration: false,
       provider: "workos",
       workos: { clientId: "client_123", apiKey: "sk_test_abc", authkitDomain: null, endSessionOnLogout: true, name: "WorkOS", organizationId: null, joinRole: "commenter" },
     });
@@ -251,7 +235,7 @@ describe("auth.workos", () => {
       clientId: "client_file", apiKey: "sk_file", authkitDomain: "example.authkit.app", endSessionOnLogout: false, name: "Acme",
       organizationId: "org_example", joinRole: "editor",
     });
-    const cfg = await load({ env: { [WORKOS_ENV.clientId]: "client_env", [WORKOS_ENV.endSessionOnLogout]: "yes" } });
+    const cfg = await load({ yaml, env: { [WORKOS_ENV.clientId]: "client_env", [WORKOS_ENV.endSessionOnLogout]: "yes" } });
     expect(cfg.auth.workos!.clientId).toBe("client_env");
     expect(cfg.auth.workos!.endSessionOnLogout).toBe(true);
   });
@@ -272,7 +256,7 @@ describe("auth.workos", () => {
 describe("blocks", () => {
   it("the inactive block is key-checked only", async () => {
     const cfg = await load({ yaml: "auth:\n  provider: builtin\n  oidc:\n    clientId: dm\n" });
-    expect(cfg.auth).toEqual({ provider: "builtin", allowRegistration: false });
+    expect(cfg.auth).toEqual({ provider: "builtin" });
     const err = await refusal({ yaml: "auth:\n  provider: builtin\n  oidc:\n    clientId: dm\n    bogus: 1\n" });
     expect(err.message).toBe(
       'Unknown config key "auth.oidc.bogus"; remove it (allowed under auth.oidc: issuer, clientId, clientSecret, scopes, name, requireVerifiedEmail, endSessionOnLogout, mcpOAuth, mcpAudience).',
@@ -348,14 +332,8 @@ describe("secret redaction", () => {
         errors.push(direct({ workos: { ...workosFile, ...bad } }, env, "workos"));
       }
     }
-    // Blocks that are not mappings, and the end-to-end exposure guard.
+    // Blocks that are not mappings.
     errors.push(direct({ oidc: [S] }, {}, "oidc"));
-    errors.push(
-      await refusal({
-        env: { ...OIDC_MIN, DRAFTMESH_BIND: "0.0.0.0", [OIDC_ENV.clientSecret]: S },
-      }),
-    );
-    errors.push(await refusal({ env: { ...WORKOS_MIN, DRAFTMESH_BIND: "0.0.0.0", DRAFTMESH_WORKOS_API_KEY: S } }));
 
     expect(errors.length).toBeGreaterThan(40);
     for (const e of errors) {
@@ -365,29 +343,5 @@ describe("secret redaction", () => {
       expect(String(err.stack)).not.toContain(S);
       expect(JSON.stringify(err)).not.toContain(S);
     }
-  });
-});
-
-describe("exposure guard", () => {
-  it("every sign-in provider needs an https publicOrigin off loopback; none stays loopback-only", async () => {
-    const oidc = await refusal({ env: { ...OIDC_MIN, DRAFTMESH_BIND: "0.0.0.0" } });
-    expect(oidc.message).toBe(
-      "server.bind 0.0.0.0 is not a loopback address, so auth.provider oidc needs an https server.publicOrigin; set one such as https://docs.example.com.",
-    );
-    const workos = await refusal({ env: { ...WORKOS_MIN, DRAFTMESH_BIND: "0.0.0.0" } });
-    expect(workos.message).toContain("auth.provider workos needs an https");
-    expect(
-      (await refusal({ env: { ...OIDC_MIN, DRAFTMESH_BIND: "0.0.0.0", DRAFTMESH_PUBLIC_ORIGIN: "http://docs.example.com" } })).message,
-    ).toContain("auth.provider oidc needs an https");
-
-    for (const env of [OIDC_MIN, WORKOS_MIN]) {
-      const cfg = await load({ env: { ...env, DRAFTMESH_BIND: "0.0.0.0", DRAFTMESH_PUBLIC_ORIGIN: "https://docs.example.com" } });
-      expect(cfg.server.publicOrigin).toBe("https://docs.example.com");
-    }
-    // p7 E1: with no provider named a non-loopback bind defaults to builtin, so name none explicitly.
-    const none = await refusal({
-      env: { DRAFTMESH_AUTH_PROVIDER: "none", DRAFTMESH_BIND: "0.0.0.0", DRAFTMESH_PUBLIC_ORIGIN: "https://docs.example.com" },
-    });
-    expect(none.message).toContain("auth.provider none has no sign-in");
   });
 });

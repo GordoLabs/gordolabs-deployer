@@ -1,5 +1,5 @@
 // Phase 6 shared contract: the upstream identity-provider seam under the oidc / workos AuthProviders.
-import type { AuthProvider, AuthProviderKind } from "../provider.js";
+import type { AuthProvider, AuthProviderKind } from "../provider";
 
 export type ExternalProviderKind = Extract<AuthProviderKind, "oidc" | "workos">;
 
@@ -136,7 +136,7 @@ export const ASYMMETRIC_JWS_ALGORITHMS: readonly string[] = Object.freeze([
 ]);
 export const JWT_CLOCK_TOLERANCE_SECONDS = 60;
 
-// ---- provider config (parsed by apps/daemon/src/oss/auth-config.ts; consumed by the upstreams) ----
+// ---- provider config (parsed by src/auth/auth-config.ts; consumed by the upstreams) ----
 
 export interface OidcProviderConfig {
   /** Exactly as configured (trimmed). https, or http with a loopback host. Must equal discovery `issuer`. */

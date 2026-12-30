@@ -293,7 +293,7 @@ test("a finished server is left alone: no restart, and no stale link once there 
 
 test("knows single sign-on's page for a server that has an owner, and no other page", async () => {
   // The words the server uses; the page puts its title in an h1.
-  const source = (file: string) => readFile(new URL(`../../../server/src/auth/providers/${file}`, import.meta.url), "utf8");
+  const source = (file: string) => readFile(new URL(`../../src/auth/providers/${file}`, import.meta.url), "utf8");
   expect(await source("external.ts")).toMatch(/if \(!\(await core\.setupRequired\(\)\)\) \{\s*page\(req, res, 200, "Already set up"/);
   expect(await source("builtin-pages.ts")).toContain("`<h1>${escapeHtml(input.title)}</h1>");
 
@@ -490,7 +490,7 @@ test("serverIpv4 asks the server, and takes only a public address", async () => 
 });
 
 test("tells every fatal message of the real bootstrap script from its progress messages", async () => {
-  const script = await readFile(new URL("../../../../deploy/terraform/modules/bootstrap/files/bootstrap.sh", import.meta.url), "utf8");
+  const script = await readFile(new URL("../../terraform/modules/bootstrap/files/bootstrap.sh", import.meta.url), "utf8");
   const messages = (word: string): string[] =>
     [...script.matchAll(new RegExp(`(?:^|[ |;&)])${word} "((?!\\$\\*)[^"]+)"`, "gm"))].map((m) => m[1]!);
   expect(messages("die").length).toBeGreaterThan(6);

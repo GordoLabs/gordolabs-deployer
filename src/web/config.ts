@@ -1,9 +1,9 @@
 // The settings of a Deployer server, all from environment variables. Those it shares with DraftMesh
 // have the same names, so that the same Terraform configuration and the same sign-in settings fit both.
 import { resolve } from "node:path";
-import { parseAuthProviderConfig } from "@draftmesh/daemon/oss/auth-config";
-import { isLoopbackHostname } from "@draftmesh/daemon/oss/request-gates";
-import type { OidcProviderConfig, WorkosProviderConfig } from "@draftmesh/server/auth/providers/external-types";
+import { parseAuthProviderConfig } from "../auth/auth-config";
+import { isLoopbackHostname } from "../auth/request-gates";
+import type { OidcProviderConfig, WorkosProviderConfig } from "../auth/providers/external-types";
 import { parseRepository } from "../engine/source";
 import { isNetwork } from "../shared/networks";
 import { RELEASE_BRANCH, RELEASE_REPOSITORY } from "../shared/release";

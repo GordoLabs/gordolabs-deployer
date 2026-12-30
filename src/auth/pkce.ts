@@ -1,5 +1,5 @@
 // Phase 6 shared contract: PKCE (RFC 7636 S256), state/nonce generation and constant-time
-// equality (p6-interfaces §3). Pure: no imports beyond node:crypto.
+// equality. Pure: no imports beyond node:crypto.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 

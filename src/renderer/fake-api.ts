@@ -1,5 +1,6 @@
 // An in-memory DeployerApi for tests and for looking at the screens in a browser (?preview=1). It
 // keeps the contract's rules: stages move on their own, and calls are refused in the wrong stage.
+import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
 import { answerField } from "../shared/contract";
 import type {
   AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, FieldErrors, Finishing, LinkId, ProgressStep,
@@ -360,8 +361,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
   let nextId = views.size + 1;
   let source: SourceView = { ...PUBLIC_SOURCE, ...options.source };
   let added = options.products ?? [];
-  const addedSource = (product: string): SourceView =>
-    ({ ...source, product, repository: `https://github.com/example-org/${product}`, branch: "main", isDefault: false });
+  const addedSource = (product: string): SourceView => product === "deployer"
+    ? { ...source, product, repository: DEPLOYER_REPOSITORY, branch: DEPLOYER_BRANCH, isDefault: true }
+    : { ...source, product, repository: `https://github.com/example-org/${product}`, branch: "main", isDefault: false };
   let { applyError, destroyError, dnsError, gone: missing } = options;
   /** Deployments whose site has been up: what a dropped plan goes back to. */
   const sound = new Set([...views.values()].filter((v) => v.stage === "ready").map((v) => v.id));

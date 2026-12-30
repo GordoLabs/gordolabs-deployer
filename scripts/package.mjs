@@ -14,7 +14,7 @@ const unknown = process.argv.slice(2).filter((a) => a !== "--dir" && a !== "--")
 if (unknown.length > 0) throw new Error(`Unknown option ${unknown[0]}. The only option is --dir.`);
 
 const { commit } = await bundle();
-console.log(`New servers build commit ${commit}`);
+console.log(`New DraftMesh servers build commit ${commit}`);
 
 const platform = { darwin: "--mac", win32: "--win", linux: "--linux" }[process.platform];
 if (!platform) throw new Error(`No installer is configured for ${process.platform}.`);

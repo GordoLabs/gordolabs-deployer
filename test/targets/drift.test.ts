@@ -1,4 +1,4 @@
-// The adapters and deploy/terraform must agree: Terraform refuses nothing louder than a warning for a
+// The adapters and terraform/ must agree: Terraform refuses nothing louder than a warning for a
 // variable it does not know, so a rename there would silently drop a setting here.
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { createTargets } from "../../src/targets/index";
 import { COMMIT, context, fakeFetch, settings } from "./helpers";
 
 const terraform = (target: TargetId, file: string) =>
-  readFileSync(fileURLToPath(new URL(`../../../../deploy/terraform/${target}/${file}`, import.meta.url)), "utf8");
+  readFileSync(fileURLToPath(new URL(`../../terraform/${target}/${file}`, import.meta.url)), "utf8");
 
 const credentials: Record<TargetId, StoredCredentials> = {
   digitalocean: { target: "digitalocean", token: "t" },

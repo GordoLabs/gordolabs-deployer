@@ -1,7 +1,7 @@
 // Starts the real app with an empty data folder and waits until its first page works: that takes the
 // bundle, the preload script inside Electron's sandbox, the main process and the window together,
 // which no unit test loads. package.mjs runs it on what it built. By hand:
-//   node apps/desktop/scripts/check.mjs [the app's executable]   (without one: dist/ in the development Electron)
+//   node scripts/check.mjs [the app's executable]   (without one: dist/ in the development Electron)
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";

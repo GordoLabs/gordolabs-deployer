@@ -22,24 +22,24 @@ import {
   type MemberRecord,
   type MetaStore,
   type NewSession,
-} from "@draftmesh/platform/meta/meta-store";
-import type { CookiePolicy, IssuedSession } from "../provider.js";
-import { constantTimeEqual } from "../pkce.js";
-import { DEFAULT_SESSION_TTL_MS, hashSessionToken, mintSessionToken } from "../session-token.js";
+} from "../meta/meta-store";
+import type { CookiePolicy, IssuedSession } from "../provider";
+import { constantTimeEqual } from "../pkce";
+import { DEFAULT_SESSION_TTL_MS, hashSessionToken, mintSessionToken } from "../session-token";
 import {
   mintRegistrationCode,
   REGISTRATION_MAX_PENDING,
   REGISTRATION_TTL_MS,
   validateDisplayName,
   validateEmail,
-} from "./builtin-core.js";
+} from "./builtin-core";
 import {
   externalSubjectKey,
   subjectInNamespace,
   UpstreamAuthError,
   type ExternalIdentity,
   type ExternalProviderKind,
-} from "./external-types.js";
+} from "./external-types";
 
 export type ExternalSignInIntent =
   | { kind: "login" }

@@ -1,4 +1,4 @@
-// Phase 6 config (p6-interfaces §2, §15): the `auth.oidc` / `auth.workos` blocks of draftmesh.config.yml
+// Phase 6 config: the `auth.oidc` / `auth.workos` blocks of draftmesh.config.yml
 // and their DRAFTMESH_OIDC_* / DRAFTMESH_WORKOS_* overrides → OidcProviderConfig / WorkosProviderConfig.
 //
 // Security: no error thrown here ever contains a clientSecret or apiKey value (their messages name the key
@@ -8,10 +8,10 @@
 // The small helpers are local copies of config.ts's (config.ts imports this module, so importing back would
 // make a cycle).
 
-import type { AuthProviderKind } from "@draftmesh/server/auth/provider";
-import type { DirectoryJoinRole, OidcProviderConfig, WorkosProviderConfig } from "@draftmesh/server/auth/providers/external-types";
-import { isEntraIssuer, isEntraTenantIssuer } from "@draftmesh/server/auth/providers/microsoft-entra";
-import { ConfigError } from "./types.js";
+import type { AuthProviderKind } from "./provider";
+import type { DirectoryJoinRole, OidcProviderConfig, WorkosProviderConfig } from "./providers/external-types";
+import { isEntraIssuer, isEntraTenantIssuer } from "./providers/microsoft-entra";
+import { ConfigError } from "./types";
 
 export const OIDC_KEYS = [
   "issuer", "clientId", "clientSecret", "scopes", "name", "requireVerifiedEmail",

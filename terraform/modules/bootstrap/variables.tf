@@ -76,7 +76,7 @@ variable "data_dir" {
 }
 
 variable "extra_env" {
-  description = "Extra DRAFTMESH_* settings (and credentials a store needs, such as AWS_ACCESS_KEY_ID) for the DraftMesh container, as documented in docs/configuration.md."
+  description = "Extra DRAFTMESH_* settings (and credentials a store needs, such as AWS_ACCESS_KEY_ID) for the DraftMesh container, as documented in docs/configuration.md of draftmesh_oss."
   type        = map(string)
   default     = {}
   sensitive   = true
@@ -98,7 +98,7 @@ variable "extra_env" {
 }
 
 variable "product" {
-  description = "Another product to install instead of DraftMesh, from var.build_from_git: its id, the compose file in that repository, the service and port Caddy passes requests to, a script to run before building (may be empty) and the secrets to generate on the server. docs/deployer-products.md describes the format the Deployer reads it from."
+  description = "Another product to install instead of DraftMesh, from var.build_from_git: its id, the compose file in that repository, the service and port Caddy passes requests to, a script to run before building (may be empty) and the secrets to generate on the server. docs/products.md describes the format the Deployer reads it from."
   type = object({
     id      = string
     compose = string

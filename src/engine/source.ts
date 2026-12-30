@@ -70,14 +70,16 @@ export interface SourceOptions {
   defaults: { repository: string; branch: string; commit: string };
   /** The public repository, for SourceView.isDefault. */
   standard: { repository: string; branch: string } | null;
-  /** The repository has a settings file, which is read with every new commit. Without this, it is DraftMesh's. */
+  /** The repository has a settings file, which is read with every new commit. */
   added?: boolean;
+  /** What messages call it, after "the". DraftMesh when left out; an added product says it in its settings file. */
+  name?: string;
 }
 
 export function createSource(opts: SourceOptions): Source {
-  const { path, box, fetchFn, defaults, standard, added = false } = opts;
+  const { path, box, fetchFn, defaults, standard, added = false, name = "DraftMesh" } = opts;
   /** In messages, after "the". */
-  const what = (): string => (added ? saved.definition?.name ?? "product" : "DraftMesh");
+  const what = (): string => (added ? saved.definition?.name ?? "product" : name);
   let saved: Saved = {
     version: 1, repository: defaults.repository, branch: defaults.branch, checkedAt: null, needsToken: false,
     commit: COMMIT.test(defaults.commit) && !/^0+$/.test(defaults.commit) ? defaults.commit : null,

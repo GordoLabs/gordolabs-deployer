@@ -1,14 +1,14 @@
 // Members following an organization at the identity provider, over a real MetaStore and a fake directory.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { InviteRole, MemberRecord, MetaStore, NewMember } from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
-import { createDirectorySync, type DirectorySync } from "@draftmesh/server/auth/providers/directory-sync";
+import type { InviteRole, MemberRecord, MetaStore, NewMember } from "../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../src/auth/meta/sqlite-meta-store";
+import { createDirectorySync, type DirectorySync } from "../../src/auth/providers/directory-sync";
 import {
   externalSubjectKey,
   UpstreamAuthError,
   type ExternalIdentity,
   type UpstreamDirectory,
-} from "@draftmesh/server/auth/providers/external-types";
+} from "../../src/auth/providers/external-types";
 
 const NS = "workos:client_test";
 

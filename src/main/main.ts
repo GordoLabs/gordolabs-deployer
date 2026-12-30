@@ -139,7 +139,7 @@ function startManager(): Manager {
   return buildManager({
     edition: "app",
     data: app.getPath("userData"),
-    templatesDir: resources ? join(resources, "terraform") : join(__dirname, "../../../deploy/terraform"),
+    templatesDir: resources ? join(resources, "terraform") : join(__dirname, "../terraform"),
     locksDir: resources ? join(resources, "locks") : join(__dirname, "../locks"),
     box: secretBox,
     fetchFn: (input, init) => net.fetch(input as string, init),

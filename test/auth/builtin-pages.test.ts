@@ -1,10 +1,10 @@
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MetaStore } from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
-import type { AuthProvider, AuthProviderContext } from "@draftmesh/server/auth/provider";
-import { createBuiltinAuthProvider } from "@draftmesh/server/auth/providers/builtin";
+import type { MetaStore } from "../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../src/auth/meta/sqlite-meta-store";
+import type { AuthProvider, AuthProviderContext } from "../../src/auth/provider";
+import { createBuiltinAuthProvider } from "../../src/auth/providers/builtin";
 import {
   BUILTIN_ROUTES,
   PAGE_SECURITY_HEADERS,
@@ -17,8 +17,8 @@ import {
   renderRegisterForm,
   renderSetupForm,
   tokensEqual,
-} from "@draftmesh/server/auth/providers/builtin-pages";
-import { hashSessionToken, mintSessionToken } from "@draftmesh/server/auth/session-token";
+} from "../../src/auth/providers/builtin-pages";
+import { hashSessionToken, mintSessionToken } from "../../src/auth/session-token";
 
 const OWNER_EMAIL = "owner@example.com";
 const OWNER_PW = "correct horse battery staple";

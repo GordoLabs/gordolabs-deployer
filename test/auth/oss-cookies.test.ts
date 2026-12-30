@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cookiePolicyFor } from "@draftmesh/server/auth/oss-cookies";
+import { cookiePolicyFor } from "../../src/auth/oss-cookies";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz012345-_abcdefghi"; // 43 chars, base64url
 const CSRF = "csrf_value-0123456789";

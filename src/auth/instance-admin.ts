@@ -1,38 +1,16 @@
-// Phase 2 (instance-admin unit): the ONE place an OSS instance mints credentials and invites.
-//
-// Shared by the `/v1/instance/*` routes (instance-routes.ts) and the `draftmesh agent add` CLI, so
-// both doors validate, hash, expire and audit the same way. Every raw secret minted here is
-// returned to the caller exactly once and stored only as its sha256 (`hashSessionToken`); nothing
-// token-derived (not even the display prefix) is written to the activity log.
+// The one place that makes invitations and takes away what a person could still get in with. A secret made here
+// is returned once, stored only as its sha256, and never written to the activity log.
 
-import {
-  DEFAULT_AGENT_CREDENTIAL_TTL_MS,
-  DEFAULT_API_TOKEN_TTL_MS,
-  hashSessionToken,
-  mintAgentToken,
-  mintApiToken,
-  mintSessionToken,
-} from "@draftmesh/server/auth/session-token";
-import type { AuthProviderKind } from "@draftmesh/server/auth/provider";
-import {
-  MetaConflictError,
-  type InviteRole,
-  type MetaAgentRole,
-  type MetaStore,
-} from "@draftmesh/platform/meta/meta-store";
-import { AGENT_ROLES, DEFAULT_AGENT_ROLE } from "@draftmesh/engine/policy/types";
-import { mcpAddCommand, type InstanceAdmin } from "./types.js";
+import { hashSessionToken, mintSessionToken } from "./session-token";
+import type { AuthProviderKind } from "./provider";
+import type { InviteRole, MetaStore } from "./meta/meta-store";
+import type { InstanceAdmin } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_INVITE_TTL_DAYS = 7;
-export const MAX_PAT_TTL_DAYS = 365;
-/** Backstop on agent credential and invite lifetimes: ten years. */
-export const MAX_AGENT_TTL_DAYS = 3650;
-export const MAX_NAME_LENGTH = 80;
+export const MAX_INVITE_TTL_DAYS = 365;
 
 export type InstanceAdminErrorCode =
-  | "invalid_name"
-  | "name_taken"
   | "invalid_email"
   | "invalid_role"
   | "invalid_ttl"
@@ -51,39 +29,9 @@ export function isInstanceAdminError(value: unknown): value is InstanceAdminErro
   return value instanceof InstanceAdminError;
 }
 
-const AGENT_NAME_RE = /^[A-Za-z0-9 ._-]+$/;
 // Deliberately simple: one @, no whitespace, a dot in the domain. The builtin provider binds the
 // invite to this address at acceptance (email_mismatch), so this only rejects obvious junk.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// eslint-disable-next-line no-control-regex
-const CONTROL_RE = /[\u0000-\u001f\u007f]/;
-
-/** Agent name: trimmed, 1..80, letters/digits/space/`._-`. Throws `invalid_name`. */
-export function normalizeAgentName(raw: unknown): string {
-  if (typeof raw !== "string") throw new InstanceAdminError("invalid_name", "Agent name must be a string.");
-  const name = raw.trim();
-  if (name.length < 1 || name.length > MAX_NAME_LENGTH || !AGENT_NAME_RE.test(name)) {
-    throw new InstanceAdminError(
-      "invalid_name",
-      "Agent name must be 1-80 characters: letters, digits, spaces, '.', '_' or '-'.",
-    );
-  }
-  return name;
-}
-
-/** Token name: trimmed, 1..80, no control characters. Throws `invalid_name`. */
-export function normalizeTokenName(raw: unknown): string {
-  if (typeof raw !== "string") throw new InstanceAdminError("invalid_name", "Token name must be a string.");
-  const name = raw.trim();
-  if (name.length < 1 || name.length > MAX_NAME_LENGTH || CONTROL_RE.test(name)) {
-    throw new InstanceAdminError("invalid_name", "Token name must be 1-80 characters.");
-  }
-  return name;
-}
-
-export function isAgentRole(value: unknown): value is MetaAgentRole {
-  return typeof value === "string" && (AGENT_ROLES as readonly string[]).includes(value);
-}
 
 export function isInviteRole(value: unknown): value is InviteRole {
   return value === "editor" || value === "commenter";
@@ -110,19 +58,6 @@ export interface InstanceAdminOptions {
    * throwing hook never fails the revocation.
    */
   onMemberSessionsRevoked?: (memberId: string) => void;
-}
-
-/** What `revokeMemberCredentials` cut. */
-export interface RevokedMemberCredentials {
-  revokedSessions: number;
-  /** The member's own personal API tokens. */
-  revokedTokens: number;
-  /** Active agents whose `worksFor` is the member, now disabled. */
-  disabledAgentIds: string[];
-  /** Tokens of those agents, now revoked. */
-  revokedAgentTokens: number;
-  /** Apps the member connected with this server's own OAuth. */
-  revokedApps: number;
 }
 
 export function createInstanceAdmin(opts: InstanceAdminOptions): InstanceAdmin {
@@ -158,76 +93,6 @@ export function createInstanceAdmin(opts: InstanceAdminOptions): InstanceAdmin {
       return { revokedSessions, revokedTokens, disabledAgentIds, revokedAgentTokens, revokedApps };
     },
 
-    async createAgent(input) {
-      const name = normalizeAgentName(input.name);
-      const role: unknown = input.role ?? DEFAULT_AGENT_ROLE;
-      if (!isAgentRole(role)) throw new InstanceAdminError("invalid_role", "Unknown agent role.");
-      const lifetime = lifetimeMs(input.ttlDays, DEFAULT_AGENT_CREDENTIAL_TTL_MS, MAX_AGENT_TTL_DAYS);
-      const at = now();
-      const rawToken = mintAgentToken();
-      let created: Awaited<ReturnType<MetaStore["createAgentWithToken"]>>;
-      try {
-        created = await meta.createAgentWithToken({
-          agent: { name, role, worksFor: input.worksFor, createdBy: input.createdBy },
-          token: {
-            tokenHash: hashSessionToken(rawToken),
-            prefix: rawToken.slice(0, 12),
-            name: `agent:${name}`,
-            createdBy: input.createdBy,
-            expiresAt: at + lifetime,
-          },
-        });
-      } catch (err) {
-        if (err instanceof MetaConflictError && err.reason === "agent_name_taken") {
-          throw new InstanceAdminError("name_taken", `An active agent named "${name}" already exists.`);
-        }
-        throw err;
-      }
-      await meta.activity.append({
-        actorId: input.createdBy,
-        actorKind: "member",
-        action: "agent.created",
-        detail: {
-          agentId: created.agent.id,
-          name: created.agent.name,
-          role: created.agent.role,
-          tokenId: created.token.id,
-        },
-        at,
-      });
-      return {
-        agent: created.agent,
-        token: created.token,
-        rawToken,
-        mcpCommand: mcpAddCommand(origin(), rawToken),
-      };
-    },
-
-    async mintPat(input) {
-      const name = normalizeTokenName(input.name);
-      const lifetime = lifetimeMs(input.ttlDays, DEFAULT_API_TOKEN_TTL_MS, MAX_PAT_TTL_DAYS);
-      const at = now();
-      const rawToken = mintApiToken();
-      const token = await meta.tokens.create({
-        kind: "pat",
-        tokenHash: hashSessionToken(rawToken),
-        prefix: rawToken.slice(0, 12),
-        name,
-        memberId: input.member.id,
-        agentId: null,
-        createdBy: input.member.id,
-        expiresAt: at + lifetime,
-      });
-      await meta.activity.append({
-        actorId: input.member.id,
-        actorKind: "member",
-        action: "token.created",
-        detail: { tokenId: token.id, kind: "pat", name: token.name, expiresAt: token.expiresAt },
-        at,
-      });
-      return { token, rawToken };
-    },
-
     async createInvite(input) {
       // Every sign-in provider admits people by invite; only none (one local owner) has none.
       if (opts.providerKind === "none") {
@@ -252,7 +117,7 @@ export function createInstanceAdmin(opts: InstanceAdminOptions): InstanceAdmin {
       if (!isInviteRole(role)) {
         throw new InstanceAdminError("invalid_role", "An invite's role must be editor or commenter.");
       }
-      const lifetime = lifetimeMs(input.ttlDays, DEFAULT_INVITE_TTL_DAYS * DAY_MS, MAX_PAT_TTL_DAYS);
+      const lifetime = lifetimeMs(input.ttlDays, DEFAULT_INVITE_TTL_DAYS * DAY_MS, MAX_INVITE_TTL_DAYS);
       const at = now();
       const raw = mintSessionToken();
       const invite = await meta.invites.create({

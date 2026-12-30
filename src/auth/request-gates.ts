@@ -1,4 +1,4 @@
-// Request gates the OSS front applies to everything it serves itself (p2-interfaces §9.2, §9.3).
+// Request gates the OSS front applies to everything it serves itself.
 //
 // host.ts applies its own Host allowlist and a looser Origin rule (any loopback origin) to what
 // IT serves; `/mcp`, `/auth/*`, `/v1/auth/me` and `/v1/instance/*` never reach host.ts, so the

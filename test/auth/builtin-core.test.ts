@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { KV_INSTALL, type MetaStore } from "@draftmesh/platform/meta/meta-store";
-import { openSqliteMetaStore } from "@draftmesh/platform/meta/sqlite-meta-store";
-import type { AuthProviderContext, BuiltinAuthCore, IssuedSession } from "@draftmesh/server/auth/provider";
+import { KV_INSTALL, type MetaStore } from "../../src/auth/meta/meta-store";
+import { openSqliteMetaStore } from "../../src/auth/meta/sqlite-meta-store";
+import type { AuthProviderContext, BuiltinAuthCore, IssuedSession } from "../../src/auth/provider";
 import {
   createBuiltinAuthCore,
   validateDisplayName,
   validateEmail,
-} from "@draftmesh/server/auth/providers/builtin-core";
-import { hashPassword } from "@draftmesh/server/auth/password";
-import { DEFAULT_SESSION_TTL_MS, hashSessionToken, mintSessionToken } from "@draftmesh/server/auth/session-token";
+} from "../../src/auth/providers/builtin-core";
+import { hashPassword } from "../../src/auth/password";
+import { DEFAULT_SESSION_TTL_MS, hashSessionToken, mintSessionToken } from "../../src/auth/session-token";
 
 const ORIGIN = "http://127.0.0.1:4400";
 const PW = "correct horse battery staple";

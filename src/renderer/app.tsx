@@ -6,7 +6,7 @@ import { People, type ServerSession } from "./screens/people";
 import { Review } from "./screens/review";
 import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Removing } from "./screens/run";
 import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "./screens/settings";
-import { AddProduct, offersOf, Products, Source, sourceKey } from "./screens/source";
+import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source } from "./screens/source";
 import { ChooseProduct, Home, Welcome, Where } from "./screens/start";
 import {
   firstIncomplete, isBefore, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, whatOf, withClientSecret,
@@ -85,7 +85,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     const [all, known] = await Promise.all([api.products(), api.listedProducts()]);
     setProducts(all);
     setListed(known);
-    for (const source of await Promise.all([...new Set(all.map(({ id }) => sourceKey(id)))].map((id) => api.source(id)))) setSource(source);
+    for (const source of await Promise.all(all.map(({ id }) => api.source(id)))) setSource(source);
   }, [api, setSource]);
   useEffect(() => { quiet(loadProducts()); }, [loadProducts, quiet, at, attempt]);
 
@@ -125,7 +125,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   if (open) {
     return (
       <Deployment
-        key={open.id} api={api} view={open} info={info} source={sources[sourceKey(open.product)] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })}
+        key={open.id} api={api} view={open} info={info} source={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })}
         onReplace={(target) => create(target, open.product, open.id)} replacing={runner}
       />
     );
@@ -163,7 +163,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
         <ChooseProduct key="choose" runner={runner} offers={offers} onChoose={(product) => void choose(product)} onAdd={() => go({ at: "add", from: "choose" })} onBack={back} />
       ) : route.at === "products" ? (
         <Products
-          key="products" api={api} runner={runner} offers={offers} sources={sources} onAdd={() => go({ at: "add" })} onBack={back}
+          key="products" api={api} runner={runner} offers={onDeployer ? [...offers, DEPLOYER_OFFER] : offers} sources={sources} onAdd={() => go({ at: "add" })} onBack={back}
           onSource={(product) => go({ at: "source", product })} onStart={(product) => void choose(product)} onChanged={() => quiet(loadProducts())}
         />
       ) : route.at === "add" ? (
@@ -187,7 +187,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
 
 /** The one to tell about when a page speaks for all: a problem first, then the look that is longest ago. */
 function homeSource(views: ReadonlyMap<string, DeploymentView>, sources: Readonly<Record<ProductId, SourceView>>): SourceView | null {
-  const used = [...new Set([...views.values()].map((view) => sourceKey(view.product)))].flatMap((product) => sources[product] ?? []);
+  const used = [...new Set([...views.values()].map((view) => view.product))].flatMap((product) => sources[product] ?? []);
   return used.find((source) => source.problem) ?? used.sort((a, b) => (a.checkedAt ?? "").localeCompare(b.checkedAt ?? ""))[0] ?? null;
 }
 

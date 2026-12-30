@@ -1,6 +1,6 @@
 // Deletes what has expired in the MetaStore, for as long as a server runs.
 
-import type { MetaStore } from "@draftmesh/platform/meta/meta-store";
+import type { MetaStore } from "./meta/meta-store";
 
 /** How often expired browser sessions are deleted from the MetaStore. */
 export const SESSION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;

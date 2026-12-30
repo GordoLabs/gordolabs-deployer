@@ -1,0 +1,5 @@
+*.ts text
+*.tsx text
+# These run on the Linux servers they set up: a Windows checkout must not give them CRLF endings,
+# and the app packages them as checked out.
+terraform/** text eol=lf

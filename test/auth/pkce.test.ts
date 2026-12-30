@@ -9,7 +9,7 @@ import {
   isValidCodeChallenge,
   isValidCodeVerifier,
   verifyCodeChallenge,
-} from "@draftmesh/server/auth/pkce";
+} from "../../src/auth/pkce";
 
 const RFC_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const RFC_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";

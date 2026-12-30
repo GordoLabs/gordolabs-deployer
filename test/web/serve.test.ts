@@ -8,7 +8,7 @@ import type { Manager } from "../../src/main/manager";
 import type { DeploymentView } from "../../src/shared/contract";
 import type { Me, People, ServerEvent } from "../../src/shared/server-contract";
 import { readConfig } from "../../src/web/config";
-import { startFakeOidcIssuer } from "../../../../test/helpers/fake-oidc-issuer";
+import { startFakeOidcIssuer } from "../helpers/fake-oidc-issuer";
 import { serve, type ManagerParts, type Running } from "../../src/web/serve";
 
 const PASSWORD = "a long enough example";

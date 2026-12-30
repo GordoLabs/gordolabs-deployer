@@ -1,23 +1,24 @@
 // What can be deployed, and where new servers and updates of it come from.
 import { useState } from "react";
 import type { DeployerApi, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SourceInput, SourceView } from "../../shared/contract";
-import { RELEASE_BRANCH, RELEASE_REPOSITORY } from "../../shared/release";
+import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY, RELEASE_BRANCH, RELEASE_REPOSITORY } from "../../shared/release";
 import { Button, Checkbox, ErrorPanel, Page, Panel, TextField, useFocusInvalid, useRunner, type Runner } from "../ui";
 
-const PUBLIC = { repository: RELEASE_REPOSITORY, branch: RELEASE_BRANCH };
+/** What comes with the Deployer has a public repository to go back to. */
+const PUBLIC: Readonly<Record<ProductId, { name: string; repository: string; branch: string }>> = {
+  draftmesh: { name: "DraftMesh", repository: RELEASE_REPOSITORY, branch: RELEASE_BRANCH },
+  deployer: { name: "Deployer", repository: DEPLOYER_REPOSITORY, branch: DEPLOYER_BRANCH },
+};
 
 /** "GordoLabs/draftmesh_oss", with the host in front when it is not github.com. */
 export const shortRepository = (repository: string): string => repository.replace(/^https:\/\/(github\.com\/)?/, "");
-
-/** The Deployer as a server comes from the same place as DraftMesh. */
-export const sourceKey = (product: ProductId): ProductId => (product === "deployer" ? "draftmesh" : product);
 
 /** Reads the branch now, not at the next hourly look. Every deployment hears of a newer version by itself. */
 export function CheckForUpdates({ api, runner, products, onSource, disabled }: {
   api: DeployerApi; runner: Runner; products: ProductId[]; onSource: (source: SourceView) => void; disabled?: boolean;
 }) {
   const check = async () => {
-    for (const product of new Set(products.map(sourceKey))) onSource(await api.checkSource(product));
+    for (const product of new Set(products)) onSource(await api.checkSource(product));
     return { ok: true as const, value: null };
   };
   return (
@@ -70,6 +71,7 @@ export function Source({ api, name, source, onSource, onBack }: {
   const [saved, setSaved] = useState(false);
   useFocusInvalid(errors);
   const busy = runner.busy !== null;
+  const standard = source.isDefault ? undefined : PUBLIC[source.product];
   const save = async (input: SourceInput) => {
     setErrors({});
     setSaved(false);
@@ -104,9 +106,17 @@ export function Source({ api, name, source, onSource, onBack }: {
         name={name} repository={repository} branch={branch} token={token} source={source} errors={errors}
         onRepository={setRepository} onBranch={setBranch} onToken={setToken}
       />
-      {source.product === "draftmesh" && !source.isDefault && (
-        <Button onClick={() => { setRepository(PUBLIC.repository); setBranch(PUBLIC.branch); void save({ ...PUBLIC, token: "" }); }} disabled={busy}>
-          Use the public DraftMesh repository
+      {standard && (
+        <Button
+          onClick={() => {
+            const { repository, branch } = standard;
+            setRepository(repository);
+            setBranch(branch);
+            void save({ repository, branch, token: "" });
+          }}
+          disabled={busy}
+        >
+          Use the public {standard.name} repository
         </Button>
       )}
     </Page>
@@ -122,7 +132,12 @@ export interface Offer {
   state: "listed" | "known" | "added";
 }
 
-/** DraftMesh, then everything else by name. The Deployer itself is offered on the first page. */
+/** The Deployer itself, as a server. It is offered on the first page too. */
+export const DEPLOYER_OFFER: Offer = {
+  id: "deployer", name: "Deployer server", summary: "This Deployer as a server that administrators open in a browser.", state: "known",
+};
+
+/** DraftMesh, then everything else by name. */
 export function offersOf(products: ProductInfo[], listed: ListedProduct[]): Offer[] {
   const known = products.filter(({ id }) => id !== "deployer").map(({ id, name, summary }): Offer => (
     { id, name, summary, state: id === "draftmesh" || listed.some((item) => item.id === id) ? "known" : "added" }));

@@ -76,7 +76,7 @@ describe("deleting the record", () => {
 
 describe("Cloudflare's addresses", () => {
   it("are the same in the app and in the server's Caddyfile", async () => {
-    const caddyfile = await readFile(new URL("../../../../Caddyfile", import.meta.url), "utf8");
+    const caddyfile = await readFile(new URL("../../terraform/modules/bootstrap/files/Caddyfile", import.meta.url), "utf8");
     const trusted = /trusted_proxies static ((?:.*\\\n)*.*)/.exec(caddyfile)![1]!.split(/[\s\\]+/).filter(Boolean);
     expect(trusted.filter((range) => !range.includes(":"))).toEqual(CLOUDFLARE_IPV4);
     expect(trusted.filter((range) => range.includes(":"))).toHaveLength(7);

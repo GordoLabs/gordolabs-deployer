@@ -1,18 +1,21 @@
-# GordoLabs Deployer
+# Contributing to the GordoLabs Deployer
 
-An Electron app that sets up a server with DraftMesh, or another product, for somebody who does not use a command line. It drives
-the Terraform in [`deploy/terraform`](../../deploy/terraform/README.md). What it does for its user is in
-[docs/deployment.md](../../docs/deployment.md#deploy-with-the-desktop-app); this page is for working on it.
+This page is for working on the Deployer. What it does for the people who use it is in the [guide](docs/guide.md).
 
-The same code also runs as a server that administrators open in a browser:
-[docs/deployment.md](../../docs/deployment.md#deploy-the-deployer-as-a-server).
+There is one code base with two editions: an Electron app, and a server that administrators open in a browser. Both drive the
+Terraform in [`terraform/`](terraform/README.md).
+
+You need Node.js 24.11 or later and pnpm 10.33.2 (`npm i -g pnpm@10.33.2`). Before you open a pull request, run
+`pnpm typecheck` and `pnpm test`, and say in it what you ran. Changes to what people see belong in the guide too.
+
+Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
 | `src/shared/contract.ts` | The one contract between the window and the main process. |
-| `src/products/` | What the app knows about each product, from a settings file: DraftMesh and the Deployer here, others from their repositories ([the format](../../docs/deployer-products.md)). `catalog.json` lists the ones it offers from the start. |
+| `src/products/` | What the app knows about each product, from a settings file: DraftMesh and the Deployer here, others from their repositories ([the format](docs/products.md)). `catalog.json` lists the ones it offers from the start. |
 | `src/shared/internal.ts` | The interfaces between the main-process modules. |
 | `src/main/` | The Electron main process, the preload script and the deployment manager. |
 | `src/engine/` | The deployment folders and the Terraform runner. |
@@ -21,6 +24,7 @@ The same code also runs as a server that administrators open in a browser:
 | `src/signin/` | What the app sets up at a sign-in provider: the addresses WorkOS needs. |
 | `src/ssh/` | SSH, the checks on an existing server, and the steps after an apply. |
 | `src/renderer/` | The window (React), the same for both editions. `static/index.html` is its page in the app, `static/server.html` on a server. |
+| `src/auth/` | Sign-in for the server edition: accounts, sessions and invitations, in SQLite. It began as a copy of DraftMesh's (draftmesh_oss, commit 026f09e). A security fix in one probably belongs in the other. |
 | `src/web/` | The server edition: sign-in, administrators, HTTP and its settings. `src/shared/server-contract.ts` is what it adds to the contract. |
 | `locks/` | The Terraform provider lock files shipped with the app, `<target>.terraform.lock.hcl`. |
 | `build.mjs`, `scripts/` | Bundling, starting and packaging. |
@@ -35,27 +39,25 @@ Rules that hold everywhere:
 - The server edition checks every call on the server: who asks, from where, and the arguments (the checks in `src/main/ipc.ts`).
 - A dialog with a form goes outside `Page`, which is a form. Browsers drop the submit of a nested one; jsdom does not.
 - Tests use fakes and temporary folders: no network, no Docker, no Terraform, no cloud account.
-
 - A name, path or setting of one product belongs in its settings file, not in the code. A page asks `view.about`, the main process `productOf(record)`.
 - A deployment keeps the settings file of the release it runs. It changes with an update only.
-- With no `product` variable, `deploy/terraform` must render the same script as before, to the byte: another one replaces running servers.
+- With no `product` variable, `terraform/` must render the same script as before, to the byte: another one replaces running servers.
 
 ## Run and test
 
-From the repository root:
-
 ```sh
-pnpm --filter @draftmesh/desktop start
-npx vitest run apps/desktop/test
-npx tsc -p apps/desktop/tsconfig.json
+pnpm install
+pnpm start        # the app, from source
+pnpm test         # or: npx vitest run test/<file>
+pnpm typecheck
 ```
 
 Unit tests don't load Electron, so they miss an app that does not start. After a change to `build.mjs`, `src/main/main.ts`
-or the preload script, run `node apps/desktop/build.mjs && node apps/desktop/scripts/check.mjs`. It starts the real app beside
+or the preload script, run `pnpm bundle && pnpm check`. It starts the real app beside
 your own and waits for its first page. `package` does the same with the app it built, and fails if it does not start.
 
 `start` downloads the Electron binary the first time. `pnpm install` does not, and `electron` must stay out of
-pnpm's approved build scripts, because the container image installs this whole workspace on small servers.
+pnpm's approved build scripts, because the container image installs the same packages on small servers.
 
 The app was called DraftMesh Deployer first. Its data folder and its entry in the operating system's keychain keep that name
 (`STORED_NAME` in `src/main/main.ts`, `productName` in `package.json`): with another one, people lose sight of their servers.
@@ -66,31 +68,31 @@ The app keeps its deployments in Electron's `userData` folder. To work beside a 
 ### The server edition
 
 ```sh
-node apps/desktop/build.mjs --server
-DRAFTMESH_DEPLOYER_DATA=/tmp/deployer node apps/desktop/dist-server/server.cjs
+pnpm bundle:server
+DRAFTMESH_DEPLOYER_DATA=/tmp/deployer node dist-server/server.cjs
 ```
 
 It listens on `http://127.0.0.1:4400` and prints the link that creates the owner account. The image is the `deployer`
-stage of the root `Dockerfile`. Keep the line `FROM … AS deployer` as it is: the app looks for it in a repository before it
+stage of the `Dockerfile`. Keep the line `FROM … AS deployer` as it is: the app looks for it in a repository before it
 offers to deploy the Deployer from there.
 
 ### The commit new servers run
 
-New servers build DraftMesh from the newest commit on the chosen repository and branch (`src/engine/source.ts`), the public `main` by default.
-The bundle carries a commit of the public repository for when that has never been read: the newest
-commit your branch shares with `origin/main`, or `DRAFTMESH_RELEASE_COMMIT` (40 hex characters). The commit must
-be pushed to the public repository, or a server that uses it fails to build. The build prints the one it used.
+New servers build a product from the newest commit on its repository and branch (`src/engine/source.ts`): the public `main` of
+draftmesh_oss for DraftMesh, and of this repository for a Deployer server, until somebody chooses another. The bundle carries a
+commit of draftmesh_oss for when that has never been read: the newest one on its `main` when you build, or
+`DRAFTMESH_RELEASE_COMMIT` (40 hex characters). The build prints the one it used.
 
 ## Package
 
 ```sh
-pnpm --filter @draftmesh/desktop package          # installers, into apps/desktop/release
-pnpm --filter @draftmesh/desktop package --dir    # only the unpacked app, which is faster
+pnpm run package          # installers, into release/
+pnpm run package --dir    # only the unpacked app, which is faster
 ```
 
 This builds for the platform it runs on: a dmg and a zip for each Mac processor, a per-user installer on
 Windows, an AppImage and a deb on Linux. It never publishes. Package from a clean checkout: everything under
-`deploy/terraform` goes into the installer, except settings, state and provider downloads.
+`terraform/` goes into the installer, except settings, state and provider downloads.
 
 The icons are GordoLabs' own, and so is the artwork in `src/shared/brand.ts`: black and orange on light surfaces, white and a
 lighter orange on dark ones. `icon.png` and `icon-mac.png` are made from `icon.svg`; `icon-mac.png` has the margin macOS icons need.
@@ -117,7 +119,7 @@ The app downloads one pinned Terraform version and checks it against pinned chec
 `src/engine/terraform.ts`. Take new checksums from HashiCorp's signed `SHA256SUMS` file for that version.
 
 `locks/` pins the provider versions and their checksums for every platform the app runs on. After a change to a
-`versions.tf` under `deploy/terraform`, or to move to newer providers, copy that configuration and `modules/`
+`versions.tf` under `terraform/`, or to move to newer providers, copy that configuration and `modules/`
 to a scratch folder, keeping their places beside each other, run this in the configuration's folder, and copy the
 `.terraform.lock.hcl` it writes over that target's file in `locks/`:
 

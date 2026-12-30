@@ -1,5 +1,5 @@
 /**
- * The OSS `builtin` AuthProvider (p2-interfaces §4): email + password accounts held in the
+ * The OSS `builtin` AuthProvider: email + password accounts held in the
  * MetaStore, cookie sessions, and server-rendered pages for first-run owner setup, sign-in,
  * sign-out, invite acceptance and (auth.allowRegistration) requests to join. Logic lives in
  * `builtin-core.ts`; HTML and form handling in `builtin-pages.ts`. This file composes them into the provider the front door calls.
@@ -15,10 +15,10 @@ import type {
   AuthMeBody,
   AuthProvider,
   AuthProviderContext,
-} from "../provider.js";
-import { sanitizeReturnTo } from "../return-to.js";
-import { createBuiltinAuthCore } from "./builtin-core.js";
-import { createBuiltinRoutes } from "./builtin-pages.js";
+} from "../provider";
+import { sanitizeReturnTo } from "../return-to";
+import { createBuiltinAuthCore } from "./builtin-core";
+import { createBuiltinRoutes } from "./builtin-pages";
 
 export interface BuiltinAuthProviderOptions {
   /**

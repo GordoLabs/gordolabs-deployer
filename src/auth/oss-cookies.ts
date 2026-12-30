@@ -1,5 +1,5 @@
 /**
- * Cookie policy for the OSS `builtin` auth provider (p2-interfaces §4.1).
+ * Cookie policy for the OSS `builtin` auth provider.
  *
  * Names and the Secure flag follow the CONFIGURED public origin's scheme, not the inbound socket
  * (a TLS-terminating proxy in front of a plain-http bind is the normal https deployment):
@@ -15,7 +15,7 @@
  * opaque token is rejected before it ever reaches a lookup.
  */
 
-import type { CookiePolicy } from "./provider.js";
+import type { CookiePolicy } from "./provider";
 
 const TOKEN_VALUE = /^[A-Za-z0-9_-]{16,128}$/;
 

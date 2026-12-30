@@ -1,9 +1,9 @@
-// Phase 2 shared contract: the OSS auth provider interfaces. Verbatim from p2-interfaces §4.
+// Phase 2 shared contract: the OSS auth provider interfaces. 
 
 import type * as http from "node:http";
 import type {
   InviteRole, MemberRecord, MetaStore, SessionRecord,
-} from "@draftmesh/platform/meta/meta-store";
+} from "./meta/meta-store";
 
 export type AuthProviderKind = "none" | "builtin" | "oidc" | "workos";
 

@@ -1,4 +1,4 @@
-// Reads what the server printed: the first-boot log of deploy/terraform/modules/bootstrap, and the
+// Reads what the server printed: the first-boot log of terraform/modules/bootstrap, and the
 // product's own log. What a server runs decides where to look, so everything here takes the product.
 import { foldersOf, type Product } from "../products";
 import { composeOf, quote, rootSh } from "./shell";

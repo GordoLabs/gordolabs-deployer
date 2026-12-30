@@ -1,7 +1,5 @@
-// Phase 2 shared contract: the MetaStore (instance metadata) interface. Verbatim from
-// p2-interfaces §3. Must NOT import from @draftmesh/engine (engine depends on platform).
+// Phase 2 shared contract: the MetaStore (instance metadata) interface.
 
-/** Kept identical to @draftmesh/engine/policy/types (a contracts-unit test asserts equality). */
 export type MetaHumanRole = "owner" | "editor" | "commenter";
 export type MetaAgentRole = "reader" | "reviewer" | "collaborator";
 export type InviteRole = Exclude<MetaHumanRole, "owner">;

@@ -4,7 +4,7 @@ import {
   dummyPasswordHash,
   hashPassword,
   verifyPassword,
-} from "@draftmesh/server/auth/password";
+} from "../../src/auth/password";
 
 const FORMAT = /^scrypt\$32768\$8\$1\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/;
 

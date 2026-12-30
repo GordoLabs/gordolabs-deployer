@@ -2,6 +2,7 @@ import { answerErrors, DRAFTMESH } from "../../src/products";
 import { describe, expect, it, vi } from "vitest";
 import type { Credentials, Result } from "../../src/shared/contract";
 import { DeployError, NothingFoundError, type DeploymentRecord } from "../../src/shared/internal";
+import { DEPLOYER_REPOSITORY } from "../../src/shared/release";
 import {
   change, COMMIT, DOMAIN, gate, input, NEWER, PRIVATE_KEY, record, REPOSITORY, SETUP_URL, setup, TOKEN, update, TRACKER, TRACKER_REPOSITORY,
 } from "./fakes";
@@ -554,6 +555,19 @@ describe("a Deployer as a deployment", () => {
     const s = setup();
     const created = await s.manager.create("aws", "deployer");
     expect(created.ok && created.value).toMatchObject({ product: "deployer", settings: { name: "draftmesh-deployer", allowedNetworks: [], answers: {} } });
+    expect(created.ok && created.value.repository).toBe(DEPLOYER_REPOSITORY);
+  });
+
+  it("from before it had a repository of its own moves there with its next update, and keeps its version until then", async () => {
+    const s = setup([record({ product: "deployer" })]);
+    await s.manager.plan("one");
+    await s.manager.idle("one");
+    expect(s.state.prepared.at(-1)).toMatchObject({ repository: REPOSITORY, releaseCommit: COMMIT });
+    s.state.source.commit = NEWER;
+    expect((await s.view()).upgradeAvailable).toBe(true);
+    await s.manager.upgrade("one");
+    await s.manager.idle("one");
+    expect(s.state.prepared.at(-1)).toMatchObject({ repository: DEPLOYER_REPOSITORY, releaseCommit: NEWER });
   });
 
   it("is not paid for when the repository can't build one", async () => {

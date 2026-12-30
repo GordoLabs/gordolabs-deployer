@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { bundle } from "../build.mjs";
+import { bundle, releaseCommit } from "../build.mjs";
 
 const appDir = fileURLToPath(new URL("..", import.meta.url));
 const electronDir = path.dirname(createRequire(import.meta.url).resolve("electron/package.json"));
@@ -24,7 +24,15 @@ if (!electronBinary()) {
 const binary = electronBinary();
 if (!binary) throw new Error("The Electron binary is still missing after its installer ran.");
 
-await bundle();
+let commit;
+try {
+  commit = releaseCommit();
+} catch (error) {
+  // The app then reads the repository before the first deployment.
+  console.warn(error.message);
+  commit = "0".repeat(40);
+}
+await bundle({ commit });
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE; // Editors' terminals set it; the app would start as plain Node.
 // The folder, not dist/main.cjs: Electron then reads the app's name (and data folder) from package.json.

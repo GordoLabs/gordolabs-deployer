@@ -1,6 +1,6 @@
 // Phase 6 contracts: the in-memory single-use TTL store.
 import { describe, expect, it } from "vitest";
-import { createPendingStore } from "@draftmesh/server/auth/pending-store";
+import { createPendingStore } from "../../src/auth/pending-store";
 
 function clock(start = 1_000_000) {
   let t = start;

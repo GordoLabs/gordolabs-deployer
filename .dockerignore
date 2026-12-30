@@ -1,0 +1,18 @@
+# The image build context: the source, without what is rebuilt or secret.
+.git
+**/node_modules
+**/dist
+**/dist-server
+release
+.claude
+docs
+test
+.env*
+**/.env*
+**/*.pem
+**/*.key
+**/.terraform
+**/*.tfstate*
+**/*.tfvars
+**/*.tfvars.json
+**/*.log

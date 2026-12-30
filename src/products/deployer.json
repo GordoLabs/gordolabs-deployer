@@ -18,9 +18,7 @@
     "started": "DraftMesh is running at"
   },
   "env": {
-    "DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS": "{networks}",
-    "DRAFTMESH_DEPLOYER_REPOSITORY": "{repository}",
-    "DRAFTMESH_DEPLOYER_BRANCH": "{branch}"
+    "DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS": "{networks}"
   },
   "signIn": {
     "builtin": true,

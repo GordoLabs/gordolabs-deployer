@@ -1,5 +1,5 @@
 /**
- * Builtin auth core (p2-interfaces §4): the logic half of email + password sign-in for the OSS
+ * Builtin auth core: the logic half of email + password sign-in for the OSS
  * server. No HTML and no HTTP routes; `builtin.ts` (auth-pages) serves those on top of this.
  *
  * Security rules this file keeps:
@@ -25,7 +25,7 @@ import {
   type InviteRole,
   type MemberRecord,
   type SessionRecord,
-} from "@draftmesh/platform/meta/meta-store";
+} from "../meta/meta-store";
 import type {
   AuthenticatedMember,
   AuthProviderContext,
@@ -34,10 +34,10 @@ import type {
   BuiltinResult,
   CookiePolicy,
   IssuedSession,
-} from "../provider.js";
-import { cookiePolicyFor } from "../oss-cookies.js";
-import { checkPasswordStrength, dummyPasswordHash, hashPassword, verifyPassword } from "../password.js";
-import { DEFAULT_SESSION_TTL_MS, hashSessionToken, mintSessionToken } from "../session-token.js";
+} from "../provider";
+import { cookiePolicyFor } from "../oss-cookies";
+import { checkPasswordStrength, dummyPasswordHash, hashPassword, verifyPassword } from "../password";
+import { DEFAULT_SESSION_TTL_MS, hashSessionToken, mintSessionToken } from "../session-token";
 
 /** One-time setup link lifetime. */
 export const SETUP_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;

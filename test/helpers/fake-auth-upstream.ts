@@ -8,7 +8,7 @@
 // UpstreamAuthError("token_exchange_failed").
 
 import { randomBytes } from "node:crypto";
-import { codeChallengeS256, constantTimeEqual } from "../../apps/server/src/auth/pkce.js";
+import { codeChallengeS256, constantTimeEqual } from "../../src/auth/pkce";
 import {
   UpstreamAuthError,
   type ExternalIdentity,
@@ -16,7 +16,7 @@ import {
   type McpAuthorizationServer,
   type UpstreamAuthFailure,
   type UpstreamIdentityProvider,
-} from "../../apps/server/src/auth/providers/external-types.js";
+} from "../../src/auth/providers/external-types";
 
 export interface FakeAuthUpstream extends UpstreamIdentityProvider {
   /** The identity the NEXT authorize round trip signs in as (null → the IdP answers error=access_denied).

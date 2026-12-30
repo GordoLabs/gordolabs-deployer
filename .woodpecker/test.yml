@@ -1,0 +1,17 @@
+# Type check, tests and both bundles, for Woodpecker CI. It publishes nothing and reads no secret.
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+  - event: manual
+
+steps:
+  - name: test
+    image: node:24.11.0-trixie@sha256:a75ed9c7becfe811193585ef566d7b21e09141ad6377613e39236a1b22135a49
+    commands:
+      - npm install -g --ignore-scripts pnpm@10.33.2
+      - pnpm install --frozen-lockfile --ignore-scripts
+      - pnpm typecheck
+      - pnpm test
+      - pnpm bundle
+      - pnpm bundle:server

@@ -1,9 +1,12 @@
-// Filled in by build.mjs; an app run without it can only deploy once it has read the repository.
+// Filled in by build.mjs: a commit of DraftMesh. An app without one can only deploy once it has read the repository.
 declare const __RELEASE_COMMIT__: string;
 export const RELEASE_COMMIT: string = typeof __RELEASE_COMMIT__ === "string" ? __RELEASE_COMMIT__ : "0".repeat(40);
 /** Where DraftMesh comes from unless the Deployer is told otherwise. */
 export const RELEASE_REPOSITORY = "https://github.com/GordoLabs/draftmesh_oss";
 export const RELEASE_BRANCH = "main";
+/** Where the Deployer itself comes from, for the server edition. */
+export const DEPLOYER_REPOSITORY = "https://github.com/GordoLabs/gordolabs-deployer";
+export const DEPLOYER_BRANCH = "main";
 
 declare const __APP_VERSION__: string;
 /** For the server edition; the app asks Electron. */

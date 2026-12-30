@@ -6,6 +6,7 @@ import type {
 import { createManager, type ManagerDeps } from "../../src/main/manager";
 import { parseProduct } from "../../src/products";
 import { DeployError } from "../../src/shared/internal";
+import { DEPLOYER_REPOSITORY } from "../../src/shared/release";
 
 export const COMMIT = "a".repeat(40);
 export const NEWER = "b".repeat(40);
@@ -136,6 +137,13 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     check: async () => void (state.source.commit = state.source.found),
     hasDeployer: async () => state.hasDeployer,
   };
+  /** The Deployer's own, which is another repository with the same newest commit. */
+  const deployerSource: Source = {
+    ...source,
+    view: () => ({ ...source.view(), repository: DEPLOYER_REPOSITORY }),
+    latest: () => ({ ...state.source, repository: DEPLOYER_REPOSITORY }),
+    release: () => ({ ...source.release(), repository: DEPLOYER_REPOSITORY }),
+  };
   /** One added product, whose repository is like DraftMesh's with a settings file in it. */
   const trackerSource: Source = {
     ...source,
@@ -217,7 +225,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
   };
   const released: string[] = [];
   const deps: ManagerDeps = {
-    store, source, shelf, terraform, finisher, onboarding,
+    store, source, deployerSource, shelf, terraform, finisher, onboarding,
     targets: { digitalocean: adapter("digitalocean"), aws: adapter("aws"), gcp: adapter("gcp"), server: adapter("server") },
     dns: providers,
     workos: {

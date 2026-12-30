@@ -1,4 +1,4 @@
-// Phase 6 shared contract: in-memory single-use records with a TTL (p6-interfaces §4).
+// Phase 6 shared contract: in-memory single-use records with a TTL.
 // No timers: expiry is checked lazily on every call and swept on `put`, so nothing keeps the
 // process alive.
 

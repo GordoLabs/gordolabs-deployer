@@ -3,21 +3,21 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createOidcUpstream, discoveryUrlFor } from "@draftmesh/server/auth/providers/oidc";
-import type { OidcUpstreamDeps } from "@draftmesh/server/auth/providers/oidc";
-import { UpstreamAuthError } from "@draftmesh/server/auth/providers/external-types";
+import { createOidcUpstream, discoveryUrlFor } from "../../src/auth/providers/oidc";
+import type { OidcUpstreamDeps } from "../../src/auth/providers/oidc";
+import { UpstreamAuthError } from "../../src/auth/providers/external-types";
 import type {
   OidcProviderConfig,
   UpstreamIdentityProvider,
-} from "@draftmesh/server/auth/providers/external-types";
+} from "../../src/auth/providers/external-types";
 import {
   codeChallengeS256,
   generateCodeVerifier,
   generateNonce,
   generateState,
-} from "@draftmesh/server/auth/pkce";
-import { startFakeOidcIssuer } from "../../helpers/fake-oidc-issuer.js";
-import type { FakeOidcIssuer, FakeOidcIssuerOptions } from "../../helpers/fake-oidc-issuer.js";
+} from "../../src/auth/pkce";
+import { startFakeOidcIssuer } from "../helpers/fake-oidc-issuer";
+import type { FakeOidcIssuer, FakeOidcIssuerOptions } from "../helpers/fake-oidc-issuer";
 
 const REDIRECT_URI = "http://127.0.0.1:4999/auth/callback";
 
