@@ -66,7 +66,7 @@ const size = (value: string, cpu: number, gb: number, monthlyUsd?: number): Choi
 
 function optionsFor(target: TargetId, region: string | undefined, zones: Choice[]): TargetOptions {
   const none: TargetOptions = {
-    regions: [], zones: [], sizes: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, notices: [],
+    regions: [], zones: [], sizes: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, notices: [],
   };
   switch (target) {
     case "digitalocean":
@@ -83,6 +83,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         ],
         dnsZones: zones,
         defaults: { region: "nyc3", zone: "", size: "s-2vcpu-4gb" },
+        projects: { choices: [{ value: "p-docs", label: "Docs" }, { value: "p-first", label: "first-project" }], usual: { value: "p-first", label: "first-project" } },
       };
     case "aws":
       return {
@@ -93,6 +94,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         sizes: [size("t3.small", 2, 2), size("t3.medium", 2, 4), size("t3.large", 2, 8)],
         dnsZones: zones.map((z, i) => ({ value: `Z0EXAMPLE${i}`, label: z.label })),
         defaults: { region: "us-east-1", zone: "", size: "t3.medium" },
+        projects: { choices: [{ value: "Website", label: "Website" }], usual: null },
       };
     case "gcp": {
       const chosen = region || "us-central1";
@@ -165,7 +167,7 @@ const PUBLIC_SOURCE: SourceView = {
 };
 
 const BLANK: DeploymentSettings = {
-  domain: "", name: "draftmesh", region: "", zone: "", size: "", diskGb: 20, dnsZone: "", dnsHost: null, onlyCloudflare: true,
+  domain: "", name: "draftmesh", region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
   signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {},
 };
 
@@ -175,7 +177,7 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false,
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
-    canAbandon: false, canDiscard: false, diskFixed: false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server",
+    canAbandon: false, canDiscard: false, diskFixed: false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, upgradeAvailable: false, ...change,
   };
 }
@@ -333,6 +335,7 @@ function reviewFor(target: TargetId, replaces: boolean): DeploymentView["review"
     pricingUrl: target === "aws" || target === "gcp" ? "https://example.com/pricing" : null,
     dns: null,
     workos: null,
+    project: null,
   };
 }
 
@@ -417,7 +420,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     if (!view) return;
     const { dnsHost, domain } = view.settings;
     const dns = dnsHost && !view.ownsDnsRecord ? { provider: dnsHost.provider, domain, replaces: null, proxied: dnsHost.proxied, proxyOnly: false } : null;
-    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns } });
+    const wanted = view.settings.project;
+    const project = wanted && view.target === "digitalocean" ? { name: wanted.name, create: wanted.id === "" } : null;
+    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project } });
   }
 
   async function runFinish(id: string) {

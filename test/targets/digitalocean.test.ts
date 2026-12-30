@@ -71,6 +71,7 @@ describe("options", () => {
           }
         : { body: { sizes: [size("s-2vcpu-4gb", 4096), size("s-2vcpu-4gb-amd", 4096, { regions: ["sfo3"] }), size("s-off", 4096, { available: false })], links: {} } },
     "GET /v2/domains": { body: { domains: [{ name: "example.org" }, { name: "example.com" }] } },
+    "GET /v2/projects": { body: { projects: [{ id: "p2", name: "first-project", is_default: true }, { id: "p1", name: "Docs", is_default: false }] } },
   };
 
   it("offers regions with volumes and sizes that can build the image, across pages", async () => {
@@ -81,6 +82,7 @@ describe("options", () => {
     expect(o.sizes[1]).toMatchObject({ detail: "2 vCPU, 4 GB memory", monthlyUsd: 20.48, memoryMb: 4096 });
     expect(o.dnsZones.map((z) => z.value)).toEqual(["example.com", "example.org"]);
     expect(o.defaults).toEqual({ region: "nyc3", zone: "", size: "s-2vcpu-4gb" });
+    expect(o.projects).toEqual({ choices: [{ value: "p1", label: "Docs" }, { value: "p2", label: "first-project" }], usual: { value: "p2", label: "first-project" } });
     expect(o.notices).toEqual([]);
     for (const [url] of fetchFn.mock.calls) expect(new URL(String(url)).host).toBe("api.digitalocean.com");
     expect((await adapter(fetchFn).options(credentials, "sfo3")).sizes.map((s) => s.value)).toContain("s-2vcpu-4gb-amd");
@@ -90,6 +92,62 @@ describe("options", () => {
     const o = await adapter(fakeFetch({ ...routes, "GET /v2/domains": { status: 403 } })).options(credentials, "nyc3");
     expect(o.dnsZones).toEqual([]);
     expect(o.notices).toHaveLength(1);
+  });
+
+  it("offers no projects when the token may not list them", async () => {
+    const o = await adapter(fakeFetch({ ...routes, "GET /v2/projects": { status: 403 } })).options(credentials, "nyc3");
+    expect(o.projects).toBeNull();
+    expect(o.notices).toEqual([expect.stringContaining("default project")]);
+  });
+});
+
+describe("projects", () => {
+  const DOCS = { id: "p1", name: "Docs", is_default: false };
+  const own = {
+    "GET /v2/droplets": { body: { droplets: [{ id: 7, name: "draftmesh", region: { slug: "nyc3" } }, { id: 8, name: "draftmesh", region: { slug: "sfo3" } }] } },
+    "GET /v2/volumes": { body: { volumes: [{ id: "v1", name: "draftmesh-data", region: { slug: "nyc3" } }] } },
+    "GET /v2/projects": { body: { projects: [DOCS] } },
+    "GET /v2/projects/p1": { body: { project: DOCS } },
+  };
+  const URNS = ["do:droplet:7", "do:volume:v1", "do:floatingip:203.0.113.5"];
+  const chosen = (id: string, name: string, over = {}) => context("digitalocean", credentials, { ...over, settings: settings({ project: { id, name } }) });
+  const sent = (fetchFn: ReturnType<typeof fakeFetch>) =>
+    fetchFn.mock.calls.filter(([, init]) => init?.method === "POST").map(([url, init]) => [new URL(String(url)).pathname, JSON.parse(String(init!.body))]);
+
+  it("plans to create one, to use one of that name, or to move the server, and changes nothing", async () => {
+    const there = (urns: string[]) => fakeFetch({ ...own, "GET /v2/projects/p1/resources": { body: { resources: urns.map((urn) => ({ urn })) } } });
+    const plan = (fetchFn: typeof fetch, ctx: ReturnType<typeof chosen>) => adapter(fetchFn).planProject!(ctx);
+    const fetchFn = there([]);
+    expect(await plan(fetchFn, chosen("", "Wiki"))).toEqual({ name: "Wiki", create: true });
+    expect(await plan(fetchFn, chosen("", "Docs"))).toEqual({ name: "Docs", create: false });
+    expect(await plan(fetchFn, chosen("p1", "Old name", deployed()))).toEqual({ name: "Docs", create: false });
+    expect(calls(fetchFn, "POST")).toEqual([]);
+    expect(await plan(there(URNS), chosen("p1", "Docs", deployed()))).toBeNull();
+    expect(await plan(there(URNS.slice(0, 1)), chosen("p1", "Docs", deployed()))).toEqual({ name: "Docs", create: false });
+    expect(await plan(there([]), context("digitalocean", credentials))).toBeNull();
+  });
+
+  it("says when the chosen project is gone, or the token may not see it", async () => {
+    expect((await failure(adapter(fakeFetch({})).planProject!(chosen("p9", "Docs")), [TOKEN])).user.title).toContain("Docs no longer exists");
+    const refused = fakeFetch({ "GET /v2/projects/p1": { status: 403 } });
+    expect((await failure(adapter(refused).planProject!(chosen("p1", "Docs")), [TOKEN])).user.title).toContain("not allowed to manage projects");
+  });
+
+  it("moves the server, its disk and its address, and creates the project only when there is none", async () => {
+    const routes = { ...own, "POST /v2/projects/p1/resources": { body: { resources: URNS.map((urn) => ({ urn, status: "assigned" })) } } };
+    const known = fakeFetch(routes);
+    expect(await adapter(known).placeInProject!(chosen("", "Docs", deployed()))).toEqual({ id: "p1", name: "Docs" });
+    expect(sent(known)).toEqual([["/v2/projects/p1/resources", { resources: URNS }]]);
+
+    const fresh = fakeFetch({ ...routes, "GET /v2/projects": { body: { projects: [] } }, "POST /v2/projects": { status: 201, body: { project: DOCS } } });
+    expect(await adapter(fresh).placeInProject!(chosen("", "Docs", deployed()))).toEqual({ id: "p1", name: "Docs" });
+    expect(sent(fresh)[0]).toEqual(["/v2/projects", expect.objectContaining({ name: "Docs", purpose: "Web Application" })]);
+    expect(sent(fresh)[1]).toEqual(["/v2/projects/p1/resources", { resources: URNS }]);
+  });
+
+  it("reports parts that DigitalOcean did not move", async () => {
+    const partly = fakeFetch({ ...own, "POST /v2/projects/p1/resources": { body: { resources: [{ urn: URNS[0], status: "ok" }, { urn: URNS[1], status: "service_down" }] } } });
+    expect((await failure(adapter(partly).placeInProject!(chosen("p1", "Docs", deployed())), [TOKEN])).user.detail).toBe("do:volume:v1: service_down");
   });
 });
 

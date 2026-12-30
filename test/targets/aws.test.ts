@@ -103,6 +103,17 @@ describe("options", () => {
     expect((await adapter.options(keys, undefined)).defaults.region).toBe("us-east-1");
   });
 
+  it("offers the projects that tags in the region name, each once, and goes on without them", async () => {
+    const { adapter, regions } = fakeAws({
+      DescribeRegions: { Regions },
+      DescribeTags: ({ NextToken }: Input) => NextToken === undefined
+        ? { Tags: [{ Value: "Website" }, { Value: "Docs" }], NextToken: "more" } : { Tags: [{ Value: "Docs" }, { Value: "" }] },
+    });
+    expect((await adapter.options(keys, "us-west-2")).projects).toEqual({ choices: [{ value: "Docs", label: "Docs" }, { value: "Website", label: "Website" }], usual: null });
+    expect(regions).toContain("us-west-2");
+    expect((await fakeAws({ DescribeRegions: { Regions } }).adapter.options(keys, undefined)).projects).toEqual({ choices: [], usual: null });
+  });
+
   it("turns a refused zone listing into a notice", async () => {
     const o = await fakeAws({ DescribeRegions: { Regions } }).adapter.options(keys, undefined);
     expect(o.dnsZones).toEqual([]);

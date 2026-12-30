@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import type { Choice } from "../shared/contract";
-import { DeployError, type TargetAdapter } from "../shared/internal";
+import type { Choice, ProjectSettings } from "../shared/contract";
+import { DeployError, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken,
   requestJson, sshAt, unnamedAccount, type Reply,
 } from "./common";
-import { validateCloud, zoneNameError } from "./validate";
+import { projectError, validateCloud, zoneNameError } from "./validate";
 
 const API = "https://api.digitalocean.com/v2";
 const VENDOR = "DigitalOcean";
@@ -20,7 +20,10 @@ interface Size {
   /** Of the system disk, in GB. */
   disk: number;
 }
-interface Droplet { name: string; region: { slug: string }; size_slug: string; disk: number }
+interface Droplet { id: number; name: string; region: { slug: string }; size_slug: string; disk: number }
+
+interface Volume { id: string; name: string; region: { slug: string } }
+interface Project { id: string; name: string; is_default: boolean }
 
 const usable = (s: Size): boolean =>
   s.available && /^(s|g)-/.test(s.slug) && s.memory >= MIN_MEMORY_MB && s.memory <= MAX_MEMORY_MB;
@@ -77,9 +80,40 @@ function client(fetchFn: typeof fetch, rawToken: string) {
   };
 }
 
+const projectRefused = ({ status }: Reply): DeployError | null => status !== 403 ? null : fail(
+  "This DigitalOcean token is not allowed to manage projects.",
+  "Create a token with full access, or one that allows everything under project, and connect again. Or leave the server in your default project.",
+);
+
 export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
   const api = (credentials: Parameters<TargetAdapter["verify"]>[0]) =>
     client(fetchFn, credentialsFor(credentials, "digitalocean").token);
+
+  type Api = ReturnType<typeof api>;
+
+  /** null: the name is still free. */
+  async function findProject({ all, call, error }: Api, { id, name }: ProjectSettings): Promise<Project | null> {
+    if (id === "") return (await all<Project>("/projects", "projects")).find((p) => p.name === name) ?? null;
+    const reply = await call(`/projects/${encodeURIComponent(id)}`);
+    if (reply.status === 404) {
+      throw fail(`The project ${name} no longer exists in your DigitalOcean account.`, "Choose another project in the server settings, then try again.");
+    }
+    if (reply.status >= 300) throw projectRefused(reply) ?? error(reply);
+    return reply.body.project;
+  }
+
+  /** The server and its disk, by the names projects know them by. */
+  async function resourcesOf({ all }: Api, { settings: { name, region } }: DeploymentRecord): Promise<string[]> {
+    const q = encodeURIComponent;
+    const [droplets, volumes] = await Promise.all([
+      all<Droplet>(`/droplets?name=${q(name)}`, "droplets"),
+      all<Volume>(`/volumes?name=${q(`${name}-data`)}&region=${q(region)}`, "volumes"),
+    ]);
+    return [
+      ...droplets.filter((d) => d.name === name && d.region?.slug === region).map((d) => `do:droplet:${d.id}`),
+      ...volumes.filter((v) => v.name === `${name}-data` && v.region?.slug === region).map((v) => `do:volume:${v.id}`),
+    ];
+  }
 
   return {
     id: "digitalocean",
@@ -99,14 +133,20 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     async options(credentials, region) {
       const { all } = api(credentials);
       const notices: string[] = [];
-      const [allRegions, allSizes, domains] = await Promise.all([
+      const [allRegions, allSizes, domains, projects] = await Promise.all([
         all<Region>("/regions", "regions"),
         all<Size>("/sizes", "sizes"),
         all<{ name: string }>("/domains", "domains").catch(() => {
           notices.push("Could not list the domains in your DigitalOcean account, so you will need to add the DNS record yourself.");
           return [];
         }),
+        all<Project>("/projects", "projects").catch(() => {
+          notices.push("Could not list the projects in your DigitalOcean account, so the server goes to your default project. To choose one, connect with a token that also allows projects.");
+          return null;
+        }),
       ]);
+      const choiceOf = ({ id, name }: Project): Choice => ({ value: id, label: name });
+      const usual = projects?.find((p) => p.is_default);
       const sizes = allSizes.filter(usable).sort(byPrice);
       // The documents live on a volume, which not every region has.
       const regions = allRegions
@@ -133,11 +173,12 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           zone: "",
           size: (offered.find((s) => s.value === DEFAULT_SIZE) ?? offered[0])?.value ?? "",
         },
+        projects: projects && { choices: projects.map(choiceOf).sort((a, b) => a.label.localeCompare(b.label)), usual: usual ? choiceOf(usual) : null },
         notices,
       };
     },
 
-    validate: (s) => ({ ...validateCloud(s), ...zoneNameError(s.domain, s.dnsZone) }),
+    validate: (s) => ({ ...validateCloud(s), ...projectError(s.project, 175), ...zoneNameError(s.domain, s.dnsZone) }),
 
     async prepare({ credentials, record, keyPair }) {
       const { all, call, ok, error } = api(credentials);
@@ -201,6 +242,42 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
       ssh_key_fingerprints: [keyFingerprint(keyPair.publicKey)],
       ...prepared,
     }),
+
+    // Through the API and not by Terraform: a project outlives the server and may hold others, and a
+    // destroy would empty and delete it. Servers with an older configuration can be moved this way too.
+    async planProject({ credentials, record }) {
+      const { project } = record.settings;
+      if (!project) return null;
+      const client = api(credentials);
+      const found = await findProject(client, project);
+      if (!found) return { name: project.name, create: true };
+      if (record.hasResources) {
+        const [mine, there] = await Promise.all([
+          resourcesOf(client, record), client.all<{ urn: string }>(`/projects/${encodeURIComponent(found.id)}/resources`, "resources"),
+        ]);
+        if (mine.length > 0 && mine.every((urn) => there.some((r) => r.urn === urn))) return null;
+      }
+      return { name: found.name, create: false };
+    },
+
+    async placeInProject({ credentials, record }) {
+      const client = api(credentials);
+      const post = async (path: string, body: unknown) => {
+        const reply = await client.call(path, "POST", body);
+        if (reply.status >= 300) throw projectRefused(reply) ?? client.error(reply);
+        return reply.body;
+      };
+      const wanted = record.settings.project!;
+      const { id, name }: Project = await findProject(client, wanted)
+        ?? (await post("/projects", { name: wanted.name, purpose: "Web Application", description: "Created by GordoLabs Deployer" })).project;
+      const address = record.outputs ? [`do:floatingip:${record.outputs.publicIp}`] : [];
+      const resources = [...await resourcesOf(client, record), ...address];
+      const answer = await post(`/projects/${encodeURIComponent(id)}/resources`, { resources });
+      const missed = ((answer?.resources ?? []) as { urn: string; status?: string }[])
+        .filter((r) => resources.includes(r.urn) && (r.status === "not_found" || r.status === "service_down"));
+      if (missed.length > 0) throw fail("DigitalOcean did not move all of the server's parts.", "Wait a minute, then try again.", missed.map((r) => `${r.urn}: ${r.status}`).join("\n"));
+      return { id, name };
+    },
 
     env: (credentials) => ({ DIGITALOCEAN_TOKEN: credentialsFor(credentials, "digitalocean").token.trim() }),
     secretsOf: (credentials) => [credentialsFor(credentials, "digitalocean").token.trim()],

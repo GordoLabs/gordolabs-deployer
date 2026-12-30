@@ -107,6 +107,7 @@ const settings: Check<SettingsInput> = obj({
   zone: text,
   size: text,
   diskGb: num,
+  project: any(none, obj({ id: str(300), name: str(300) })),
   dnsZone: text,
   dnsHost,
   onlyCloudflare: bool,

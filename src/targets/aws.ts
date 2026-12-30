@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  DescribeAvailabilityZonesCommand, DescribeInstanceTypeOfferingsCommand, DescribeRegionsCommand, EC2Client, type _InstanceType,
+  DescribeAvailabilityZonesCommand, DescribeInstanceTypeOfferingsCommand, DescribeRegionsCommand, DescribeTagsCommand, EC2Client, type _InstanceType,
 } from "@aws-sdk/client-ec2";
 import { GetHostedZoneCommand, ListHostedZonesCommand, ListResourceRecordSetsCommand, Route53Client, type HostedZone } from "@aws-sdk/client-route-53";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
@@ -13,7 +13,7 @@ import {
   ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, mustCheckRecord, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
   zoneMismatch,
 } from "./common";
-import { validateCloud } from "./validate";
+import { projectError, validateCloud } from "./validate";
 
 type AwsCredentials = Extract<StoredCredentials, { target: "aws" }>;
 
@@ -150,6 +150,19 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
     return zones.sort((a, b) => a.label.localeCompare(b.label));
   }
 
+  /** AWS has no projects of its own. By custom, a tag named Project groups what belongs together, also on the bill. */
+  async function projectTags(c: AwsCredentials, region: string): Promise<Choice[]> {
+    const ec2 = clients.ec2(c, region);
+    const names = new Set<string>();
+    let NextToken: string | undefined;
+    do {
+      const page = await ec2.send(new DescribeTagsCommand({ Filters: [{ Name: "key", Values: ["Project"] }], NextToken }));
+      for (const { Value } of page.Tags ?? []) if (Value) names.add(Value);
+      NextToken = page.NextToken || undefined;
+    } while (NextToken);
+    return [...names].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name }));
+  }
+
   async function checkZone(c: AwsCredentials, Id: string, domain: string, mustBeFree: boolean): Promise<void> {
     const route53 = clients.route53(c);
     const { HostedZone: zone } = await route53.send(new GetHostedZoneCommand({ Id })).catch((error: unknown) => {
@@ -193,6 +206,8 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
       if (!picked) throw noSuitableRegion("AWS");
       return {
         regions,
+        // Without the list, a name can still be typed in.
+        projects: { choices: await projectTags(c, picked.value).catch((): Choice[] => []), usual: null },
         zones: [],
         sizes: SIZES,
         dnsZones,
@@ -204,6 +219,7 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
     // The zone value is an id, so prepare() checks that the zone holds the domain.
     validate: (s) => ({
       ...validateCloud(s),
+      ...projectError(s.project, 256, /^[\p{L}\p{N}\p{Zs}_.:/=+\-@]*$/u),
       // The security group's name starts with this one, and AWS keeps "sg-" for its own ids.
       ...(/^sg(-|$)/.test(s.name) ? { name: 'Choose a name that does not start with "sg-".' } : {}),
       ...(/^[A-Za-z0-9]*$/.test(s.dnsZone) ? {} : { dnsZone: "Choose a zone from the list." }),
@@ -238,6 +254,8 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
       instance_type: record.settings.size,
       ssh_public_key: keyPair.publicKey.trim(),
       route53_zone_id: record.settings.dnsZone,
+      // Left out without one: an older copy of the configuration does not know the variable.
+      ...(record.settings.project ? { project: record.settings.project.name } : {}),
       ...prepared,
     }),
 

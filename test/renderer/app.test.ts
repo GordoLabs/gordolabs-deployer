@@ -273,6 +273,59 @@ const automatic = (change: Partial<DeploymentView> = {}): DeploymentView => ({
 });
 const saved = (api: FakeApi) => called(api, "saveSettings").at(-1)?.[1] as SettingsInput;
 
+describe("the project", () => {
+  const project = () => screen.findByLabelText<HTMLSelectElement>("Project");
+  const labels = (select: HTMLSelectElement) => [...select.options].map((o) => o.text);
+
+  it("starts at the default one, and offers the others and a new one", async () => {
+    const api = await openView(preview("draft"));
+    await press("Edit server");
+    const select = await project();
+    expect(labels(select)).toEqual(["first-project (your default project)", "Docs", "Create a new project"]);
+    expect(select.selectedIndex).toBe(0);
+    await user.selectOptions(select, "Docs");
+    await press("Save");
+    await heading("Review your choices");
+    expect(saved(api).project).toEqual({ id: "p-docs", name: "Docs" });
+
+    await press("Edit project");
+    await user.selectOptions(await project(), "Create a new project");
+    await user.type(screen.getByLabelText("Name of the new project"), " Client sites ");
+    await press("Save");
+    await heading("Review your choices");
+    expect(saved(api).project).toEqual({ id: "", name: "Client sites" });
+    await press("Check the plan");
+    await screen.findByText(/creates the project Client sites in your DigitalOcean account/);
+
+    await press("Edit project");
+    expect((await project()).selectedOptions[0]!.text).toBe("Create a new project");
+    await user.selectOptions(await project(), "first-project (your default project)");
+    await press("Save");
+    await heading("Review your choices");
+    expect(saved(api).project).toBeNull();
+  });
+
+  it("leaves a running server where it is until another one is chosen", async () => {
+    await openView(preview("ready"));
+    await press("Change settings");
+    await press("Edit project");
+    expect(labels(await project())).toEqual(["Leave it where it is", "Docs", "first-project", "Create a new project"]);
+  });
+
+  it("is a tag on AWS, and nothing at Google Cloud", async () => {
+    const on = (target: "aws" | "gcp") => ({ ...preview("draft"), target, canSetProject: target === "aws", settings: { ...preview("draft").settings, region: "", zone: "", size: "" } });
+    await openView(on("aws"));
+    const select = await project();
+    expect(labels(select)).toEqual(["No project", "Website", "Create a new project"]);
+    expect(document.getElementById(select.getAttribute("aria-describedby")!)?.textContent).toContain("tag named Project");
+    cleanup();
+    await openView(on("gcp"));
+    await heading("Choose the server");
+    await screen.findByLabelText("Zone");
+    expect(screen.queryByLabelText("Project")).toBeNull();
+  });
+});
+
 describe("settings", () => {
   it("lets the automatic address record be turned off when the account does not offer its domain", async () => {
     const draft = { ...preview("draft"), settings: { ...preview("draft").settings, dnsZone: "example.com" } };

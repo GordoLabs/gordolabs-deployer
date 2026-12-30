@@ -42,7 +42,7 @@ import type { Picker } from "./picker";
 import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
-  canAbandon, canDiscard, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, toReview, toView, wantsLimit,
+  canAbandon, canDiscard, canSetProject, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, toReview, toView, wantsLimit,
   type Runtime,
 } from "./view";
 
@@ -242,6 +242,12 @@ export function createManager(deps: ManagerDeps): Manager {
     return credentials;
   }
 
+  /** What the configuration in the deployment's folder can do. */
+  async function readTemplates(rt: Entry): Promise<void> {
+    rt.limitable = await store.canLimitWeb(rt.record.id);
+    rt.taggable = await store.canTagProject(rt.record.id);
+  }
+
   async function refreshSecretKinds(rt: Entry): Promise<void> {
     const { id, server, target } = rt.record;
     rt.credentials = target === "server" ? (server ? "remembered" : "missing") : await store.secretsKind(id);
@@ -249,20 +255,20 @@ export function createManager(deps: ManagerDeps): Manager {
     rt.hasClientSecret = Boolean(oidcClientSecret);
     rt.answered = Object.keys(answers ?? {});
     rt.dnsConnected = Object.keys(dns ?? {}) as DnsProviderId[];
-    rt.limitable = await store.canLimitWeb(id);
+    await readTemplates(rt);
   }
 
   /** Undoes the refresh of an upgrade that was not carried out, so that the folder holds what the server runs. */
   async function restTemplates(rt: Entry): Promise<void> {
     if (rt.record.hasResources) await store.settleTemplates(rt.record.id);
-    rt.limitable = await store.canLimitWeb(rt.record.id);
+    await readTemplates(rt);
   }
 
   function entryFor(record: DeploymentRecord): Entry {
     return {
       record, pending: null, planned: null, stage: "draft", progress: [], review: null, finishing: null, error: null,
       problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, soon: null, busy: false, job: null,
-      limitable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), secretKnown: false, secretAsked: false,
+      limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), secretKnown: false, secretAsked: false,
     };
   }
 
@@ -578,7 +584,7 @@ export function createManager(deps: ManagerDeps): Manager {
         });
         if (!current()) return;
         await save(rt, { ready: true, installFailed: false });
-        rt.limitable = await store.canLimitWeb(rt.record.id);
+        await readTemplates(rt);
         if (!current()) return;
         rt.stage = "ready";
       } catch (error) {
@@ -1102,7 +1108,7 @@ export function createManager(deps: ManagerDeps): Manager {
     await restTemplates(rt);
     if (rt.pending?.release !== undefined) {
       await store.refreshTemplates(rt.record.id);
-      rt.limitable = await store.canLimitWeb(rt.record.id);
+      await readTemplates(rt);
     }
     let downloading = false;
     await ensureTools((percent) => {
@@ -1129,6 +1135,8 @@ export function createManager(deps: ManagerDeps): Manager {
     const secrets = { oidcClientSecret: rt.pending?.clientSecret ?? (await clientSecretOf(rt)), answers: await secretAnswersOf(rt), gitToken: release.token };
     note(rt, isCloud(rt) ? `Checking your sign-in details and the account${rt.record.accountLabel ? ` ${rt.record.accountLabel}` : ""}.` : "Checking the settings for your server.");
     const tfRun = await buildRun(rt, { ...rt.record, ...candidate }, secrets, true, signal);
+    if (settings.project) note(rt, `Checking the project ${settings.project.name}.`);
+    const project = await planProject(rt, { ...rt.record, ...candidate });
     if (settings.dnsHost) note(rt, `Checking the address record for ${settings.domain} at ${DNS_NAMES[settings.dnsHost.provider]}.`);
     const dns = await planDns(rt, settings, signal);
     if (settings.signIn.kind === "workos") note(rt, "Checking the addresses at WorkOS.");
@@ -1137,11 +1145,11 @@ export function createManager(deps: ManagerDeps): Manager {
 
     setSteps(rt, steps, "plan");
     const changes = await terraform.plan(tfRun, noting(rt, tfRun));
-    if (changes.length === 0 && dns === null && workos === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
+    if (changes.length === 0 && dns === null && workos === null && project === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
 
     const monthlyUsd = await monthlyPrice(rt, settings);
     rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf };
-    rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos);
+    rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project);
     rt.progress = [];
     rt.stage = "review";
   }
@@ -1184,6 +1192,31 @@ export function createManager(deps: ManagerDeps): Manager {
     settle(rt);
   }
 
+  /** The project the server still has to be moved to, at a provider where Terraform does not see to that. */
+  async function planProject(rt: Entry, record: DeploymentRecord): Promise<PlanReview["project"]> {
+    const adapter = adapterOf(rt);
+    if (!record.settings.project || !adapter.planProject) return null;
+    return adapter.planProject({ credentials: await needCredentials(rt), record, keyPair: await store.keyPair(record.id) });
+  }
+
+  /** After every apply, because a new server starts in the default project. A failure does not undo a server that works. */
+  async function placeInProject(rt: Entry): Promise<void> {
+    const adapter = adapterOf(rt);
+    const { settings: { project }, id } = rt.record;
+    if (!project || !adapter.placeInProject) return;
+    try {
+      const placed = await adapter.placeInProject({ credentials: await needCredentials(rt), record: rt.record, keyPair: await store.keyPair(id) });
+      if (!isDeepStrictEqual(placed, project)) await save(rt, { settings: { ...rt.record.settings, project: placed } });
+    } catch (error) {
+      const { title, hint, detail } = await toUserError(rt, error);
+      rt.problem = {
+        title: `The server could not be moved to the project ${project.name}.`,
+        hint: `${title} ${hint} The server itself is not affected. To try again, change the settings and check the plan.`,
+        ...(detail ? { detail } : {}),
+      };
+    }
+  }
+
   async function applyJob(rt: Entry, signal: AbortSignal): Promise<void> {
     const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, dns, workos } = rt.planned!;
     const newMachine = changes.some((c) => isMachine(c) && (c.action === "create" || c.action === "replace"));
@@ -1205,6 +1238,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const tfRun = { ...planRun, signal };
     await withResourceSteps(rt, tfRun, changes, (onEvent) => terraform.apply(tfRun, onEvent));
     await save(rt, { outputs: await readOutputs(rt, tfRun), ...deployed(rt.record) });
+    await placeInProject(rt);
     settle(rt);
   }
 
@@ -1380,6 +1414,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const fields: FieldErrors = {};
     const message = "This cannot change once the server exists. Set up a new deployment instead.";
     for (const key of ["name", "region", "zone"] as const) if (next[key] !== now[key]) fields[key] = message;
+    if (!canSetProject(rt) && !isDeepStrictEqual(next.project, now.project)) fields.project = "This server runs an earlier version. Update it first, then choose a project.";
     // Until an apply has finished, the recorded size is only what was asked for, and may be why it failed.
     if (rt.record.everApplied && next.diskGb !== now.diskGb) {
       fields.diskGb = `The size of the documents disk cannot change once the server exists. It has ${now.diskGb} GB.`;
@@ -1499,7 +1534,7 @@ export function createManager(deps: ManagerDeps): Manager {
           environment: environment ?? null,
           createdAt: deps.now().toISOString(),
           settings: {
-            domain: "", name, region: "", zone: "", size: "", diskGb: 20, dnsZone: "", dnsHost: null, onlyCloudflare: true,
+            domain: "", name, region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
             signIn: signIn.builtin || !signIn.oidc ? { kind: "builtin" } : { kind: "oidc", issuer: "", clientId: "", name: "" },
             image: { kind: "release" }, allowedNetworks: [], answers: {},
           },

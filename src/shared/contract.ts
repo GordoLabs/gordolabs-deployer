@@ -138,6 +138,11 @@ export interface TargetOptions {
   dnsZones: Choice[];
   /** What to preselect. */
   defaults: { region: string; zone: string; size: string };
+  /**
+   * The projects in the account; for AWS, the values its Project tag has in the region. `usual`: the one new
+   * things go to by themselves. null: the target has none to choose, or they could not be listed.
+   */
+  projects: { choices: Choice[]; usual: Choice | null } | null;
   /** Problems worth showing that do not stop the user (such as "could not list DNS zones"). */
   notices: string[];
 }
@@ -157,6 +162,13 @@ export type SignInSettings =
       name: string;
     };
 
+/** Groups the resources in the account: a project at DigitalOcean, a Project tag at AWS. */
+export interface ProjectSettings {
+  /** A TargetOptions.projects value. "": the one with this name, which the app creates if there is none. */
+  id: string;
+  name: string;
+}
+
 export type ImageSettings =
   /** Built on the server from the source commit this deployment is pinned to. */
   | { kind: "release" }
@@ -170,6 +182,8 @@ export interface DeploymentSettings {
   zone: string;
   size: string;
   diskGb: number;
+  /** null leaves it to the provider: DigitalOcean's default project, or no tag. */
+  project: ProjectSettings | null;
   /** A dnsZones value, or "" when the user creates the record. */
   dnsZone: string;
   /** Where the app itself writes the address record, when `dnsZone` is "". */
@@ -271,6 +285,8 @@ export interface PlanReview {
   dns: { provider: DnsProviderId; domain: string; replaces: string | null; proxied: boolean; proxyOnly: boolean } | null;
   /** Addresses of the server that WorkOS does not have yet, or that the API key may not look up. Null when there is nothing to say. */
   workos: { add: WorkosAddress[]; byHand: WorkosAddress[] } | null;
+  /** The project the app moves the server to. `create`: it makes the project first. Null when there is nothing to move. */
+  project: { name: string; create: boolean } | null;
 }
 
 /** `ai`: where AI tools connect, which WorkOS calls a resource indicator. */
@@ -381,6 +397,8 @@ export interface DeploymentView {
   webLimit: WebLimitState | null;
   /** The next deployment can limit the site to Cloudflare. False until an update for a server from an older version of the app. */
   canLimitWeb: boolean;
+  /** The next deployment can put the server in a project. False on AWS until an update for a server from an older version of the app. */
+  canSetProject: boolean;
   /** The commit the server runs or will run, for `image.kind === "release"`. */
   releaseCommit: string;
   /** The repository that commit is from, such as "https://github.com/GordoLabs/draftmesh_oss". */
@@ -435,7 +453,7 @@ export interface AppInfo {
 
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
-  "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-service-accounts",
+  "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
   "gcp-compute-api", "gcp-pricing", "deployment-guide",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
 ] as const;

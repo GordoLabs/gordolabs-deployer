@@ -112,6 +112,13 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
           </p>
         </Panel>
       ))}
+      {review.project && (
+        <Panel tone="note" title="The project">
+          <p>{review.project.create
+            ? `The app creates the project ${review.project.name} in your ${TARGETS[view.target].account}, and puts the server in it.`
+            : `The app puts the server in your project ${review.project.name}.`}</p>
+        </Panel>
+      )}
       {review.workos && <WorkosAddresses api={api} runner={runner} workos={review.workos} />}
       {limits && (!closed || moves) && (
         <Panel tone="note" title="Only Cloudflare can connect">
@@ -157,6 +164,7 @@ function Summary({ view, options, onEdit, disabled }: {
             <span className="muted">{label(options?.regions, s.region)}{s.zone && `, ${s.zone}`}, named {s.name}</span>
           </>
         ))}
+        {view.canSetProject && row("Project", "server", s.project?.name ?? (target === "aws" ? "None" : view.hasResources ? "Left where it is" : "Your default project"))}
         {view.product === "deployer" && row("Opens from", "signin", s.allowedNetworks.length > 0 ? s.allowedNetworks.join(", ") : "Any network")}
         {view.about.questions.map((q) => (
           <div className="summary-row" key={q.id}>

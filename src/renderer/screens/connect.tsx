@@ -223,7 +223,7 @@ export function Connect({ api, runner, view, info, back, onDone }: {
                 <ul className="scopes">
                   {["droplet", "block_storage", "block_storage_action", "reserved_ip", "firewall", "ssh_key"].map((s) => <li key={s}>{s}</li>)}
                 </ul>
-                <p>Allow reading for <b>account</b>, <b>regions</b> and <b>sizes</b>. To let the app create the address record for you, allow everything under <b>domain</b> too.</p>
+                <p>Allow reading for <b>account</b>, <b>regions</b> and <b>sizes</b>. To let the app create the address record for you, allow everything under <b>domain</b> too. To choose a project for the server, allow everything under <b>project</b>.</p>
               </details>
             </Instruction>
             <Instruction title="Copy the token and paste it here">
@@ -272,8 +272,9 @@ export function Connect({ api, runner, view, info, back, onDone }: {
 
       {target === "gcp" && (
         <ol className="instructions">
-          <Instruction title="Choose a project">
-            <p>Sign in to Google Cloud, and choose a project with billing turned on. If you are new there, create an account first.</p>
+          <Instruction title="Choose a project, or create one">
+            <p>Everything the app makes goes into one Google Cloud project: the one the key below belongs to. Choose a project with billing turned on, or create one for this server and link a billing account to it. If you are new there, create an account first.</p>
+            <LinkButton api={api} link="gcp-new-project" runner={runner}>Create a project</LinkButton>{" "}
             <LinkButton api={api} link="gcp-signup" runner={runner}>Create an account</LinkButton>
           </Instruction>
           <Instruction title="Turn on Compute Engine">

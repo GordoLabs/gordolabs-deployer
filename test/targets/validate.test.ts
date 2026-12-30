@@ -182,3 +182,16 @@ describe("listAwsProfiles", () => {
     }
   });
 });
+
+it("takes a project name that the provider takes", () => {
+  const errorOf = (target: "digitalocean" | "aws", name: string) =>
+    validateSettings(target, settings({ ...(target === "aws" ? { region: "us-east-1", size: "t3.medium" } : {}), project: { id: "", name } })).project;
+  for (const target of ["digitalocean", "aws"] as const) {
+    expect(errorOf(target, "Client sites 2")).toBeUndefined();
+    expect(errorOf(target, "  ")).toContain("Enter a name");
+    expect(errorOf(target, "a".repeat(300))).toContain("at most");
+  }
+  expect(errorOf("digitalocean", "R&D")).toBeUndefined();
+  expect(errorOf("aws", "R&D")).toContain("only letters");
+  expect(validateSettings("digitalocean", settings())).not.toHaveProperty("project");
+});

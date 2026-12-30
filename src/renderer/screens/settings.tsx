@@ -114,6 +114,49 @@ export function Address({ api, runner, view, info, form, edit, options, errors, 
   );
 }
 
+const NEW_PROJECT = "new:";
+
+function ProjectField({ view, form, edit, options, errors }: Pick<SettingsProps, "view" | "form" | "edit" | "errors"> & { options: TargetOptions }) {
+  const { project } = form;
+  const aws = view.target === "aws";
+  const { choices, usual } = options.projects ?? { choices: [], usual: null };
+  // A new one from an earlier visit may have been created since.
+  const listed = project?.id === "" ? choices.find((c) => c.label === project.name) : undefined;
+  const [naming, setNaming] = useState(project?.id === "" && !listed);
+  // Unless something chooses for it, a new server goes to the default project, and one that exists stays where it is.
+  const usually = aws ? "No project" : view.hasResources ? "Leave it where it is" : usual ? `${usual.label} (your default project)` : "Your default project";
+  const offered = [
+    { value: "", label: usually },
+    ...(view.hasResources || !usual ? choices : choices.filter((c) => c.value !== usual.value)).map((c) => ({ value: `id:${c.value}`, label: c.label })),
+    ...(project?.id && !choices.some((c) => c.value === project.id) ? [{ value: `id:${project.id}`, label: project.name }] : []),
+    { value: NEW_PROJECT, label: "Create a new project" },
+  ];
+  const id = listed?.value ?? project?.id ?? "";
+  const value = naming ? NEW_PROJECT : project === null || (!view.hasResources && id === usual?.value) ? "" : `id:${id}`;
+  const choose = (next: string) => {
+    setNaming(next === NEW_PROJECT);
+    const chosen = offered.find((c) => c.value === next);
+    edit({ project: next === NEW_PROJECT ? { id: "", name: "" } : next === "" || !chosen ? null : { id: next.slice(3), name: chosen.label } });
+  };
+  return (
+    <>
+      <SelectField
+        label="Project" value={value} error={naming ? undefined : errors.project} choices={offered} onChange={choose}
+        hint={aws
+          ? "Groups the server with other things in your account. AWS has no projects of its own, so the app puts a tag named Project on everything it creates."
+          : "Groups the server with other things in your DigitalOcean account. It changes nothing about how the server works."}
+      />
+      {naming && (
+        <TextField
+          label="Name of the new project" value={project?.name ?? ""} error={errors.project}
+          hint={aws ? undefined : "If your account has a project with this name already, the app uses that one."}
+          onChange={(name) => edit({ project: { id: "", name } })}
+        />
+      )}
+    </>
+  );
+}
+
 export function Server({ runner, view, form, edit, options, errors, saveLabel, back, onSave }: SettingsProps) {
   const { value, loading } = options;
   const fixed = view.hasResources;
@@ -124,7 +167,7 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
       lead="If you are not sure, keep the suggested choices. You can change the size later."
       error={runner.error ?? options.error}
       errorAction={!runner.error && options.error ? { label: "Try again", onClick: options.retry } : undefined}
-      primary={{ label: saveLabel, onClick: () => onSave(), disabled: runner.busy !== null || !options.current }}
+      primary={{ label: saveLabel, onClick: () => onSave(form.project ? { project: { ...form.project, name: form.project.name.trim() } } : undefined), disabled: runner.busy !== null || !options.current }}
     >
       <Notices options={options} />
       {!value && loading && <p className="muted" role="status">Loading the choices from your account…</p>}
@@ -159,6 +202,7 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
               : "20 GB is a good start. Leave room to grow: you can't change it after the deployment."}
             onChange={(text) => edit({ diskGb: text === "" ? Number.NaN : Number(text) })}
           />
+          {view.canSetProject && value.projects && <ProjectField view={view} form={form} edit={edit} options={value} errors={errors} />}
           <details open={errors.name !== undefined || undefined}>
             <summary>Advanced</summary>
             <TextField

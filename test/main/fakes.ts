@@ -33,7 +33,7 @@ export const change = (type: string, action: PlannedChange["action"] = "create")
 export const NEW_MACHINE = [change("digitalocean_volume"), change("digitalocean_droplet"), change("digitalocean_firewall")];
 
 export const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({
-  domain: DOMAIN, name: "draftmesh", region: "nyc3", zone: "", size: "s-2vcpu-4gb", diskGb: 20, dnsZone: "", dnsHost: null, onlyCloudflare: false,
+  domain: DOMAIN, name: "draftmesh", region: "nyc3", zone: "", size: "s-2vcpu-4gb", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: false,
   signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, ...over,
 });
 
@@ -77,6 +77,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     dns: {} as Record<string, AddressRecord[]>,
     dnsError: null as Error | null,
     limitable: true,
+    taggable: true,
     shelved: false,
     tracker: TRACKER,
     ranges: ["104.16.0.0/13", "172.64.0.0/13"] as string[] | null,
@@ -104,6 +105,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     refreshTemplates: async () => void log.push("refresh templates"),
     settleTemplates: async () => undefined,
     canLimitWeb: async () => state.limitable,
+    canTagProject: async () => state.taggable,
     folder: (id) => `/deployments/${id}`,
     secrets: async (id) => ({ ...secrets.get(id) }),
     secretsKind: async (id) => (secrets.get(id)?.credentials ? "session" : "missing"),
@@ -193,7 +195,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     id,
     verify: async () => state.account,
     options: async () => ({
-      regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, notices: [],
+      regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, notices: [],
       sizes: [{ value: "s-2vcpu-4gb", label: "Basic", monthlyUsd: 24 }],
     }),
     validate: () => ({}),
