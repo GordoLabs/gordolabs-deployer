@@ -1,6 +1,7 @@
 import { SignJWT, importPKCS8 } from "jose";
 import type { Choice } from "../shared/contract";
 import type { DeployError, StoredCredentials, TargetAdapter } from "../shared/internal";
+import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken, requestJson,
   sshAt, zoneMismatch, type Reply,
@@ -288,6 +289,6 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
       google_dns_record_set: "DNS record",
     },
     pricingUrl: "https://cloud.google.com/compute/all-pricing",
-    bootLogCommand: "sudo -n journalctl -u google-startup-scripts.service -n 40 --no-pager -o cat",
+    bootLogCommand: `sudo -n journalctl -u google-startup-scripts.service -n ${BOOT_LINES} --no-pager -o cat`,
   };
 }

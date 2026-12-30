@@ -1,6 +1,7 @@
 // Terraform's events, folded into a few steps with plain names.
-import type { ProgressStep } from "../shared/contract";
+import type { LogLine, ProgressStep } from "../shared/contract";
 import type { PlannedChange, TerraformEvent } from "../shared/internal";
+import { displayLines } from "../ssh/boot-log";
 
 export const OTHER_LABEL = "Other settings";
 
@@ -17,6 +18,15 @@ export function duration(seconds: number): string {
   return s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`;
 }
 
+/** How many lines a step keeps: every change of the view carries them all. */
+export const LOG_LINES = 200;
+
+/** Adds what `text` says to a log, and drops the oldest lines of a long one. */
+export function addLines(log: LogLine[], text: string, at: Date): void {
+  for (const line of displayLines(text)) log.push({ at: at.toISOString(), text: line });
+  if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+}
+
 export interface ResourceSteps {
   steps(): ProgressStep[];
   onEvent(event: TerraformEvent): void;
@@ -30,14 +40,15 @@ interface Group {
   left: Map<string, number>;
   seconds: number;
   state: ProgressStep["state"];
+  log: LogLine[];
 }
 
-export function createResourceSteps(labelOf: (type: string) => string, planned: PlannedChange[]): ResourceSteps {
+export function createResourceSteps(labelOf: (type: string) => string, planned: PlannedChange[], now: () => Date = () => new Date()): ResourceSteps {
   const groups = new Map<string, Group>();
   const add = (address: string, type: string, operations: number): Group => {
     const label = labelOf(type);
     let group = groups.get(label);
-    if (!group) groups.set(label, (group = { label, left: new Map(), seconds: 0, state: "pending" }));
+    if (!group) groups.set(label, (group = { label, left: new Map(), seconds: 0, state: "pending", log: [] }));
     if (!group.left.has(address)) {
       group.left.set(address, operations);
       if (group.state === "done") group.state = "active";
@@ -47,16 +58,18 @@ export function createResourceSteps(labelOf: (type: string) => string, planned: 
   for (const { address, type, action } of planned) add(address, type, action === "replace" ? 2 : 1);
 
   return {
-    steps: () => [...groups.values()].map(({ label, seconds, state }) => ({
+    steps: () => [...groups.values()].map(({ label, seconds, state, log }) => ({
       id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       label,
       state,
       ...(seconds > 0 && state !== "pending" ? { note: duration(seconds) } : {}),
+      ...(log.length > 0 ? { log: [...log] } : {}),
     })),
-    onEvent({ kind, address, action, elapsedSeconds }) {
+    onEvent({ kind, address, action, elapsedSeconds, message }) {
       const type = address && action !== "read" ? resourceType(address) : null;
       if (!address || !type) return;
       const group = add(address, type, 1);
+      addLines(group.log, message, now());
       group.seconds = Math.max(group.seconds, elapsedSeconds ?? 0);
       if (kind === "start") group.state = "active";
       if (kind === "error") group.state = "failed";

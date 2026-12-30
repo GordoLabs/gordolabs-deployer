@@ -525,7 +525,7 @@ test("running containers win over an unrelated cloud-init error, and lines are c
   expect(readBoot(DRAFTMESH, `x${state("caddy draftmesh")}`).verdict).toBe("done");
   expect(readBoot(DRAFTMESH, `x${state("draftmesh")}`).verdict).toBe("failed");
   expect(readBoot(DRAFTMESH, `10%\r50%\r\u001b[1m100%\u001b[0m\u0007\r\n\n${"y".repeat(400)}`).lines).toEqual(["100%", `${"y".repeat(300)}...`]);
-  expect(readBoot(DRAFTMESH, Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n")).lines).toHaveLength(8);
+  expect(readBoot(DRAFTMESH, Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n")).lines).toHaveLength(200);
 });
 
 test("a later start without a link makes the old one void", () => {

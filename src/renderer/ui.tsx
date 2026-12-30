@@ -1,7 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode,
 } from "react";
-import type { AppInfo, DeployerApi, LinkId, ProgressStep, Result, StepState, UserError } from "../shared/contract";
+import type { AppInfo, DeployerApi, LinkId, LogLine, ProgressStep, Result, StepState, UserError } from "../shared/contract";
 import { wordingFor } from "../shared/wording";
 
 /** Which edition the pages belong to. */
@@ -340,6 +340,46 @@ export function StateMark({ state }: { state: StepState }) {
   );
 }
 
+const clock = (at: string): string => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+
+function Terminal({ id, label, lines, state }: { id: string; label: string; lines: LogLine[]; state: StepState }) {
+  const box = useRef<HTMLPreElement>(null);
+  // Follows the newest line, unless somebody scrolled up to read.
+  const follows = useRef(true);
+  useEffect(() => {
+    if (box.current && follows.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [lines]);
+  return (
+    <pre
+      id={id} ref={box} className="terminal" tabIndex={0} role="region" aria-label={`Logs: ${label}`}
+      onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => { follows.current = scrollHeight - scrollTop - clientHeight < 24; }}
+    >
+      {lines.map(({ at, text }, i) => <span key={i} className="terminal-line">{at && <time dateTime={at}>{clock(at)} </time>}{text}{"\n"}</span>)}
+      {lines.length === 0 && <span className="terminal-line">{state === "active" ? "Waiting for the first message…" : "This step left no messages."}</span>}
+      {state === "active" && <span className="terminal-cursor" aria-hidden="true" />}
+    </pre>
+  );
+}
+
+/** A button that opens what a step has done, right below it. */
+export function StepLogs({ label, lines = [], state }: { label: string; lines?: LogLine[]; state: StepState }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const shown = open && state !== "pending";
+  const text = shown ? "Hide logs" : "Show logs";
+  return (
+    <>
+      <button
+        type="button" className="log-toggle" aria-label={`${text}: ${label}`} aria-expanded={shown} aria-controls={shown ? id : undefined}
+        disabled={state === "pending"} onClick={() => setOpen(!shown)}
+      >
+        {text}
+      </button>
+      {shown && <Terminal id={id} label={label} lines={lines} state={state} />}
+    </>
+  );
+}
+
 /** `activeHint` is shown under the step that is running. */
 export function Progress({ steps, activeHint }: { steps: ProgressStep[]; activeHint?: string }) {
   if (steps.length === 0) return <p className="muted">Starting…</p>;
@@ -350,6 +390,7 @@ export function Progress({ steps, activeHint }: { steps: ProgressStep[]; activeH
           <StateMark state={s.state} />
           <span className="strand-label">{s.label}{activeHint && s.state === "active" && <span className="strand-hint">{activeHint}</span>}</span>
           {s.note && <span className="strand-note">{s.note}</span>}
+          <StepLogs label={s.label} lines={s.log} state={s.state} />
         </li>
       ))}
     </ol>

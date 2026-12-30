@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, FieldErrors, Finishing, PlanReview, ProductId,
+  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
   Result, SavedKeys, SettingsInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
 import { ANSWER_FIELD, answerField, DNS_NAMES } from "../shared/contract";
@@ -31,15 +31,15 @@ import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, produc
 import { InvalidSource } from "../engine/source";
 import {
   DeployError, NothingFoundError,
-  type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type ManagedDns, type PlannedChange, type ServerOnboarding, type Site,
-  type Release, type Shelf, type Source, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformRun, type WorkosSetup,
+  type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type ManagedDns, type PlannedChange, type ServerOnboarding, type Site,
+  type Release, type Shelf, type Source, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformEvent, type TerraformRun, type WorkosSetup,
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
 import { workosAddresses } from "../signin/workos";
 import type { Calls } from "./ipc";
 import { LINKS } from "./links";
 import type { Picker } from "./picker";
-import { createResourceSteps, type ResourceSteps } from "./progress";
+import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
   canAbandon, canDiscard, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, toReview, toView, wantsLimit,
@@ -90,6 +90,8 @@ export interface Manager extends Calls {
 }
 
 interface Entry extends Runtime {
+  /** An emitSoon() that is still to come. */
+  soon: NodeJS.Timeout | null;
   busy: boolean;
   job: Promise<void> | null;
   abort: AbortController | null;
@@ -112,6 +114,8 @@ const refuse = (title: string, hint: string): DeployError => new DeployError({ t
 
 const ALLOW = "Allow this computer";
 const OPEN = "Open to everyone";
+/** How long new log lines wait for each other, in milliseconds. */
+const LOG_PAUSE = 250;
 /** How long until the app looks again whether a limited site still goes through Cloudflare. */
 const LOOK_AGAIN = 10 * 60_000;
 const interrupted = ({ target }: DeploymentRecord): UserError => ({
@@ -130,6 +134,26 @@ const dnsLeftError = (left: ManagedDns[], running = false): UserError => ({
   title: running ? "The address record of the old name is still there." : "The server is deleted, but its address record is not.",
   hint: `${left.map((own) => `The A record for ${own.domain} at ${DNS_NAMES[own.provider]} still leads to ${own.ip}.`).join(" ")} Delete it there, or connect again and let the app try once more.`,
 });
+
+/** What a look at the name's address found. */
+function dnsLine(domain: string, { dnsState, dnsFound, publicIp }: FinishUpdate): string {
+  const found = dnsFound.join(", ");
+  switch (dnsState) {
+    case "waiting": return `Looked up ${domain}: no address yet.`;
+    case "wrong": return `Looked up ${domain}: it leads to ${found}, not to ${publicIp}.`;
+    case "proxied": return `Looked up ${domain}: it leads to Cloudflare's proxy${found ? ` (${found})` : ""}.`;
+    case "resolved": return `${domain} leads to the server at ${publicIp}.`;
+  }
+}
+
+/** null: nothing to tell. A failure is told with its reason. */
+function siteLine(domain: string, { siteState }: FinishUpdate): string | null {
+  switch (siteState) {
+    case "active": return `Asking https://${domain} until it answers with a security certificate.`;
+    case "done": return `https://${domain} answered.`;
+    default: return null;
+  }
+}
 
 type Account = { accountId: string; accountLabel: string };
 
@@ -171,7 +195,28 @@ export function createManager(deps: ManagerDeps): Manager {
   const comingProduct = (rt: Entry): Product => nextProduct(rt, newestOf(rt));
   const isCloud = (rt: Entry): boolean => rt.record.target !== "server";
   const emit = (rt: Entry): void => {
+    if (rt.soon) clearTimeout(rt.soon);
+    rt.soon = null;
     if (entries.get(rt.record.id) === rt) deps.onChange(viewOf(rt));
+  };
+
+  /** For a new line in a log. An installation prints many at once, and each view carries all of them. */
+  const emitSoon = (rt: Entry): void => {
+    if (closing) return;
+    rt.soon ??= setTimeout(() => emit(rt), LOG_PAUSE).unref();
+  };
+
+  /** Adds to the log of the step that is running, if there is one. Whoever calls it has removed the secrets. */
+  function note(rt: Entry, text: string): void {
+    const step = rt.progress.find((s) => s.state === "active");
+    if (!step) return;
+    addLines((step.log ??= []), wording(text), deps.now());
+    emitSoon(rt);
+  }
+  /** Terraform's own messages, for the log of the running step. */
+  const noting = (rt: Entry, { redact }: TerraformRun) => {
+    const redactor = createRedactor(redact);
+    return ({ message }: TerraformEvent): void => note(rt, redactor(message));
   };
 
   /** Saves one after another, so that a late host key cannot undo a newer change. */
@@ -216,7 +261,7 @@ export function createManager(deps: ManagerDeps): Manager {
   function entryFor(record: DeploymentRecord): Entry {
     return {
       record, pending: null, planned: null, stage: "draft", progress: [], review: null, finishing: null, error: null,
-      problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, busy: false, job: null,
+      problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, soon: null, busy: false, job: null,
       limitable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), secretKnown: false, secretAsked: false,
     };
   }
@@ -282,26 +327,29 @@ export function createManager(deps: ManagerDeps): Manager {
 
   // --- Errors ----------------------------------------------------------------
 
-  async function toUserError(rt: Entry | null, error: unknown, submitted: string[] = []): Promise<UserError> {
-    const secrets = [...submitted];
-    if (rt) {
-      if (rt.setupUrl) secrets.push(rt.setupUrl);
-      if (rt.pending?.clientSecret) secrets.push(rt.pending.clientSecret);
-      secrets.push(...Object.values(rt.pending?.answers ?? {}).filter(Boolean));
-      if (rt.pending?.release?.token) secrets.push(rt.pending.release.token);
-      try {
-        const { credentials, oidcClientSecret, answers, gitToken, dns } = await store.secrets(rt.record.id);
-        secrets.push(...Object.values(answers ?? {}));
-        if (gitToken) secrets.push(gitToken);
-        for (const details of Object.values(dns ?? {})) secrets.push(...dnsSecretsOf(details));
-        if (oidcClientSecret) secrets.push(oidcClientSecret);
-        secrets.push((await store.keyPair(rt.record.id)).privateKey);
-        if (credentials) secrets.push(...adapterOf(rt).secretsOf(credentials));
-      } catch {
-        // Redact with what we have.
-      }
+  /** Everything of a deployment that must not be shown. */
+  async function secretsIn(rt: Entry): Promise<string[]> {
+    const secrets: string[] = [];
+    if (rt.setupUrl) secrets.push(rt.setupUrl);
+    if (rt.pending?.clientSecret) secrets.push(rt.pending.clientSecret);
+    secrets.push(...Object.values(rt.pending?.answers ?? {}).filter(Boolean));
+    if (rt.pending?.release?.token) secrets.push(rt.pending.release.token);
+    try {
+      const { credentials, oidcClientSecret, answers, gitToken, dns } = await store.secrets(rt.record.id);
+      secrets.push(...Object.values(answers ?? {}));
+      if (gitToken) secrets.push(gitToken);
+      for (const details of Object.values(dns ?? {})) secrets.push(...dnsSecretsOf(details));
+      if (oidcClientSecret) secrets.push(oidcClientSecret);
+      secrets.push((await store.keyPair(rt.record.id)).privateKey);
+      if (credentials) secrets.push(...adapterOf(rt).secretsOf(credentials));
+    } catch {
+      // Redact with what we have.
     }
-    const redactor = createRedactor(secrets);
+    return secrets;
+  }
+
+  async function toUserError(rt: Entry | null, error: unknown, submitted: string[] = []): Promise<UserError> {
+    const redactor = createRedactor([...submitted, ...(rt ? await secretsIn(rt) : [])]);
     const redact = (text: string): string => wording(redactor(text));
     if (!(error instanceof DeployError)) {
       return {
@@ -410,6 +458,7 @@ export function createManager(deps: ManagerDeps): Manager {
         if (entry.stage === "planning") await restTemplates(entry).catch(() => undefined);
         entry.planned = null;
         entry.review = null;
+        note(entry, user.title);
         entry.progress = entry.progress.map((s) => (s.state === "active" ? { ...s, state: "failed" } : s));
         entry.stage = "failed";
         entry.error = user;
@@ -461,9 +510,9 @@ export function createManager(deps: ManagerDeps): Manager {
   function finishingFor(rt: Entry, state: "pending" | "done"): Finishing {
     return {
       publicIp: rt.record.outputs?.publicIp ?? "",
-      dns: { automatic: isAutomatic(rt), host: rt.record.settings.dnsHost, problem: null, state: state === "done" ? "resolved" : "waiting", found: [] },
+      dns: { automatic: isAutomatic(rt), host: rt.record.settings.dnsHost, problem: null, state: state === "done" ? "resolved" : "waiting", found: [], log: [] },
       install: { state, lines: [] },
-      site: { state },
+      site: { state, log: [] },
       setupLinkReady: rt.setupUrl !== null,
     };
   }
@@ -478,6 +527,13 @@ export function createManager(deps: ManagerDeps): Manager {
     const follow = { abort, done: Promise.resolve() };
     rt.follow = follow;
     const current = (): boolean => rt.follow === follow;
+    // The finisher reports states, so the logs say what each change of one means.
+    const dnsLog = rt.finishing.dns.log;
+    const siteLog = rt.finishing.site.log;
+    const tell = (log: LogLine[], text: string): void => {
+      if (log.at(-1)?.text !== text) addLines(log, wording(text), deps.now());
+    };
+    const { domain, dnsHost } = rt.record.settings;
     const noteInstall = (installFailed: boolean): void => {
       if (rt.record.installFailed === installFailed) return;
       rt.record = { ...rt.record, installFailed };
@@ -486,28 +542,35 @@ export function createManager(deps: ManagerDeps): Manager {
     follow.done = (async () => {
       try {
         // First, or a resolver could look too early and remember that there is no such name.
+        if (dnsHost) tell(dnsLog, `Checking the address record for ${domain} at ${DNS_NAMES[dnsHost.provider]}.`);
         const dnsProblem = await syncDns(rt, abort.signal);
         if (!current()) return;
+        if (dnsHost) tell(dnsLog, dnsProblem?.title ?? "The address record is in place.");
         if (dnsProblem) {
           rt.finishing = { ...rt.finishing!, dns: { ...rt.finishing!.dns, problem: dnsProblem } };
           emit(rt);
         }
-        const redact = createRedactor([(await store.keyPair(rt.record.id)).privateKey]);
+        const redact = createRedactor(await secretsIn(rt));
+        const ssh = await sshTarget(rt);
+        if (!current()) return;
         await finisher.follow({
           ...siteOf(rt),
           limited: isLimited(rt.record),
-          ssh: await sshTarget(rt),
+          ssh,
           bootLogCommand: adapterOf(rt).bootLogCommand,
           rerunInstall: rt.record.installFailed,
           signal: abort.signal,
           onUpdate(u) {
             if (!current()) return;
             if (u.installState === "failed" || u.installState === "done") noteInstall(u.installState === "failed");
+            tell(dnsLog, dnsLine(domain, u));
+            const site = siteLine(domain, u);
+            if (site) tell(siteLog, site);
             rt.finishing = {
               publicIp: u.publicIp,
-              dns: { automatic: isAutomatic(rt), host: rt.record.settings.dnsHost, problem: dnsProblem, state: u.dnsState, found: u.dnsFound },
+              dns: { automatic: isAutomatic(rt), host: rt.record.settings.dnsHost, problem: dnsProblem, state: u.dnsState, found: u.dnsFound, log: dnsLog },
               install: { state: u.installState, lines: u.installLines.map((line) => wording(redact(line))) },
-              site: { state: u.siteState },
+              site: { state: u.siteState, log: siteLog },
               setupLinkReady: takeSetupUrl(rt, u.setupUrl),
             };
             emit(rt);
@@ -522,6 +585,7 @@ export function createManager(deps: ManagerDeps): Manager {
         const user = await toUserError(rt, await withAddressHint(rt, error));
         await rt.saving;
         if (!current()) return;
+        if (rt.finishing?.site.state === "failed") tell(siteLog, user.title);
         rt.stage = "failed";
         rt.error = user;
       }
@@ -551,7 +615,7 @@ export function createManager(deps: ManagerDeps): Manager {
     // Terraform would only warn, and the record would then claim a limit that is not there.
     if (patch.webLimit && patch.webLimit.length > 0 && !rt.limitable) throw needsUpdate();
     const tfRun = await buildRun(rt, { ...rt.record, ...patch }, await store.secrets(rt.record.id), false, signal);
-    const changes = await terraform.plan(tfRun, () => undefined);
+    const changes = await terraform.plan(tfRun, noting(rt, tfRun));
     if (!changes.every(isFirewallOnly)) {
       await terraform.discard(tfRun.folder);
       throw refuse(
@@ -560,7 +624,7 @@ export function createManager(deps: ManagerDeps): Manager {
       );
     }
     await before();
-    if (changes.length > 0) await terraform.apply(tfRun, () => undefined);
+    if (changes.length > 0) await terraform.apply(tfRun, noting(rt, tfRun));
     else await terraform.discard(tfRun.folder);
   }
 
@@ -895,27 +959,30 @@ export function createManager(deps: ManagerDeps): Manager {
 
   function setSteps(rt: Entry, steps: [id: string, label: string][], active: string, note?: string): void {
     const at = steps.findIndex(([id]) => id === active);
+    const logs = new Map(rt.progress.map(({ id, log }) => [id, log]));
     rt.progress = steps.map(([id, label], i) => ({
       id, label, state: i < at ? "done" : i === at ? "active" : "pending", ...(id === active && note ? { note } : {}),
+      ...(logs.get(id) ? { log: logs.get(id) } : {}),
     }));
     emit(rt);
   }
 
   const following = (rt: Entry, steps: ResourceSteps) => {
-    const show = (): void => {
+    const show = (tell = emit): void => {
       rt.progress = steps.steps();
-      emit(rt);
+      tell(rt);
     };
     show();
-    return { onEvent: (e: Parameters<ResourceSteps["onEvent"]>[0]) => (steps.onEvent(e), show()), show };
+    return { onEvent: (e: TerraformEvent) => (steps.onEvent(e), show(e.kind === "progress" ? emitSoon : emit)), show };
   };
 
   /** Runs `work` with one step per kind of resource. */
-  async function withResourceSteps(rt: Entry, planned: PlannedChange[], work: (onEvent: ResourceSteps["onEvent"]) => Promise<void>): Promise<void> {
-    const steps = createResourceSteps(labeller(rt.record, adapterOf(rt)), planned);
+  async function withResourceSteps(rt: Entry, { redact }: TerraformRun, planned: PlannedChange[], work: (onEvent: ResourceSteps["onEvent"]) => Promise<void>): Promise<void> {
+    const steps = createResourceSteps(labeller(rt.record, adapterOf(rt)), planned, deps.now);
     const { onEvent, show } = following(rt, steps);
+    const redactor = createRedactor(redact);
     try {
-      await work(onEvent);
+      await work((e) => onEvent({ ...e, message: redactor(e.message) }));
       steps.finish();
     } catch (error) {
       steps.fail();
@@ -1029,19 +1096,28 @@ export function createManager(deps: ManagerDeps): Manager {
       ["check", isCloud(rt) ? "Checking your account" : "Checking the settings"],
       ["plan", "Working out what will change"],
     ];
-    Object.assign(rt, { stage: "planning", error: null, review: null, planned: null, finishing: null });
+    Object.assign(rt, { stage: "planning", error: null, review: null, planned: null, finishing: null, progress: [] });
     setSteps(rt, steps, "tools");
+    note(rt, "Looking for the deployment tool on this computer.");
     await restTemplates(rt);
     if (rt.pending?.release !== undefined) {
       await store.refreshTemplates(rt.record.id);
       rt.limitable = await store.canLimitWeb(rt.record.id);
     }
-    await ensureTools((note) => setSteps(rt, steps, "tools", note));
+    let downloading = false;
+    await ensureTools((percent) => {
+      if (!downloading && percent !== "100%") note(rt, "Downloading the deployment tool.");
+      downloading = true;
+      setSteps(rt, steps, "tools", percent);
+    });
+    note(rt, "The deployment tool is ready.");
 
     setSteps(rt, steps, "check");
+    note(rt, "Looking up which version to install.");
     const settings = rt.pending?.settings ?? rt.record.settings;
     await checkRelease(rt);
     const release = await releaseFor(rt);
+    note(rt, settings.image.kind === "custom" ? `Image: ${settings.image.image}` : `Version ${release.commit.slice(0, 7)} from ${release.repository}, branch ${release.branch}`);
     // SSH is needed until the first deployment has finished; afterwards it stays as the user left it.
     const wantsSsh = isCloud(rt) && (!rt.record.outputs || rt.record.sshCidr !== "");
     const sshCidr = wantsSsh ? `${await finisher.publicIpv4()}/32` : rt.record.sshCidr;
@@ -1051,12 +1127,16 @@ export function createManager(deps: ManagerDeps): Manager {
     const webSelf = staysLimited && sshCidr === "" ? `${await finisher.publicIpv4()}/32` : "";
     const candidate = { settings, ...pinned(release, rt.record), sshCidr, webLimit, webSelf };
     const secrets = { oidcClientSecret: rt.pending?.clientSecret ?? (await clientSecretOf(rt)), answers: await secretAnswersOf(rt), gitToken: release.token };
+    note(rt, isCloud(rt) ? `Checking your sign-in details and the account${rt.record.accountLabel ? ` ${rt.record.accountLabel}` : ""}.` : "Checking the settings for your server.");
     const tfRun = await buildRun(rt, { ...rt.record, ...candidate }, secrets, true, signal);
+    if (settings.dnsHost) note(rt, `Checking the address record for ${settings.domain} at ${DNS_NAMES[settings.dnsHost.provider]}.`);
     const dns = await planDns(rt, settings, signal);
+    if (settings.signIn.kind === "workos") note(rt, "Checking the addresses at WorkOS.");
     const workos = await planWorkos(rt, settings);
+    note(rt, "All checks passed.");
 
     setSteps(rt, steps, "plan");
-    const changes = await terraform.plan(tfRun, () => undefined);
+    const changes = await terraform.plan(tfRun, noting(rt, tfRun));
     if (changes.length === 0 && dns === null && workos === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
 
     const monthlyUsd = await monthlyPrice(rt, settings);
@@ -1098,7 +1178,7 @@ export function createManager(deps: ManagerDeps): Manager {
     } else {
       // An apply was cut short after its last resource. This one records the outputs.
       await save(rt, attempting(rt.record, rt.record.settings));
-      await terraform.apply(tfRun, () => undefined);
+      await terraform.apply(tfRun, noting(rt, tfRun));
       await save(rt, { outputs: await readOutputs(rt, tfRun), ...deployed(rt.record), ready: false });
     }
     settle(rt);
@@ -1123,7 +1203,7 @@ export function createManager(deps: ManagerDeps): Manager {
     });
     await store.settleTemplates(rt.record.id).catch(() => undefined);
     const tfRun = { ...planRun, signal };
-    await withResourceSteps(rt, changes, (onEvent) => terraform.apply(tfRun, onEvent));
+    await withResourceSteps(rt, tfRun, changes, (onEvent) => terraform.apply(tfRun, onEvent));
     await save(rt, { outputs: await readOutputs(rt, tfRun), ...deployed(rt.record) });
     settle(rt);
   }
@@ -1801,10 +1881,14 @@ export function createManager(deps: ManagerDeps): Manager {
         if (cloud) {
           await ensureTools(() => undefined);
           const tfRun = await buildRun(rt, rt.record, await store.secrets(id), false, signal);
-          await withResourceSteps(rt, [], (onEvent) => terraform.destroy(tfRun, onEvent, markRemoving));
+          await withResourceSteps(rt, tfRun, [], (onEvent) => terraform.destroy(tfRun, onEvent, markRemoving));
         } else {
           setSteps(rt, [["stop", `Stopping ${productOf(rt.record).name} on the server`]], "stop");
-          await deps.onboarding.stopServer(await sshTarget(rt), productOf(rt.record), (await store.keyPair(id)).publicKey, markRemoving);
+          note(rt, `Signing in to ${rt.record.server?.host ?? "the server"}.`);
+          await deps.onboarding.stopServer(await sshTarget(rt), productOf(rt.record), (await store.keyPair(id)).publicKey, async () => {
+            await markRemoving();
+            note(rt, `Signed in. Stopping ${productOf(rt.record).name}. Its data stays on the server.`);
+          });
         }
       } catch (error) {
         // There is nothing to go back to when all of it is gone.
@@ -1860,6 +1944,7 @@ export function createManager(deps: ManagerDeps): Manager {
 
     async shutdown() {
       closing = true;
+      for (const { soon } of entries.values()) if (soon) clearTimeout(soon);
       await Promise.all([...entries.values()].map(async (rt) => {
         rt.abort?.abort();
         rt.watch?.abort.abort();
@@ -1904,7 +1989,9 @@ export function createManager(deps: ManagerDeps): Manager {
     try {
       rt.stage = "applying";
       rt.error = null;
+      rt.progress = [];
       setSteps(rt, steps, "check");
+      note(rt, "Getting the deployment tool ready.");
       await ensureTools(() => undefined);
       await work(abort.signal, () => setSteps(rt, steps, "firewall"));
       done = true;

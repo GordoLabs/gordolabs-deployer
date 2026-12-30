@@ -119,9 +119,14 @@ const RESOURCES: Record<TargetId, string[]> = {
   server: ["DraftMesh on your server"],
 };
 
-const steps = (labels: string[], active: number): ProgressStep[] =>
+const at = (seconds: number): string => new Date(Date.UTC(2026, 0, 15, 10, 0, seconds)).toISOString();
+const steps = (labels: string[], active: number, state: "active" | "failed" = "active"): ProgressStep[] =>
   labels.map((label, i) => ({
-    id: `s${i}`, label, state: i < active ? "done" : i === active ? "active" : "pending",
+    id: `s${i}`, label, state: i < active ? "done" : i === active ? state : "pending",
+    ...(i <= active ? { log: [
+      { at: at(i * 20), text: `${label}: started` }, { at: at(i * 20 + 5), text: `${label}: still working (5 s)` },
+      ...(i < active ? [{ at: at(i * 20 + 7), text: `${label}: done` }] : state === "failed" ? [{ at: at(i * 20 + 7), text: `${label}: stopped` }] : []),
+    ] } : {}),
     ...(i < active ? { note: `${7 + i * 5} s` } : {}),
   }));
 const planSteps = (active: number) => steps(planLabels, active).map((s, i) => ({ ...s, id: ["check", "tools", "plan"][i]! }));
@@ -135,9 +140,9 @@ const LOG = [
 ];
 const finishing = (change: Partial<Finishing> = {}): Finishing => ({
   publicIp: IP,
-  dns: { automatic: false, host: null, problem: null, state: "waiting", found: [] },
+  dns: { automatic: false, host: null, problem: null, state: "waiting", found: [], log: [{ at: at(0), text: "Looked up docs.example.com: no address yet." }] },
   install: { state: "active", lines: LOG.slice(0, 2) },
-  site: { state: "pending" },
+  site: { state: "pending", log: [] },
   setupLinkReady: false,
   ...change,
 });
@@ -205,8 +210,8 @@ const UNREACHABLE: UserError = { title: "The server cannot be reached.", hint: "
 const created = (credentials: DeploymentView["credentials"]): Partial<DeploymentView> =>
   ({ ...settled, credentials, hasResources: true, sshOpen: true });
 const finished = finishing({
-  dns: { automatic: false, host: null, problem: null, state: "resolved", found: [] }, install: { state: "done", lines: LOG },
-  site: { state: "done" }, setupLinkReady: true,
+  dns: { automatic: false, host: null, problem: null, state: "resolved", found: [], log: [] }, install: { state: "done", lines: LOG },
+  site: { state: "done", log: [] }, setupLinkReady: true,
 });
 
 /** The states ?stage= can open. */
@@ -252,11 +257,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   finishing: () => [fakeView({ ...created("session"), stage: "finishing", diskFixed: true, finishing: finishing() })],
   "wrong-dns": () => [fakeView({
     ...created("session"), stage: "finishing", diskFixed: true,
-    finishing: finishing({ dns: { automatic: false, host: null, problem: null, state: "wrong", found: ["198.51.100.4"] } }),
+    finishing: finishing({ dns: { automatic: false, host: null, problem: null, state: "wrong", found: ["198.51.100.4"], log: [] } }),
   })],
   "proxied-dns": () => [fakeView({
     ...created("session"), ...withDns, stage: "finishing", diskFixed: true,
-    finishing: finishing({ dns: { automatic: true, host: CLOUDFLARE, problem: null, state: "proxied", found: ["104.21.5.9"] } }),
+    finishing: finishing({ dns: { automatic: true, host: CLOUDFLARE, problem: null, state: "proxied", found: ["104.21.5.9"], log: [] } }),
   })],
   "old-dns": () => [fakeView({
     ...created("session"), ...withDns, stage: "ready", diskFixed: true, finishing: finished,
@@ -280,7 +285,7 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   })],
   "dns-problem": () => [fakeView({
     ...created("session"), ...withDns, stage: "finishing", diskFixed: true,
-    finishing: finishing({ dns: { automatic: true, host: CLOUDFLARE, problem: DNS_FAILURE, state: "waiting", found: [] } }),
+    finishing: finishing({ dns: { automatic: true, host: CLOUDFLARE, problem: DNS_FAILURE, state: "waiting", found: [], log: [] } }),
   })],
   "dns-left": () => [fakeView({
     ...settled, ...withDns, stage: "failed", dnsLeft: [{ provider: "cloudflare", domain: "docs.example.com" }], error: dnsLeftError("docs.example.com"),
@@ -294,11 +299,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
     settings: { ...settled.settings!, size: "s-4vcpu-8gb" },
     problem: { title: "Remote access could not be changed.", hint: "Check your internet connection, then try again." },
   })],
-  failed: () => [fakeView({ ...created("session"), stage: "failed", error: FAILURE })],
+  failed: () => [fakeView({ ...created("session"), stage: "failed", error: FAILURE, progress: steps(applyLabels("digitalocean"), 0, "failed") })],
   "failed-plan": () => [fakeView({ ...created("session"), stage: "failed", diskFixed: true, canDiscard: true, error: FAILURE })],
   "failed-install": () => [fakeView({
     ...created("session"), stage: "failed", diskFixed: true, error: { title: "DraftMesh could not be installed.", hint: "Try again." },
-    finishing: finishing({ dns: { automatic: false, host: null, problem: null, state: "resolved", found: [] }, install: { state: "failed", lines: LOG.slice(0, 3) } }),
+    finishing: finishing({ dns: { automatic: false, host: null, problem: null, state: "resolved", found: [], log: [] }, install: { state: "failed", lines: LOG.slice(0, 3) } }),
   })],
   "failed-removal": () => [fakeView({ ...created("session"), stage: "failed", removalFailed: true, diskFixed: true, error: REMOVAL_FAILURE })],
   "failed-removal-server": () => [fakeView({
@@ -420,7 +425,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     const live = deployed.get(id)?.settings ?? views.get(id)!.settings;
     const automatic = live.dnsZone !== "" || live.dnsHost !== null;
     const dns = options.dns ?? "resolved";
-    const base = finishing({ dns: { automatic, host: live.dnsHost, problem: null, state: "waiting", found: [] } });
+    const base = finishing({ dns: { automatic, host: live.dnsHost, problem: null, state: "waiting", found: [], log: [] } });
     const show = (change: Partial<Finishing>) => patch(id, { stage: "finishing", progress: [], error: null, finishing: { ...base, ...change } });
     if (live.dnsHost && dnsError) {
       base.dns = { ...base.dns, problem: dnsError };
@@ -432,19 +437,19 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     await pause(2);
     if (!during(id, "finishing")) return;
     const found = dns === "wrong" ? ["198.51.100.4"] : [];
-    base.dns = { automatic, host: live.dnsHost, problem: null, state: dns, found };
+    base.dns = { automatic, host: live.dnsHost, problem: null, state: dns, found, log: [] };
     base.install = { state: "active", lines: LOG.slice(0, 5) };
     show({});
     await pause(2);
     if (!during(id, "finishing")) return;
     base.install = { state: "done", lines: LOG };
-    base.site = { state: "active" };
+    base.site = { state: "active", log: [] };
     base.setupLinkReady = true;
     show({});
     if (dns !== "resolved") return;
     await pause(2);
     if (!during(id, "finishing")) return;
-    base.site = { state: "done" };
+    base.site = { state: "done", log: [] };
     show({});
     sound.add(id);
     patch(id, {
@@ -460,7 +465,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       patch(id, { stage: "applying", review: null, hasResources: true, progress: steps(labels, i) });
       await pause();
       if (applyError && i === 1) {
-        patch(id, { stage: "failed", error: applyError, progress: [] });
+        patch(id, { stage: "failed", error: applyError, progress: steps(labels, i, "failed") });
         applyError = undefined;
         return;
       }

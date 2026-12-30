@@ -237,12 +237,21 @@ export type Stage =
 
 export type StepState = "pending" | "active" | "done" | "failed";
 
+/** One line of what a step did, already redacted. */
+export interface LogLine {
+  /** When the app read it, as an ISO date. Left out for what the server had printed before. */
+  at?: string;
+  text: string;
+}
+
 export interface ProgressStep {
   id: string;
   label: string;
   state: StepState;
   /** For example "12 s". */
   note?: string;
+  /** What it has done so far, the newest lines only. Left out while there is nothing. */
+  log?: LogLine[];
 }
 
 export interface PlanReview {
@@ -283,9 +292,10 @@ export interface Finishing {
     state: "waiting" | "proxied" | "resolved" | "wrong";
     /** The addresses the name resolves to now, when `wrong`. */
     found: string[];
+    log: LogLine[];
   };
   install: { state: StepState; lines: string[] };
-  site: { state: StepState };
+  site: { state: StepState; log: LogLine[] };
   /** A one-time setup link has been read. The link itself never reaches the renderer. */
   setupLinkReady: boolean;
 }
