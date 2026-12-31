@@ -8,6 +8,7 @@ import type { Manager } from "../../src/main/manager";
 import type { DeploymentView } from "../../src/shared/contract";
 import type { Me, People, ServerEvent } from "../../src/shared/server-contract";
 import { readConfig } from "../../src/web/config";
+import { Person } from "../helpers/person";
 import { startFakeOidcIssuer } from "../helpers/fake-oidc-issuer";
 import { serve, type ManagerParts, type Running } from "../../src/web/serve";
 
@@ -58,43 +59,19 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A browser, as far as cookies and forms go. */
-class Person {
-  readonly jar = new Map<string, string>();
-  constructor(private origin: string) {}
-  async fetch(path: string, init: RequestInit = {}): Promise<Response> {
-    const response = await fetch(new URL(path, this.origin), {
-      redirect: "manual", ...init,
-      headers: { cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), ...(init.method === "POST" ? { origin: this.origin } : {}), ...init.headers },
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie)!;
-      this.jar.set(name!, value!);
-    }
-    return response;
-  }
-  async submit(page: string, fields: Record<string, string>): Promise<Response> {
-    const html = await (await this.fetch(page)).text();
-    const hidden = Object.fromEntries([...html.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
-    return this.fetch(/action="([^"]+)"/.exec(html)![1]!, { method: "POST", body: new URLSearchParams({ ...hidden, ...fields }) });
-  }
-  async post(path: string, args: unknown[] = [], headers: Record<string, string> = {}): Promise<{ status: number; value: any; open?: string; error?: string }> {
-    const response = await this.fetch(`/api/${path}`, { method: "POST", body: JSON.stringify({ args }), headers: { "content-type": "application/json", ...headers } });
-    return { status: response.status, ...await response.json().catch(() => ({})) as { value: unknown } };
-  }
-}
-
 const account = (name: string) => ({ email: `${name}@example.com`, displayName: name, password: PASSWORD, confirm: PASSWORD });
 async function owner(origin: string): Promise<Person> {
   const person = new Person(origin);
   const link = lines.find((line) => line.includes("/auth/setup?token="))!;
   expect((await person.submit(link, account("ada"))).status).toBe(303);
+  expect((await person.setUpAuthenticator()).status).toBe(200);
   return person;
 }
 async function invited(origin: string, by: Person): Promise<Person> {
   const { value } = await by.post("admin/invite", ["bo@example.com"]);
   const person = new Person(origin);
   expect((await person.submit(value.value.link, account("bo"))).status).toBe(303);
+  expect((await person.setUpAuthenticator()).status).toBe(200);
   return person;
 }
 
@@ -152,6 +129,14 @@ describe("a Deployer server", () => {
     expect(await from("/auth/login", "203.0.113.5, 198.51.100.5")).toBe(403);
     expect(await from("/", undefined)).toBe(403);
     expect(await from("/v1/health", "198.51.100.5")).toBe(200);
+  });
+
+  it("refuses everyone when a proxy it was not told about hides who they are", async () => {
+    const origin = await start({ DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS: "127.0.0.0/8" });
+    const from = async (headers: Record<string, string>) => (await fetch(`${origin}/auth/login`, { redirect: "manual", headers })).status;
+    expect(await from({})).not.toBe(403);
+    expect(await from({ "x-forwarded-for": "198.51.100.5" })).toBe(403);
+    expect(lines.join("\n")).toContain("DRAFTMESH_TRUSTED_PROXY");
   });
 
   it("invites administrators, who cannot decide about others, and takes access away at once", async () => {
@@ -236,13 +221,14 @@ describe("a Deployer server", () => {
     const ada = await owner(origin);
     const token = ["dop", "v1", "example"].join("_");
     await ada.post("call/connect", ["d1", { target: "digitalocean", token }, true]);
-    await ada.post("call/list");
+    for (const look of ["list", "products", "listedProducts"]) await ada.post(`call/${look}`);
     const file = readFileSync(join(dir, "data/activity.log"), "utf8");
+    const entry = { at: expect.any(String), who: "ada@example.com", about: null, ok: true, from: "127.0.0.1" };
     expect(file.trim().split("\n").map((l) => JSON.parse(l))).toEqual([
-      { at: expect.any(String), who: "ada@example.com", action: "connect", about: "docs.example.com", ok: true },
+      { ...entry, action: "createOwner" }, { ...entry, action: "setUpAuthenticator" }, { ...entry, action: "connect", about: "docs.example.com" },
     ]);
-    expect((await ada.post("admin/activity")).value).toHaveLength(1);
-    expect(file + lines.join("\n")).not.toContain(token);
+    expect((await ada.post("admin/activity")).value).toHaveLength(3);
+    for (const secret of [token, PASSWORD, ada.secret, ada.recovery[0]!]) expect(file + lines.join("\n")).not.toContain(secret);
   });
 
   it("holds an uploaded key file until the call that uses it", async () => {

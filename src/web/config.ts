@@ -31,6 +31,10 @@ export interface WebConfig {
   keyFile: string | null;
   source: { repository: string; branch: string };
   auth: Auth;
+  /** How long a sign-in lasts at most, and without anybody doing anything. */
+  session: { hours: number; idleMinutes: number };
+  /** The email address of someone who can't sign in any more: the server prints a link for them when it starts. */
+  resetSignIn: string | null;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv, cwd: string): WebConfig {
@@ -42,9 +46,14 @@ export function readConfig(env: NodeJS.ProcessEnv, cwd: string): WebConfig {
     throw new ConfigProblem(`${name} must be true or false.`);
   };
 
+  const whole = (name: string, fallback: number, least: number, most: number): number => {
+    const value = Number(text(name) ?? fallback);
+    if (!Number.isInteger(value) || value < least || value > most) throw new ConfigProblem(`${name} must be a whole number from ${least} to ${most}.`);
+    return value;
+  };
+
   const bind = text("DRAFTMESH_BIND") ?? "127.0.0.1";
-  const port = Number(text("DRAFTMESH_PORT") ?? "4400");
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigProblem("DRAFTMESH_PORT must be a number from 0 to 65535.");
+  const port = whole("DRAFTMESH_PORT", 4400, 0, 65535);
 
   const origin = text("DRAFTMESH_PUBLIC_ORIGIN");
   let publicOrigin: string | null = null;
@@ -78,6 +87,8 @@ export function readConfig(env: NodeJS.ProcessEnv, cwd: string): WebConfig {
     keyFile: keyFile && resolve(cwd, keyFile),
     source: { repository, branch: text("DRAFTMESH_DEPLOYER_BRANCH") ?? RELEASE_BRANCH },
     auth: readAuth(env, text("DRAFTMESH_AUTH_PROVIDER") ?? "builtin"),
+    session: { hours: whole("DRAFTMESH_DEPLOYER_SESSION_HOURS", 12, 1, 168), idleMinutes: whole("DRAFTMESH_DEPLOYER_IDLE_MINUTES", 60, 5, 1440) },
+    resetSignIn: text("DRAFTMESH_DEPLOYER_RESET_SIGN_IN"),
   };
 }
 

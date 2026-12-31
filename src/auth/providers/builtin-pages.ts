@@ -108,7 +108,7 @@ const STYLE = [
   "a{color:#2f5d50}",
 ].join("");
 
-function layout(title: string, body: string): string {
+export function layout(title: string, body: string): string {
   return (
     "<!doctype html>\n" +
     '<html lang="en"><head><meta charset="utf-8">' +
@@ -120,11 +120,11 @@ function layout(title: string, body: string): string {
   );
 }
 
-function errorBlock(message: string | null | undefined): string {
+export function errorBlock(message: string | null | undefined): string {
   return message ? `<p class="error" role="alert">${escapeHtml(message)}</p>` : "";
 }
 
-function hidden(name: string, value: string): string {
+export function hidden(name: string, value: string): string {
   return `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
 }
 
@@ -139,7 +139,7 @@ interface FieldSpec {
   minlength?: number;
 }
 
-function field(spec: FieldSpec): string {
+export function field(spec: FieldSpec): string {
   const id = `f-${spec.name}`;
   const attrs = [
     `id="${escapeHtml(id)}"`,

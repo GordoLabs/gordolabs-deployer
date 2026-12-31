@@ -360,8 +360,8 @@ export function SignIn({ api, runner, view, form, edit, errors, saveLabel, back,
     >
       {deployer && (
         <TextField
-          label="Only open from these networks (optional)" placeholder="203.0.113.0/24, 198.51.100.7" value={networks} error={errors.allowedNetworks}
-          hint="Your organization's internet addresses, or ranges of them, with commas in between. Include the network you are on now, or you can't open it yourself. Leave this empty to let people sign in from anywhere."
+          label="Only open from these networks (recommended)" placeholder="203.0.113.0/24, 198.51.100.7" value={networks} error={errors.allowedNetworks}
+          hint="Your organization's internet addresses, or ranges of them, with commas in between. Include the network you are on now, or you can't open it yourself. If you leave this empty, anyone on the internet can reach the sign-in page."
           onChange={(text) => { setNetworks(text); edit({ allowedNetworks: text.split(/[\s,]+/).filter(Boolean) }); }}
         />
       )}

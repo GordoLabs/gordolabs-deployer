@@ -454,7 +454,7 @@ export interface AppInfo {
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
-  "gcp-compute-api", "gcp-pricing", "deployment-guide",
+  "gcp-compute-api", "gcp-pricing", "deployment-guide", "deployer-security",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
 ] as const;
 export type LinkId = (typeof LINK_IDS)[number];

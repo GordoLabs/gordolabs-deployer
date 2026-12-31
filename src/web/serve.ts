@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type { ActivityInput } from "../auth/meta/meta-store";
 import { openMetaStore } from "../auth/meta/open-meta-store";
 import { startSessionSweep } from "../auth/session-sweep";
 import type { Host } from "../main/build-manager";
@@ -13,13 +14,20 @@ import { createBox, readKey } from "./box";
 import type { WebConfig } from "./config";
 import { createFront, type Front } from "./front";
 import { createPeople, PRODUCT } from "./people";
-import { createProvider } from "./provider";
+import { createProvider, type Provider } from "./provider";
+import { limitSessions } from "./session-limits";
 import { createUploads } from "./uploads";
 
 /** How long a stop waits for work to end. */
 const SHUTDOWN_MS = 30_000;
 /** The same while a server is being changed: Terraform finishes the resource it is on and writes it down. */
 const SHUTDOWN_CRITICAL_MS = 15 * 60_000;
+
+const SIGN_IN_ACTIONS: Record<string, string> = {
+  "auth.login": "signIn", "auth.linked": "signIn", "auth.setup_claimed": "createOwner", "invite.accepted": "acceptInvite",
+  "directory.member_added": "directoryAdded", "directory.member_enabled": "directoryAdded", "directory.member_disabled": "directoryRemoved",
+};
+const nameOf = (member: { email: string | null; displayName: string } | null): string => member?.email ?? member?.displayName ?? "unknown";
 
 export type ManagerParts = Pick<Host, "edition" | "data" | "box" | "source" | "awsProfiles" | "picker" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved">;
 
@@ -39,17 +47,31 @@ export interface Running {
 export async function serve(config: WebConfig, { buildManager, assetsDir, log, now = Date.now }: ServeOptions): Promise<Running> {
   mkdirSync(config.data, { recursive: true, mode: 0o700 });
   const box = createBox(readKey(config.keyFile ?? join(config.data, "secret.key"), config.keyFile === null));
-  const meta = await openMetaStore("sqlite:meta.db", { baseDir: config.data });
+  const activity = createActivityLog(join(config.data, "activity.log"), log, () => new Date(now()));
+  const builtin = config.auth.kind === "builtin";
+  /** What the sign-in writes down for itself, in the words of the activity log. */
+  const noted = async ({ action, actorId, detail }: ActivityInput): Promise<void> => {
+    const known = SIGN_IN_ACTIONS[action];
+    // With a password, that was only the first step.
+    if (!known || (known === "signIn" && builtin)) return;
+    const id = actorId ?? detail?.memberId;
+    const member = typeof id === "string" ? await store.members.get(id) : null;
+    activity.add({ who: actorId === null ? "directory" : nameOf(member), action: known, about: actorId === null ? nameOf(member) : null, ok: true });
+  };
+  const store = await openMetaStore("sqlite:meta.db", { baseDir: config.data });
+  const meta = limitSessions(store, { sessionMs: config.session.hours * 3_600_000, idleMs: config.session.idleMinutes * 60_000 }, now,
+    (input) => void noted(input).catch(() => log("A sign-in could not be written to the activity log.")));
   let origin = config.publicOrigin;
   const publicOrigin = (): string => origin ?? "http://127.0.0.1";
   let front: Front | null = null;
 
-  const people = createPeople({ meta, auth: config.auth.kind, publicOrigin, onRevoked: (memberId) => front?.drop({ memberId }), now });
-  const signIn = await createProvider(config.auth, {
+  let signIn: Provider | null = null;
+  const people = createPeople({ meta, auth: config.auth.kind, signIn: () => signIn?.password ?? null, publicOrigin, onRevoked: (memberId) => front?.drop({ memberId }), now });
+  const made = signIn = await createProvider(config.auth, {
     meta, publicOrigin, log, now, product: PRODUCT,
     installId: await meta.install.id(),
     onSessionRevoked: (sessionId) => front?.drop({ sessionId }),
-  }, config.trustedProxy, people.revoke);
+  }, config.trustedProxy, people.revoke, { box, activity });
 
   const opened = new AsyncLocalStorage<{ url: string | null }>();
   const uploads = createUploads(now);
@@ -73,10 +95,13 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
   });
 
   front = createFront({
-    calls: manager, provider: signIn.provider, people, uploads, assetsDir, publicOrigin, log, now,
+    calls: manager, provider: made.provider, people, uploads, activity, assetsDir, publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
-    activity: createActivityLog(join(config.data, "activity.log"), log, () => new Date(now())),
+    security: {
+      signIn: config.auth.kind, networks: config.allowedNetworks, keyApart: config.keyFile !== null,
+      sessionHours: config.session.hours, idleMinutes: config.session.idleMinutes,
+    },
     async opening(work) {
       const request = { url: null as string | null };
       return { value: await opened.run(request, work), url: request.url };
@@ -95,8 +120,15 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
 
   const sweep = startSessionSweep(meta, { log, now });
   // Prints the setup link while there is no owner. A Deployer that set this server up looks for these lines.
-  await signIn.provider.start();
-  signIn.follow();
+  await made.provider.start();
+  made.follow();
+  if (config.resetSignIn) {
+    const member = await meta.members.getByEmail(config.resetSignIn);
+    if (made.password && member?.disabledAt === null) {
+      log(`Open this link to choose a new password for ${config.resetSignIn} (one use, valid 24 hours). Then remove DRAFTMESH_DEPLOYER_RESET_SIGN_IN:`);
+      log(await made.password.resetLink(member.id));
+    } else log("DRAFTMESH_DEPLOYER_RESET_SIGN_IN names nobody who signs in here with a password, so there is no link.");
+  }
   log(`DraftMesh is running at ${origin}`);
 
   let closing: Promise<void> | null = null;
@@ -113,7 +145,7 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
       front?.close();
       server.closeAllConnections();
       sweep.stop();
-      await signIn.close();
+      await made.close();
       await meta.close();
     })(),
   };

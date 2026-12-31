@@ -109,7 +109,7 @@ export function createHttpApi(): ServerApi {
     },
     admin: {
       me: admin("me"), people: admin("people"), invite: admin("invite"), cancelInvite: admin("cancelInvite"),
-      setAccess: admin("setAccess"), activity: admin("activity"),
+      setAccess: admin("setAccess"), resetSignIn: admin("resetSignIn"), security: admin("security"), activity: admin("activity"),
     } as AdminApi,
     signOut,
   };

@@ -20,7 +20,9 @@ A way around any of these is in scope.
 - Remembered credentials are encrypted. The SSH keys and the Terraform state in the data folder are not: see
   [Protect it](docs/guide.md#protect-it).
 - The server edition never runs without sign-in, and checks who asks, from where and with which arguments on every call.
-- The link that creates the owner account is printed only in the server's own output, and works once.
+- With a password, nothing opens before a code from an authenticator or a recovery code. Each works once.
+- The link that creates the owner account is printed only in the server's own output, and works once. So does the one that
+  `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` asks for.
 
 A product you add runs its developers' code on the servers you set up for it. That is by design, and not a vulnerability
 in the Deployer.

@@ -8,6 +8,7 @@ import { createActivityLog } from "../../src/web/activity";
 import { createBox, readKey } from "../../src/web/box";
 import { readConfig } from "../../src/web/config";
 import { clientAddress } from "../../src/web/front";
+import { codeAt, enrolmentUri, mintRecoveryCodes, mintSecret, plainCode, stepAt, stepOf } from "../../src/web/totp";
 import { createUploads } from "../../src/web/uploads";
 
 let dir: string;
@@ -21,6 +22,7 @@ describe("the settings of a Deployer server", () => {
     expect(read({ DRAFTMESH_BIND: "0.0.0.0" })).toEqual({
       bind: "0.0.0.0", port: 4400, publicOrigin: "https://deploy.example.com", trustedProxy: false, allowedNetworks: [], data: "/data", keyFile: null,
       source: { repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main" }, auth: { kind: "builtin" },
+      session: { hours: 12, idleMinutes: 60 }, resetSignIn: null,
     });
   });
 
@@ -44,6 +46,8 @@ describe("the settings of a Deployer server", () => {
     [{ DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS: "10.0.0.0/33" }, /10\.0\.0\.0\/33/],
     [{ DRAFTMESH_TRUSTED_PROXY: "maybe" }, /true or false/],
     [{ DRAFTMESH_PORT: "x" }, /DRAFTMESH_PORT/],
+    [{ DRAFTMESH_DEPLOYER_SESSION_HOURS: "0" }, /from 1 to 168/],
+    [{ DRAFTMESH_DEPLOYER_IDLE_MINUTES: "2.5" }, /whole number/],
   ])("refuses %o", (env, message) => {
     expect(() => read(env as Record<string, string>)).toThrow(message);
   });
@@ -128,6 +132,31 @@ describe("chosen key files", () => {
     await expect(picker.read(large.ref)).rejects.toThrow(/too large/);
     picker.release(large.ref);
     await expect(picker.read(large.ref)).rejects.toThrow(/no longer selected/);
+  });
+});
+
+describe("the codes of an authenticator", () => {
+  // "12345678901234567890", the secret of RFC 6238's own examples, whose last six digits these are.
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  it.each([[59, "287082"], [1111111109, "081804"], [1234567890, "005924"], [2000000000, "279037"], [20000000000, "353130"]])("are those of the standard after %i seconds", (seconds, code) => {
+    expect(codeAt(secret, stepAt(seconds * 1000))).toBe(code);
+  });
+
+  it("work a step early or late, and never twice", () => {
+    const now = 1_234_567_890_000;
+    const step = stepAt(now);
+    for (const near of [-1, 0, 1]) expect(stepOf(secret, codeAt(secret, step + near), now, 0)).toBe(step + near);
+    for (const far of [-2, 2]) expect(stepOf(secret, codeAt(secret, step + far), now, 0)).toBeNull();
+    expect(stepOf(secret, codeAt(secret, step), now, step)).toBeNull();
+    expect(stepOf(secret, "", now, 0)).toBeNull();
+  });
+
+  it("come with secrets and recovery codes of their own", () => {
+    expect(mintSecret()).toMatch(/^[A-Z2-7]{32}$/);
+    const codes = mintRecoveryCodes();
+    expect(new Set(codes).size).toBe(10);
+    expect(codes.every((code) => /^(\w{4}-){3}\w{4}$/.test(code) && plainCode(` ${code.toLowerCase()} `).length === 16)).toBe(true);
+    expect(enrolmentUri("ABC", "GordoLabs Deployer", "ada@example.com")).toBe("otpauth://totp/GordoLabs%20Deployer%3Aada%40example.com?secret=ABC&issuer=GordoLabs%20Deployer");
   });
 });
 

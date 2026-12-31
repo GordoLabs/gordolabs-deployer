@@ -1,14 +1,20 @@
 // Who did what on a Deployer server: one JSON line each, in a file that only grows and on standard
 // output, where a log collector finds it. Never the arguments of a call, which hold credentials.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import type { Activity } from "../shared/server-contract";
+
+/** The address of the request that is being answered. */
+export const visitor = new AsyncLocalStorage<string | null>();
 
 const SHOWN = 200;
 /** Enough for SHOWN lines. */
 const TAIL_BYTES = 256 * 1024;
 
 export interface ActivityLog {
-  add(entry: Omit<Activity, "at">): void;
+  add(entry: Omit<Activity, "at" | "from">): void;
+  /** Only on standard output: strangers can cause any number of these, and would push out the rest. */
+  report(entry: Omit<Activity, "at" | "from">): void;
   /** Newest first. */
   latest(): Activity[];
 }
@@ -39,9 +45,14 @@ function tail(path: string): { recent: Activity[]; whole: boolean } {
 export function createActivityLog(path: string, log: (line: string) => void, now: () => Date): ActivityLog {
   const { recent, whole } = tail(path);
   let before = whole ? "" : "\n";
+  const complete = (entry: Omit<Activity, "at" | "from">): Activity => {
+    const from = visitor.getStore();
+    return { at: now().toISOString(), ...entry, ...(from ? { from } : {}) };
+  };
   return {
+    report: (entry) => log(`activity ${JSON.stringify(complete(entry))}`),
     add(entry) {
-      const full: Activity = { at: now().toISOString(), ...entry };
+      const full = complete(entry);
       recent.push(full);
       if (recent.length > SHOWN) recent.shift();
       const line = JSON.stringify(full);

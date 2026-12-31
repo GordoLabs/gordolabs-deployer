@@ -249,12 +249,31 @@ It has the same screens and does the same jobs, with a few additions:
 
 - **People.** The first person creates the owner account from a one-time link. An owner invites administrators and takes their
   access away again. Every administrator can deploy, change and delete every server in it.
+- **A second step.** Signing in with a password also takes a code from an authenticator app; see [Signing in](#signing-in).
 - **Sign-in** with email and password, your identity provider (OpenID Connect) or WorkOS. Directory sync (SCIM) with
   Entra ID or Okta is only in DraftMesh itself; here, an owner takes away the access of people who leave. With a WorkOS organization, its
   members can sign in without an invitation. They wait until an owner lets them in, unless you set the role for new people to
   administrator (`editor` in `DRAFTMESH_WORKOS_JOIN_ROLE`).
 - **Allowed networks.** It can answer only to the networks you list, such as your office or VPN.
-- **Activity.** Who did what, and when. It is on the **Administrators** page, in `activity.log`, and in the container's output for your log system.
+- **Activity.** Who signed in or changed something, when, and from which address. It is on the **Administrators** page, in `activity.log`,
+  and in the container's output for your log system. Refused sign-ins are only in that output.
+
+### Signing in
+
+With **email and password**, everyone sets up an authenticator app (or a password manager that shows codes) right after creating their account, and
+enters a code from it at each sign-in. This can't be turned off. Accounts from before this was added set one up at their next sign-in, so ask
+everyone to sign in soon after the update.
+
+- **Recovery codes.** Each person gets ten when they set up the authenticator. One works once, instead of a code.
+- **A new password or a new phone.** On the **Administrators** or **Activity** page, choose **Change password or authenticator**.
+- **Somebody can't sign in.** An owner chooses **Reset sign-in** next to their name and sends them the link. It works once, for 24 hours.
+- **The only owner can't sign in.** Start the container with `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` set to their email address. The link is in its output.
+  Remove the setting afterwards. On a server the app made, nothing in the app does this, so have a second owner.
+- **The server's clock has to be right**, or no code fits.
+
+With **your identity provider or WorkOS**, the password and the second step are theirs to ask for. The Deployer can't see whether they do.
+
+However people sign in, they have to do it again after 60 minutes without activity, and after 12 hours in any case. A deployment that is under way continues.
 
 ### Set one up with the app
 
@@ -291,9 +310,12 @@ providers), and to GitHub or your GitHub Enterprise server. It also needs outgoi
 | Variable | Default | Meaning |
 |---|---|---|
 | `DRAFTMESH_PUBLIC_ORIGIN` | `http://localhost:4400` | The address people open. It must be https, except on localhost. |
-| `DRAFTMESH_TRUSTED_PROXY` | `false` | `true` behind a proxy that sets `X-Forwarded-For`. |
+| `DRAFTMESH_TRUSTED_PROXY` | `false` | `true` behind a proxy that sets `X-Forwarded-For`. Without it, a server with allowed networks refuses everything a proxy passes on. |
 | `DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS` | empty: all | Addresses and ranges that may open it, separated by commas, such as `10.0.0.0/8,203.0.113.7`. |
 | `DRAFTMESH_AUTH_PROVIDER` | `builtin` | `builtin`, `oidc` or `workos`, with the same [settings as DraftMesh](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/configuration.md). It never runs without sign-in. |
+| `DRAFTMESH_DEPLOYER_SESSION_HOURS` | `12` | How long a sign-in lasts at most: 1 to 168 hours. |
+| `DRAFTMESH_DEPLOYER_IDLE_MINUTES` | `60` | How long it lasts without activity: 5 to 1440 minutes. An open page alone is not activity. |
+| `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` | empty | The email address of someone who can't sign in any more. Each start prints a link that sets a new password. |
 | `DRAFTMESH_DEPLOYER_REPOSITORY`, `DRAFTMESH_DEPLOYER_BRANCH` | `draftmesh_oss`, `main` | Where DraftMesh comes from until somebody chooses another source in the Deployer. |
 | `DRAFTMESH_DEPLOYER_KEY_FILE` | `secret.key` in the data folder | A file with 32 random bytes in base64, which saved credentials are encrypted with. |
 | `DRAFTMESH_PORT` | `4400` | The port it listens on. |
@@ -306,6 +328,34 @@ Whoever controls this server controls every server in it.
   and the state includes sign-in secrets. Restrict who can sign in to the machine, and encrypt its disk and its backups.
 - **Back up the data folder** (`/data`, or `/var/lib/draftmesh/data` on a server the app made). Without it, nothing can update or delete your deployments for you.
 - **Keep the key elsewhere** if you can: mount it from your secret store and name it in `DRAFTMESH_DEPLOYER_KEY_FILE`. Then a backup of
-  the data alone does not reveal the encrypted credentials. If you lose the key, connect the accounts again.
+  the data alone does not reveal the encrypted credentials. If you lose the key, connect the accounts again. The authenticators stop working too:
+  sign in with a recovery code, then set up a new one.
 - **When an administrator leaves,** take their access away, which signs them out at once, and replace the cloud keys they knew.
 - **Deployments are not shared** between the app and a server, or moved from one to the other. Each one is managed where it was created.
+
+### Harden it
+
+Sign-in is one lock. For an organization, add these around it, the most useful first. The **Administrators** page shows an owner the state of the
+ones that the Deployer can check itself.
+
+1. **Keep it off the internet.** Best is [the container inside your network](#run-the-container-inside-your-network), reachable only over your VPN or
+   through an access proxy that signs people in first, such as Cloudflare Access, Google's Identity-Aware Proxy or Entra application proxy.
+2. **Allow only your networks.** Set the allowed networks to your office's and VPN's outgoing addresses, as narrow as you can: `203.0.113.7`, not
+   `203.0.0.0/8`. If you control the firewall in front of it, set the same limit there, so that others can't even connect. On a server the app
+   made, leave ports 80 and 443 open: it needs them for its certificate.
+3. **Use your identity provider,** and require a second step there for this application. Passkeys and security keys are best, because a fake
+   sign-in page can't pass them on; codes from an app can be. Allow only the group that needs it, and only managed devices if your provider can check that.
+4. **Keep the circle small.** Every administrator can delete every server. Have two owners, not one and not ten, no shared accounts, and look
+   through the list every few months.
+5. **Give it narrow cloud keys.** Use a separate cloud account or project for what it manages, and a key that can do only what the Deployer needs. Then a
+   break-in ends there. Replace the keys regularly, and set a budget alert at the provider.
+6. **Watch it from outside.** Send the container's output to your log system. Alert on `"action":"signIn","ok":false` in numbers, on any
+   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite` and `destroy`. Turn on your
+   cloud provider's own audit log too: whoever takes over this server can change its log, but not that one.
+7. **Protect the machine.** Nothing else should run on it. Limit who can sign in to it, encrypt its disk, and install updates of the system, the container
+   and the Deployer soon after they appear.
+8. **Limit what it can reach.** Allow outgoing connections only to the addresses it needs, which are listed
+   [above](#run-the-container-inside-your-network).
+9. **Back up the data folder, encrypted,** and keep the key file somewhere else. Try once whether you can restore it.
+10. **Know what to do after a break-in.** Stop the container, replace the cloud, DNS and repository keys at the providers, and check their audit logs. Replace
+    the SSH keys and sign-in secrets of the servers it managed as well: they are in its data folder.
