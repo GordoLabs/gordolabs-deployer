@@ -19,14 +19,15 @@ import { randomUUID } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
+  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
   Result, SavedKeys, SettingsInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
-import { ANSWER_FIELD, answerField, DNS_NAMES } from "../shared/contract";
+import { ANSWER_FIELD, answerField, DNS_NAMES, EMAIL_PASSWORD } from "../shared/contract";
 import { CLOUDFLARE_IPV4 } from "../dns/cloudflare-ranges";
 import { secretsOf as dnsSecretsOf } from "../dns/common";
 import { isPublicIpv4 } from "../dns/public-ip";
 import { nextStep, removeOwn, sameName } from "../dns/record";
+import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
 import {
@@ -1051,6 +1052,19 @@ export function createManager(deps: ManagerDeps): Manager {
     return clientSecret ?? rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ? {} : { clientSecret: "Enter the API key." };
   }
 
+  /** What email needs beyond well-formed settings. `given`: the password in the form. */
+  async function emailNeeds(rt: Entry, email: EmailSettings | null, given: string | undefined): Promise<FieldErrors> {
+    if (!email) return {};
+    // An earlier release would ignore the settings, and nobody would know why no email comes.
+    if (rt.record.settings.email === null && rt.pending?.release === undefined && canUpgrade(rt.record, newestOf(rt).commit)) {
+      return { email: "This server runs an earlier version. Update it first, then set up email." };
+    }
+    if (!needsPassword(email) || given) return {};
+    const before = (rt.pending?.settings ?? rt.record.settings).email;
+    const saved = accountOf(before) === accountOf(email) && (await secretAnswersOf(rt))[EMAIL_PASSWORD];
+    return saved ? {} : { [answerField(EMAIL_PASSWORD)]: "Enter the password that belongs to this user name." };
+  }
+
   async function checkPlan(rt: Entry): Promise<void> {
     notRemoving(rt);
     notTaken(rt, rt.record.server);
@@ -1060,6 +1074,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const fields = {
       ...deps.validateSettings(rt.record.target, settings, product),
       ...Object.fromEntries(missingAnswers(product, await secretAnswersOf(rt)).map((id) => [answerField(id), "This needs an answer."])),
+      ...(await emailNeeds(rt, product.email ? settings.email : null, undefined)),
     };
     if (Object.keys(fields).length > 0) {
       throw new InvalidSettings({ title: "Some settings still need your attention.", hint: "Go back to the settings and correct them." }, fields);
@@ -1536,7 +1551,7 @@ export function createManager(deps: ManagerDeps): Manager {
           settings: {
             domain: "", name, region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
             signIn: signIn.builtin || !signIn.oidc ? { kind: "builtin" } : { kind: "oidc", issuer: "", clientId: "", name: "" },
-            image: { kind: "release" }, allowedNetworks: [], answers: {},
+            image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
           },
           accountLabel: null,
           accountId: null,
@@ -1659,15 +1674,20 @@ export function createManager(deps: ManagerDeps): Manager {
       const known = new Set(product.questions.map((q) => `${q.type === "password"} ${q.id}`));
       // An answer to another question than the product has, such as one from an earlier version, is not kept.
       settings.answers = Object.fromEntries(Object.entries(settings.answers).filter(([id]) => known.has(`false ${id}`)));
+      if (!product.email) settings.email = null;
+      if (product.email) known.add(`true ${EMAIL_PASSWORD}`);
       const answers = Object.fromEntries(Object.entries(secretAnswers).filter(([id]) => known.has(`true ${id}`)));
       const missing = missingAnswers(product, { ...(await secretAnswersOf(rt)), ...answers });
       const fields = {
         ...Object.fromEntries(missing.map((id) => [answerField(id), "This needs an answer."])),
         ...deps.validateSettings(rt.record.target, input, product), ...fixedSettings(rt, settings), ...(await workosNeeds(rt, input)),
+        ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])),
       };
       if (Object.keys(fields).length > 0) {
         throw new InvalidSettings({ title: "Some settings need your attention.", hint: "Correct the marked fields, then save again." }, fields);
       }
+      // A password for an account that is no longer used is not kept.
+      if (!(settings.email && needsPassword(settings.email)) && (await secretAnswersOf(rt))[EMAIL_PASSWORD]) answers[EMAIL_PASSWORD] = "";
       const secretKnown = clientSecret !== undefined || rt.secretAsked || !rt.record.hasResources ||
         rt.record.settings.signIn.kind === "builtin";
       if (rt.record.hasResources) {

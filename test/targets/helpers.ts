@@ -14,7 +14,7 @@ export const keyPair: KeyPair = {
 export function settings(over: Partial<SettingsInput> = {}): SettingsInput {
   return {
     domain: "docs.example.com", name: "draftmesh", region: "nyc3", zone: "", size: "s-2vcpu-4gb", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
-    signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, ...over,
+    signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, ...over,
   };
 }
 

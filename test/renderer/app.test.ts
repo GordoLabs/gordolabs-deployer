@@ -1426,6 +1426,23 @@ describe("another product", () => {
     expect(called(api, "create")).toEqual([["digitalocean", "tracker"]]);
   });
 
+  it("asks for the mail service with the sign-in, only for a product that sends email", async () => {
+    const api = await openView(fakeView({ ...preview("tracker-questions"), product: "draftmesh", about: fakeView().about, answered: [] }));
+    await heading("Review your choices");
+    await press("Edit email");
+    await user.click(screen.getByRole("radio", { name: "Amazon SES" }));
+    await user.type(screen.getByLabelText("Send from"), " docs@example.com");
+    await user.type(screen.getByLabelText("SMTP user name"), "AKIAEXAMPLEEXAMPLE00");
+    await user.type(screen.getByLabelText("SMTP password"), "example password");
+    await press("Save");
+    await heading("Review your choices");
+    expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({
+      email: { kind: "ses", region: "us-east-1", username: "AKIAEXAMPLEEXAMPLE00", from: "docs@example.com" }, secretAnswers: { emailPassword: "example password" },
+    });
+    expect(document.body.textContent).toContain("From docs@example.com");
+    expect(document.body.textContent).not.toContain("example password");
+  });
+
   it("asks its own questions where DraftMesh asks for the sign-in", async () => {
     const api = await openView(preview("tracker-questions"), { products: [TRACKER] });
     await heading("Review your choices");

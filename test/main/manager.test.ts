@@ -1,6 +1,6 @@
 import { answerErrors, DRAFTMESH } from "../../src/products";
 import { describe, expect, it, vi } from "vitest";
-import type { Credentials, Result } from "../../src/shared/contract";
+import type { Credentials, Result, SettingsInput } from "../../src/shared/contract";
 import { DeployError, NothingFoundError, type DeploymentRecord } from "../../src/shared/internal";
 import { DEPLOYER_REPOSITORY } from "../../src/shared/release";
 import {
@@ -1504,5 +1504,38 @@ describe("projects", () => {
     const refused = await s.manager.saveSettings("one", input({ project: DOCS }));
     expect(!refused.ok && refused.fields).toHaveProperty("project");
     expect((await s.manager.saveSettings("one", input())).ok).toBe(true);
+  });
+});
+
+describe("email", () => {
+  const ses = { kind: "ses" as const, region: "us-east-1", username: "AKIAEXAMPLEEXAMPLE00", from: "docs@example.com" };
+  const PASSWORD = "an example password";
+  const withPassword = (over: Partial<SettingsInput> = {}) => input({ email: ses, secretAnswers: { emailPassword: PASSWORD }, ...over });
+
+  it("needs the password of the account in the form, and never shows it", async () => {
+    const s = setup([record({ hasResources: false, applied: false, everApplied: false, ready: false })]);
+    await s.manager.connect("one", { target: "digitalocean", token: TOKEN }, false);
+    expect(await s.manager.saveSettings("one", input({ email: ses }))).toMatchObject({ ok: false, fields: { "answer.emailPassword": expect.any(String) } });
+    expect((await s.manager.saveSettings("one", withPassword())).ok).toBe(true);
+    // Saved, so it need not be entered again, except for another account.
+    expect((await s.manager.saveSettings("one", input({ email: { ...ses, from: "wiki@example.com" } }))).ok).toBe(true);
+    expect((await s.manager.saveSettings("one", input({ email: { ...ses, region: "eu-west-1" } }))).ok).toBe(false);
+    expect(JSON.stringify([await s.view(), [...s.saved.values()]])).not.toContain(PASSWORD);
+    expect((await s.manager.saveSettings("one", input())).ok).toBe(true);
+    expect((await s.view()).answered).toEqual([]);
+    expect((await s.deps.store.secrets("one")).answers).toEqual({});
+  });
+
+  it("waits for a version that can send", async () => {
+    const s = setup([record()], { releaseCommit: NEWER });
+    expect(await s.manager.saveSettings("one", withPassword())).toMatchObject({ ok: false, fields: { email: expect.stringContaining("Update it first") } });
+  });
+
+  it("is not kept for a product that sends none", async () => {
+    const s = setup([record({ product: "tracker", definition: TRACKER, repository: TRACKER_REPOSITORY, hasResources: false, applied: false, everApplied: false, ready: false })]);
+    s.state.shelved = true;
+    await s.manager.saveSettings("one", withPassword({ answers: { email: "a@example.com" }, secretAnswers: { password: "a long password", emailPassword: PASSWORD } }));
+    expect(s.saved.get("one")?.settings.email).toBeNull();
+    expect((await s.view()).answered).toEqual(["password"]);
   });
 });

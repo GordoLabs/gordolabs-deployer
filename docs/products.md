@@ -58,6 +58,7 @@ A field the Deployer does not know is refused, so a spelling mistake shows when 
 | `install.generate` | Secrets to make up on the server, such as a database password. |
 | `env` | Fixed settings, by name. `{domain}`, `{repository}` and `{branch}` are filled in. |
 | `questions` | What to ask during setup: see below. |
+| `email` | How the product sends email: see below. |
 | `signIn` | Single sign-on the product supports: see below. |
 | `ownerLink` | For a product that prints a one-time link for its first owner: `path` of the link, `signIn` (where it leads once there is an owner) and `started`, the text it prints after the link. |
 
@@ -100,6 +101,23 @@ Deployer then offers the choice and asks for the details:
 ```
 
 `builtin` is the product's own way. A setting whose value is empty is left out.
+
+### Email
+
+A product that sends email through an SMTP server can say so. The Deployer then offers Amazon SES and other mail services, and
+asks for the details:
+
+```json
+"email": {
+  "env": {
+    "SMTP_HOST": "{host}", "SMTP_PORT": "{port}", "SMTP_SECURITY": "{security}",
+    "SMTP_USERNAME": "{username}", "SMTP_PASSWORD": "{password}", "EMAIL_FROM": "{from}"
+  }
+}
+```
+
+`{security}` is `starttls` or `tls`. `{from}` is an address, or a name with one: `Docs <docs@example.com>`. A setting whose value
+is empty is left out, and without a mail service all of them are. Such a product can't have a question with the id `emailPassword`.
 
 ## On the server
 

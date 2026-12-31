@@ -74,6 +74,14 @@ describe("answers", () => {
     }
   });
 
+  it("leave the name of the email password to the Deployer", () => {
+    const asks = { ...TRACKER, questions: [{ id: "emailPassword", env: "A", label: "A", type: "password" }] };
+    expect(parseProduct(asks).questions).toHaveLength(1);
+    expect(() => parseProduct({ ...asks, email: { env: { SMTP_HOST: "{host}" } } })).toThrow("emailPassword");
+    expect(() => parseProduct({ ...TRACKER, email: { env: { SMTP_HOST: "{server}" } } })).toThrow("{server}");
+    expect(() => parseProduct({ ...TRACKER, email: { env: { OWNER_EMAIL: "{from}" } } })).toThrow("two places");
+  });
+
   it("that are secret may be saved already", () => {
     expect(answerErrors(TRACKER, input({ answers: good.answers }))).toEqual({});
     expect(missingAnswers(TRACKER, {})).toEqual(["password"]);

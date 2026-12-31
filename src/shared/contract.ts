@@ -46,6 +46,8 @@ export interface ProductInfo {
   /** `oidc`: the path of the redirect address, or null without single sign-on. `workosAi`: AI tools can sign in through WorkOS. */
   signIn: { builtin: boolean; oidc: string | null; workos: boolean; workosAi: boolean };
   questions: Question[];
+  /** It can send email (DeploymentSettings.email). */
+  email: boolean;
   /** The folder on the server that holds everything worth a backup. */
   dataFolder: string;
 }
@@ -162,6 +164,15 @@ export type SignInSettings =
       name: string;
     };
 
+/** The mail service the product sends through. The password travels as the secret answer EMAIL_PASSWORD. */
+export type EmailSettings =
+  /** Amazon SES. The rest follows from the region. */
+  | { kind: "ses"; region: string; username: string; from: string }
+  /** `username`: "" when the service wants no sign-in. */
+  | { kind: "smtp"; host: string; port: number; security: "starttls" | "tls"; username: string; from: string };
+/** Among the secret answers. No product that can send email may have a question with this id. */
+export const EMAIL_PASSWORD = "emailPassword";
+
 /** Groups the resources in the account: a project at DigitalOcean, a Project tag at AWS. */
 export interface ProjectSettings {
   /** A TargetOptions.projects value. "": the one with this name, which the app creates if there is none. */
@@ -199,6 +210,8 @@ export interface DeploymentSettings {
   allowedNetworks: string[];
   /** What the user answered to the product's questions, by their id. Never a password. */
   answers: Record<string, string>;
+  /** null: the product sends no email. */
+  email: EmailSettings | null;
 }
 
 /**
@@ -210,7 +223,7 @@ export interface SettingsInput extends DeploymentSettings {
   secretAnswers?: Record<string, string>;
 }
 
-/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image") to message. */
+/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom") to message. */
 export type FieldErrors = Record<string, string>;
 
 export interface UserError {
@@ -456,6 +469,7 @@ export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
   "gcp-compute-api", "gcp-pricing", "deployment-guide", "deployer-security",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
+  "ses-guide", "ses-identities", "ses-smtp", "ses-account",
 ] as const;
 export type LinkId = (typeof LINK_IDS)[number];
 

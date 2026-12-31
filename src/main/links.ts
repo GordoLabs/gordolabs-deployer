@@ -22,5 +22,9 @@ export const LINKS: Record<LinkId, string> = {
   "cloudflare-tokens": "https://dash.cloudflare.com/profile/api-tokens",
   "godaddy-tokens": "https://developer.godaddy.com/personal-access-token",
   "hetzner-console": "https://console.hetzner.com/projects",
+  "ses-guide": "https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/amazon-ses.md",
+  "ses-identities": "https://console.aws.amazon.com/ses/home#/identities",
+  "ses-smtp": "https://console.aws.amazon.com/ses/home#/smtp",
+  "ses-account": "https://console.aws.amazon.com/ses/home#/account",
   "porkbun-keys": "https://porkbun.com/account/api",
 };

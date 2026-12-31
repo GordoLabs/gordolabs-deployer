@@ -121,8 +121,14 @@ const settings: Check<SettingsInput> = obj({
   image: any(obj({ kind: oneOf("release") }), obj({ kind: oneOf("custom"), image: text })),
   allowedNetworks: list(50, str(100)),
   answers: record(20, question, text),
+  email: any(
+    none,
+    obj({ kind: oneOf("ses"), region: text, username: text, from: text }),
+    obj({ kind: oneOf("smtp"), host: text, port: num, security: oneOf("starttls", "tls"), username: text, from: text }),
+  ),
   clientSecret: optional(secret),
-  secretAnswers: optional(record(20, question, text)),
+  // One more than a product may ask: the password for email.
+  secretAnswers: optional(record(21, question, text)),
 });
 
 const sourceInput = obj({ repository: text, branch: text, token: optional(secret) });

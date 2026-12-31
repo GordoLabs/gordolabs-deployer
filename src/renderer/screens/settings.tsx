@@ -5,6 +5,7 @@ import { cleanDomain, matchZone, secretIsStale, hasSignInChoice, sizeText, TARGE
 import { Checkbox, LinkButton, Page, Panel, RadioCards, SelectField, TextField, type PageAction, type Runner } from "../ui";
 import { Instruction } from "./connect";
 import { DnsChoice, useDnsChoice } from "./dns";
+import { EmailChoice, trimEmail } from "./email";
 import { shortRepository } from "./source";
 import { SsoPanel, useSso } from "./sso";
 
@@ -349,13 +350,13 @@ export function SignIn({ api, runner, view, form, edit, errors, saveLabel, back,
             authkitDomain: cleanDomain(workos.authkitDomain), name: workos.name.trim() || "WorkOS",
           }
         : { kind: "builtin" };
-    onSave({ signIn, allowedNetworks: deployer ? networks.split(/[\s,]+/).filter(Boolean) : [], image: form.image.kind === "custom" ? { kind: "custom", image: image.trim() } : form.image });
+    onSave({ signIn, email: trimEmail(form.email), allowedNetworks: deployer ? networks.split(/[\s,]+/).filter(Boolean) : [], image: form.image.kind === "custom" ? { kind: "custom", image: image.trim() } : form.image });
   };
   return (
     <Page
       title={deployer ? "Choose who can use the Deployer" : choice ? "Choose how people sign in" : `Set up ${view.about.name}`} error={runner.error} back={back}
       lead={deployer ? "Whoever gets in can change every server it manages. You create the owner account at the end, and invite the other administrators from there."
-        : choice || view.about.questions.length > 0 ? undefined : `There is nothing to choose here. ${whatOf(view).Name} takes care of sign-in itself.`}
+        : choice || view.about.email || view.about.questions.length > 0 ? undefined : `There is nothing to choose here. ${whatOf(view).Name} takes care of sign-in itself.`}
       primary={{ label: saveLabel, onClick: save, disabled: runner.busy !== null }}
     >
       {deployer && (
@@ -391,6 +392,7 @@ export function SignIn({ api, runner, view, form, edit, errors, saveLabel, back,
           sso={sso} value={oidc} change={change}
         />
       )}
+      {view.about.email && <EmailChoice api={api} runner={runner} view={view} form={form} edit={edit} errors={errors} />}
       {view.about.customImage && <details open={errors.image !== undefined || undefined}>
         <summary>Advanced</summary>
         <RadioCards

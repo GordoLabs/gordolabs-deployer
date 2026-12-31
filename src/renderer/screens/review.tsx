@@ -179,6 +179,7 @@ function Summary({ view, options, onEdit, disabled }: {
             {s.image.kind === "custom" && <><br /><span className="muted">Custom image: {s.image.image}</span></>}
           </>
         ))}
+        {view.about.email && row("Email", "signin", s.email ? <>{s.email.kind === "ses" ? "Amazon SES" : s.email.host}<br /><span className="muted">From {s.email.from}</span></> : "None")}
       </dl>
     </section>
   );
