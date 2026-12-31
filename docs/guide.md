@@ -4,14 +4,13 @@ GordoLabs Deployer puts a web app on a server of your own. There are two ways to
 [the desktop app](#deploy-with-the-desktop-app), for one person on one computer, and
 [a server](#deploy-the-deployer-as-a-server) that administrators open in a browser.
 
-It comes with [DraftMesh](https://github.com/GordoLabs/draftmesh_oss) and a list of other products, and you can
-[add any web app](products.md) that runs in containers. This guide uses DraftMesh as its example.
+It comes with a list of products, and you can [add any web app](products.md) that runs in containers.
 
 ## What you get
 
 One Linux machine running your product, and Caddy, which gets a TLS certificate for your domain by itself. What the
-product keeps is on a separate data disk: at `/var/lib/draftmesh` for DraftMesh, at `/var/lib/deployer/<id>` for another
-product.
+product keeps is on a separate data disk: at `/var/lib/deployer/<id>`, or at `/var/lib/draftmesh` for DraftMesh and
+for a [Deployer server](#deploy-the-deployer-as-a-server).
 
 Each product runs on one server, not a cluster. To handle more load, use a bigger machine.
 
@@ -49,10 +48,10 @@ is created until you delete it. The app shows a monthly price when the provider 
    Route 53, DigitalOcean, Hetzner or Porkbun, wherever the server is; see
    [Letting the app write the DNS record](#letting-the-app-write-the-dns-record).
 4. **Server.** Region, size and disk. A server you already have skips this step. The app builds the
-   product on the server, which needs 2 GB of memory for DraftMesh and may need more for others. It suggests 4 GB: choose
+   product on the server, which needs at least 2 GB of memory, and more for some products. It suggests 4 GB: choose
    less to save money on a test server or for a small team.
-5. **Sign-in.** Email and password, your own identity provider (OpenID Connect), or
-   [WorkOS](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/workos.md). For WorkOS, the app adds the server's redirect addresses to your WorkOS
+5. **Sign-in.** What the product offers: email and password, your own identity provider (OpenID Connect), or
+   [WorkOS](https://workos.com/docs). For WorkOS, the app adds the server's redirect addresses to your WorkOS
    environment when you deploy. It never removes one, also not when you change the address or delete the server.
    Here you also choose how the server sends email; see [Sending email](#sending-email).
 6. **Review.** What will be created, changed or removed. No server has been created or changed up to here,
@@ -70,17 +69,19 @@ messages right below it, as they come in, and works on finished and failed steps
 taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.
 
 Later, the same window can change the settings, open or close SSH on a cloud server, update the server to the
-newest DraftMesh in [the repository you chose](#choosing-where-a-product-comes-from), or delete it. Deleting removes the documents too, so the app asks you to type the domain
-first. AWS keeps a last snapshot of the data disk, with your documents in it, and charges for it until you
-delete it in the AWS console. On a server you already have, the app stops DraftMesh and leaves the documents where they are.
+newest version in [the repository you chose](#choosing-where-a-product-comes-from), or delete it. Deleting removes the product's data too, so the app asks you to type the domain
+first. AWS keeps a last snapshot of the data disk, with that data in it, and charges for it until you
+delete it in the AWS console. On a server you already have, the app stops the product and leaves its data where it is.
 
 ### Sending email
 
-DraftMesh emails a link to people who forgot their password. Without a mail service that link is not offered. In the sign-in
-step, under **Email**, choose:
+Some products send email, such as a link for people who forgot their password. Setup then has an **Email** part, which says what
+the product sends. Choose:
 
 - **Amazon SES** to send through an AWS account, wherever the server is. The app asks for the region, SMTP credentials and the
-  address to send from. [The Amazon SES guide](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/amazon-ses.md) has the steps in AWS.
+  address to send from. Amazon has the steps for credentials made with
+  [an IAM user](https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html) and with
+  [Mail Manager](https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials-mail-manager.html).
   Both kinds of SMTP credentials work. For the Mail Manager kind, whose user name starts with `inp-`, the app also asks for the SMTP
   endpoint that AWS shows next to it. That kind needs port 587, which DigitalOcean blocks: for a server there, create the credentials
   with an IAM user. AWS access keys don't work here: they are for Amazon's own interface, and the server sends over SMTP.
@@ -88,10 +89,10 @@ step, under **Email**, choose:
 - **Another mail service** for any other SMTP server. DigitalOcean blocks the ports 25, 465 and 587, so a server there needs a
   service that takes another one, often 2525. For Amazon SES with an IAM user's credentials the app uses 2587.
 
-Another product says itself what it sends. If it does not work without email, the app asks for a mail service before it deploys.
+If the product does not work without email, the app asks for a mail service before it deploys.
 
-To add email to a server that runs, update it first, then change its settings. The app does not test the details: ask for a
-password link on the sign-in page to see whether email arrives. If none comes, the server's log says why.
+To add email to a server that runs, update it first, then change its settings. The app does not test the details: do
+something in the product that sends an email, such as asking for a password link, to see whether it arrives. If none comes, the server's log says why.
 
 ### Dev, staging and production
 
@@ -104,7 +105,7 @@ A production server can be updated to exactly what a staging server of the same 
 1. Update the staging server to the newest version, and try that version there.
 2. Open the production server and choose **Update to what staging runs**. The app shows the plan before anything changes.
 
-- Only the version is taken over (the repository, the branch and the commit). Settings, documents and accounts stay apart.
+- Only the version is taken over (the repository, the branch and the commit). Settings, data and accounts stay apart.
 - The app refuses when production has changes that staging does not have, or when it can't compare the two versions.
 - Production can still be updated to the newest version directly. The page then says that staging has not run it.
 - A new server always starts with the newest version, also when you label it Production.
@@ -164,7 +165,7 @@ with one you add yourself. In Cloudflare:
   the app try again, and turn it back on when the site is up.
 - Cloudflare limits the size of an upload. On its free plan the limit is 100 MB.
 
-DraftMesh's sign-in limits count each visitor by address. The server takes that address from Cloudflare only
+A product that limits sign-ins counts each visitor by address. The server takes that address from Cloudflare only
 when the request comes from [Cloudflare's own addresses](https://www.cloudflare.com/ips/), which are listed in
 the `Caddyfile`. A server set up with an older version of the app gets this with its next update in the app.
 
@@ -219,22 +220,22 @@ templates it was created with.
   of those servers until you enter a new one; the sites keep running. To keep servers apart, use a separate account at
   the provider for each, or at least a key of its own. The app forgets a key when you delete the last deployment that uses it.
 
-On a server you already had, Delete stops DraftMesh, keeps the documents in `/var/lib/draftmesh`, and removes the
+On a server you already had, Delete stops the product, keeps [its data folder](#what-you-get), and removes the
 app's own key from `~/.ssh/authorized_keys`. A line ending in
 `draftmesh-deployer` stays in that file if you never deployed to the server, if you removed the deployment from the
 list without deleting it, or if the app could not safely change the file, for example because it is a link. Once
 the deployment is gone from the app, so is the other half of that key, and you can remove the line.
 
-The app does not back up your documents. Take snapshots of the data disk in your provider's console, or copy the data folder;
-for DraftMesh, [its deployment guide](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/deployment.md#look-after-it) has the commands.
+The app does not back up your product's data. Take snapshots of the data disk in your provider's console, or copy
+[the data folder](#what-you-get). The product's own documentation may say how.
 
-The app knows only the servers it made. Don't change one of those with Terraform by hand, or with DraftMesh's own
-[Terraform configurations](https://github.com/GordoLabs/draftmesh_oss/tree/main/deploy/terraform): each would undo what the other did.
+The app knows only the servers it made. Don't change one of those with Terraform by hand, or with a product's own
+Terraform configurations: each would undo what the other did.
 
 ### Choosing where a product comes from
 
-The app builds DraftMesh on the server, from the newest commit on one branch of a GitHub repository. That is the
-`main` branch of the public repository until you choose another under **Products**, **Source**: your organization's own copy
+The app builds a product on the server, from the newest commit on one branch of a GitHub repository. For a product in the list
+that is its public repository, until you choose another under **Products**, **Source**: your organization's own copy
 on github.com, or one on your GitHub Enterprise server. Then nothing is deployed that is not in that copy, and
 updates come when you bring your copy up to date.
 
@@ -273,8 +274,8 @@ It has the same screens and does the same jobs, with a few additions:
 - **People.** The first person creates the owner account from a one-time link. An owner invites administrators and takes their
   access away again. Every administrator can deploy, change and delete every server in it.
 - **A second step.** Signing in with a password also takes a code from an authenticator app; see [Signing in](#signing-in).
-- **Sign-in** with email and password, your identity provider (OpenID Connect) or WorkOS. Directory sync (SCIM) with
-  Entra ID or Okta is only in DraftMesh itself; here, an owner takes away the access of people who leave. With a WorkOS organization, its
+- **Sign-in** with email and password, your identity provider (OpenID Connect) or WorkOS. There is no directory
+  sync (SCIM) with Entra ID or Okta: an owner takes away the access of people who leave. With a WorkOS organization, its
   members can sign in without an invitation. They wait until an owner lets them in, unless you set the role for new people to
   administrator (`editor` in `DRAFTMESH_WORKOS_JOIN_ROLE`).
 - **Allowed networks.** It can answer only to the networks you list, such as your office or VPN.
@@ -300,7 +301,7 @@ However people sign in, they have to do it again after 60 minutes without activi
 
 ### Set one up with the app
 
-Choose **Set up a Deployer server** on the start page. The steps are [the same](#the-steps-on-screen) as for DraftMesh; give it an
+Choose **Set up a Deployer server** on the start page. The steps are [the same](#the-steps-on-screen) as for any product; give it an
 address of its own, such as `deploy.example.com`. The sign-in step also asks for the networks that may open it. The repository
 it is built from is this one, or your own copy of it, which you choose under **Products**, **Deployer server**, **Source**.
 
@@ -355,13 +356,35 @@ providers), and to GitHub or your GitHub Enterprise server. It also needs outgoi
 | `DRAFTMESH_PUBLIC_ORIGIN` | `http://localhost:4400` | The address people open. It must be https, except on localhost. |
 | `DRAFTMESH_TRUSTED_PROXY` | `false` | `true` behind a proxy that sets `X-Forwarded-For`. Without it, a server with allowed networks refuses everything a proxy passes on. |
 | `DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS` | empty: all | Addresses and ranges that may open it, separated by commas, such as `10.0.0.0/8,203.0.113.7`. |
-| `DRAFTMESH_AUTH_PROVIDER` | `builtin` | `builtin`, `oidc` or `workos`, with the same [settings as DraftMesh](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/configuration.md). It never runs without sign-in. |
+| `DRAFTMESH_AUTH_PROVIDER` | `builtin` | `builtin`, `oidc` or `workos`; see [the settings for the last two](#sign-in-settings). It never runs without sign-in. |
 | `DRAFTMESH_DEPLOYER_SESSION_HOURS` | `12` | How long a sign-in lasts at most: 1 to 168 hours. |
 | `DRAFTMESH_DEPLOYER_IDLE_MINUTES` | `60` | How long it lasts without activity: 5 to 1440 minutes. An open page alone is not activity. |
 | `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` | empty | The email address of someone who can't sign in any more. Each start prints a link that sets a new password. |
 | `DRAFTMESH_DEPLOYER_REPOSITORY`, `DRAFTMESH_DEPLOYER_BRANCH` | `draftmesh_oss`, `main` | Where DraftMesh comes from until somebody chooses another source in the Deployer. |
 | `DRAFTMESH_DEPLOYER_KEY_FILE` | `secret.key` in the data folder | A file with 32 random bytes in base64, which saved credentials are encrypted with. |
 | `DRAFTMESH_PORT` | `4400` | The port it listens on. |
+
+#### Sign-in settings
+
+At your provider, register `https://deploy.example.com/auth/callback` as the redirect address, with your own name in it.
+With WorkOS, also allow `https://deploy.example.com/auth/login?signed_out=1` as a sign-out redirect.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DRAFTMESH_OIDC_ISSUER` | required for `oidc` | The provider's issuer address. It must be https. |
+| `DRAFTMESH_OIDC_CLIENT_ID` | required for `oidc` | The client ID you got there. |
+| `DRAFTMESH_OIDC_CLIENT_SECRET` | empty | The client secret, if the provider gave you one. |
+| `DRAFTMESH_OIDC_NAME` | `single sign-on` | What the sign-in page calls the provider. |
+| `DRAFTMESH_OIDC_SCOPES` | `openid email profile` | What to ask the provider for. |
+| `DRAFTMESH_OIDC_REQUIRE_VERIFIED_EMAIL` | `true` | Refuse people whose email address the provider has not verified. |
+| `DRAFTMESH_OIDC_END_SESSION_ON_LOGOUT` | `false` | `true` also signs people out at the provider. |
+| `DRAFTMESH_WORKOS_CLIENT_ID` | required for `workos` | The client ID of your WorkOS environment. |
+| `DRAFTMESH_WORKOS_API_KEY` | required for `workos` | Its API key. |
+| `DRAFTMESH_WORKOS_ORGANIZATION_ID` | empty | The organization whose members can sign in without an invitation. It starts with `org_`. |
+| `DRAFTMESH_WORKOS_JOIN_ROLE` | `commenter` | What those members are at first: `commenter` waits for an owner, `editor` is an administrator. |
+| `DRAFTMESH_WORKOS_AUTHKIT_DOMAIN` | empty | Your AuthKit domain, such as `example.authkit.app`. |
+| `DRAFTMESH_WORKOS_NAME` | `WorkOS` | What the sign-in page calls it. |
+| `DRAFTMESH_WORKOS_END_SESSION_ON_LOGOUT` | `true` | Also signs people out at WorkOS. |
 
 ### Protect it
 
