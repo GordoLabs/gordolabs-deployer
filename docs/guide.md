@@ -348,18 +348,19 @@ Then each administrator connects their own tools:
 | | Only look | Look and make changes |
 |---|---|---|
 | See deployments, settings, plans, logs, prices, saved accounts by name, and the activity | Yes | Yes |
-| Start a deployment with a saved cloud account, change its address, region, size, disk, project and DNS zone | No | Yes |
-| Plan changes and updates, deploy a plan, drop it, run the last checks again | No | Yes |
-| Deploy a plan that removes something or touches the disk with the data | No | No |
-| Delete a server, change sign-in, email or networks, open remote access, replace a key, move a deployment, change products or administrators | No | No |
+| Prepare a deployment with a saved cloud account, and changes to address, region, size, disk, project and DNS zone | No | Yes |
+| Plan changes and updates, drop a plan, run the last checks of a deployment again | No | Yes |
+| Deploy a plan, whether for a new server, changed settings or an update | No | After your click |
+| Delete a server, connect a running one to an account, change sign-in, email or networks, open remote access, replace a key, move a deployment, change products or administrators | No | No |
 | See a password, a cloud key or a setup link | No | No |
 
-A tool can only deploy the plan it has read: if anything changed since, it has to read it again. It is told to ask you first, but the Deployer can't check
-that it did. Deploying can create a server, which costs money, or replace one, which stops the site for some minutes.
+**Nothing reaches a server or costs money before you click.** A tool prepares a plan and gives you a link to it. The link opens the plan in the Deployer, after you sign
+in if you have to. Read there what will be created, changed and removed, then choose **Deploy**. The tool can't do that for you, and can follow the work afterwards.
+Running the last checks again needs no click: it finishes a deployment that a person already started, which can write its address record again.
 
 - **A connection ends** after 30 days, when its person loses access or gets a new password, and when somebody chooses **Disconnect**. Owners see and can end everyone's,
   administrators their own. **Turn off** ends all of them.
-- **The activity** shows each change with the person and the name the tool gave itself.
+- **The activity** shows each change with the person and the name the tool gave itself, and when a tool asked for something to be deployed.
 - **What a tool sees goes to its maker**, as with anything you show it. That includes settings, logs and the email addresses in the activity.
 - **Allowed networks count for tools too.** A tool on a computer in your network can connect. One that runs at its maker, such as Claude on the web, connects
   from there, so it can't unless you allow those addresses as well. For Claude they are

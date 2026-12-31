@@ -81,19 +81,19 @@ export function AiToolsPage({ api, session: { admin, me }, onBack }: { api: Depl
         )}
         <Help question="What can a connected tool do?">
           <p>
-            One that may only look sees the deployments, their settings, logs, prices and the activity. One that may make changes can also start deployments, change their
-            settings, update and deploy them. It can create servers, which costs money, and replace one, which stops the site for some minutes.
+            One that may only look sees the deployments, their settings, logs, prices and the activity. One that may make changes can also prepare new
+            deployments, changed settings and updates. It then gives you a link to the plan, and nothing reaches a server or costs money before you choose Deploy there.
           </p>
         </Help>
         <Help question="What is left to people?">
           <p>
-            Deleting a server, deploying a plan that removes something or touches the disk with the data, sign-in settings, allowed networks, remote access, moving deployments,
+            Deploying every plan, deleting a server, connecting a running server to an account, sign-in settings, allowed networks, remote access, moving deployments,
             products and their sources, and everything about administrators. A tool never sees a password, a cloud key or a setup link.
           </p>
         </Help>
         <Help question="How do I keep this safe?">
           <p>
-            Let a tool make changes only if you need it, and read what it wants to do before you agree. Text in a log or a document can try to mislead a tool. What a tool
+            Let a tool make changes only if you need it, and read the plan before you choose Deploy. Text in a log or a document can try to mislead a tool. What a tool
             sees, such as settings and logs, goes to its maker. Everything it changes is in the activity, with its name. A connection ends after 30 days, when its person loses
             access, and when you disconnect it.
           </p>

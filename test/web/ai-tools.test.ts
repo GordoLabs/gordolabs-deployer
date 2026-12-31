@@ -9,7 +9,7 @@ import type { DeploymentView } from "../../src/shared/contract";
 import type { AiTools, AppAccess } from "../../src/shared/server-contract";
 import { CONNECTION_MS, isRedirect, isRegistered, readClient, writeClient } from "../../src/web/apps";
 import { readConfig } from "../../src/web/config";
-import { onlyForPeople, planId } from "../../src/web/mcp-tools";
+import { planId } from "../../src/web/mcp-tools";
 import { serve, type Running } from "../../src/web/serve";
 import { Person } from "../helpers/person";
 
@@ -348,31 +348,53 @@ describe("the protocol", () => {
 describe("the tools", () => {
   const review = { create: [], change: [{ label: "Server", detail: "" }], remove: [], replacesMachine: true, monthlyUsd: 24, dns: null, workos: null, project: null } as unknown as NonNullable<DeploymentView["review"]>;
 
-  it("deploys exactly the plan that was read", async () => {
-    const { access_token: token } = await connect(await ready(), "change");
-    expect((await use(token, "deploy_plan", { deployment: "d1", plan: "x" })).text).toContain("no plan");
+  it("asks a person to deploy the plan it has read, and never deploys", async () => {
+    const ada = await ready();
+    const { access_token: token } = await connect(ada, "change");
+    expect((await use(token, "request_deploy", { deployment: "d1", plan: "x" })).text).toContain("no plan");
     views = [{ ...views[0]!, stage: "review", review }];
     const { plan } = (await use(token, "get_deployment", { deployment: "https://docs.example.com/" })).json;
-    expect(plan).toMatchObject({ server_is_replaced_with_minutes_of_downtime: true, only_a_person_can_deploy_it: null });
+    expect(plan).toMatchObject({ server_is_replaced_with_minutes_of_downtime: true });
     views = [{ ...views[0]!, review: { ...review, monthlyUsd: 48 } }];
-    expect((await use(token, "deploy_plan", { deployment: "d1", plan: plan.id })).text).toContain("has changed");
+    expect((await use(token, "request_deploy", { deployment: "d1", plan: plan.id })).text).toContain("has changed");
+    const { json } = await use(token, "request_deploy", { deployment: "d1", plan: planId(views[0]!) });
+    expect(json).toMatchObject({ deployed: false, a_person_deploys_it_at: `${origin}/deployment/d1` });
+    expect((await ada.post("admin/activity")).value[0]).toMatchObject({ app: "Example Tool", action: "askDeploy" });
+
+    // The address shows the plan. Neither it nor the tool's token deploys.
+    expect((await ada.fetch("/deployment/d1")).headers.get("location")).toBe("/?deployment=d1");
+    expect((await fetch(json.a_person_deploys_it_at, { redirect: "manual", headers: { authorization: `Bearer ${token}` } })).headers.get("location")).toMatch(/^\/auth\/login/);
+    expect((await fetch(`${origin}/api/call/apply`, { method: "POST", headers: { origin, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: '{"args":["d1"]}' })).status).toBe(401);
     expect(calls).toEqual([]);
-    expect((await use(token, "deploy_plan", { deployment: "d1", plan: planId(views[0]!) })).failed).toBe(false);
+    await ada.post("call/apply", ["d1"]);
     expect(calls).toEqual([["apply", ["d1"]]]);
   });
 
-  it("leaves plans that lose something to a person", async () => {
+  it("reaches no running server, whatever tool is called", async () => {
     const { access_token: token } = await connect(await ready(), "change");
-    const item = (label: string) => [{ label, detail: "" }] as unknown as typeof review.remove;
-    for (const more of [{ remove: item("Server") }, { change: item("Documents disk") }, { create: item("Documents disk") }]) {
-      views = [{ ...views[0]!, stage: "review", diskFixed: true, review: { ...review, ...more } }];
-      expect(onlyForPeople(views[0]!)).not.toBeNull();
-      const refused = await use(token, "deploy_plan", { deployment: "d1", plan: planId(views[0]!) });
-      expect([refused.failed, refused.text]).toEqual([true, expect.stringContaining("A person has to deploy it")]);
+    views = [{ ...views[0]!, stage: "review", review }];
+    const { result } = await (await ask(token, "tools/list")).json() as { result: { tools: { name: string }[] } };
+    const all = { deployment: "d1", plan: planId(views[0]!), from: "d1", environment: "dev", settings: { size: "bigger" }, product: "draftmesh", runs_at: "aws" };
+    for (const { name } of result.tools) {
+      const { required, properties } = (result.tools.find((tool) => tool.name === name) as unknown as { inputSchema: { required: string[]; properties: object } }).inputSchema;
+      expect(Object.keys(properties)).toEqual(expect.arrayContaining(required));
+      await use(token, name, Object.fromEntries(required.map((key) => [key, all[key as keyof typeof all]])));
     }
-    expect(calls).toEqual([]);
-    // The disk of a new server is new.
-    expect(onlyForPeople({ ...views[0]!, diskFixed: false })).toBeNull();
+    expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(
+      ["checkSource", "create", "discardPlan", "listedProducts", "options", "plan", "products", "resume", "saveSettings", "savedKeys", "setEnvironment", "upgrade"],
+    );
+    expect((await use(token, "use_saved_account", { deployment: "d1", from: "d2" })).text).toContain("connected by a person");
+  });
+
+  it("leads to the plan after a sign-in", async () => {
+    const ada = await ready();
+    ada.jar.clear();
+    expect((await ada.fetch("/deployment/d1")).headers.get("location")).toMatch(/^\/auth\/login/);
+    later = 60_000;
+    await ada.submit("/auth/login", { email: "ada@example.com", password: PASSWORD });
+    await ada.submit((await ada.fetch("/")).headers.get("location")!, { code: ada.code() });
+    expect((await ada.fetch("/")).headers.get("location")).toBe("/?deployment=d1");
+    expect((await ada.fetch("/?deployment=d1")).status).toBe(200);
   });
 
   it("changes the settings it names, and nothing about who gets in", async () => {
@@ -392,9 +414,9 @@ describe("the tools", () => {
     const { result } = await (await ask(token, "tools/list")).json() as { result: { tools: { name: string }[] } };
     expect(result.tools.map(({ name }) => name)).toEqual([
       "list_deployments", "get_deployment", "get_logs", "list_activity", "list_products", "check_for_updates", "list_options", "list_saved_accounts",
-      "create_deployment", "use_saved_account", "change_settings", "set_environment", "plan_changes", "plan_update", "deploy_plan", "discard_plan", "retry",
+      "create_deployment", "use_saved_account", "change_settings", "set_environment", "plan_changes", "plan_update", "request_deploy", "discard_plan", "retry",
     ]);
-    for (const name of ["destroy", "delete_deployment", "constructor", "openSetupLink"]) expect((await use(token, name, { deployment: "d1" })).text).toBe("There is no such tool.");
+    for (const name of ["destroy", "deploy_plan", "apply", "delete_deployment", "constructor", "openSetupLink"]) expect((await use(token, name, { deployment: "d1" })).text).toBe("There is no such tool.");
   });
 
   it("answers with what a call refused, in words that fit a server", async () => {

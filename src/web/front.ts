@@ -15,7 +15,7 @@ import type { DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
 import { GRANTS, type AdminCall, type AiTools, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
 import { visitor, type ActivityLog } from "./activity";
-import { MCP, type AppCaller, type Apps } from "./apps";
+import { MCP, openAt, type AppCaller, type Apps } from "./apps";
 import type { ServerKey } from "./key";
 import { answerMcp } from "./mcp";
 import type { Moves } from "./moves";
@@ -280,6 +280,13 @@ export function createFront(opts: FrontOptions): Front {
   }
 
   async function page(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    // The address that an AI tool gives out. It only shows the deployment: deploying takes the click there.
+    const wanted = /^\/deployment\/([\w-]{1,64})$/.exec(pathname)?.[1];
+    if (wanted !== undefined) {
+      if (await provider.authenticate(req)) return redirect(res, openAt(wanted));
+      res.appendHeader("set-cookie", apps.park(wanted));
+      return redirect(res, (await provider.signInRedirect(req)) ?? "/");
+    }
     if (pathname === "/") {
       const signIn = (await provider.authenticate(req)) ? apps.resume(req, res) : await provider.signInRedirect(req);
       if (signIn) return redirect(res, signIn);
@@ -347,6 +354,10 @@ export function createFront(opts: FrontOptions): Front {
       // JSON has no undefined, and the calls take no null for what was left out.
       call: (name, args) => perform(who, name, args.map((arg) => arg ?? undefined)),
       activity: () => activity.latest(),
+      askToDeploy(id) {
+        activity.add({ who: who.member.email ?? who.member.displayName, app: who.app, action: "askDeploy", about: names.get(id) ?? null, ok: true });
+        return `${opts.publicOrigin().replace(/\/+$/, "")}/deployment/${id}`;
+      },
       still: async () => !res.closed && (await verify()) !== null,
     });
   }

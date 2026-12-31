@@ -151,6 +151,8 @@ export interface Apps {
   owns(method: string, path: string): boolean;
   /** `signIn`: where somebody without a session goes first. */
   handle(req: IncomingMessage, res: ServerResponse, path: string, who: AuthenticatedMember | null, signIn: () => Promise<string>): Promise<void>;
+  /** The cookie that notes which deployment somebody wants to open, who has to sign in first. */
+  park(deployment: string): string;
   /** Where somebody goes on who had to sign in first. Takes the note of it away. */
   resume(req: IncomingMessage, res: ServerResponse): string | null;
 }
@@ -165,6 +167,9 @@ interface Asked {
   challenge: string;
 }
 type Code = Omit<Asked, "sessionId" | "state"> & { access: AppAccess };
+
+/** The pages, open at one deployment. */
+export const openAt = (deployment: string): string => `/?${new URLSearchParams({ deployment })}`;
 
 const START_AGAIN = "Go back to the tool and connect it again.";
 const ONCE = ["response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method"];
@@ -257,7 +262,7 @@ export function createApps(opts: {
       + `<form method="post" action="${AUTHORIZE}">${hidden("request", request)}`
       + '<fieldset style="border:0;margin:1rem 0 0;padding:0"><legend style="padding:0;font-weight:600">What may it do?</legend>'
       + choice("look", "Only look", "See deployments, their settings, logs and the activity.", true)
-      + choice("change", "Look and make changes", "Also set up servers, which costs money, change their settings, update and deploy them. It can't delete a server, change who may sign in, or see a password or key.")
+      + choice("change", "Look and make changes", "Also prepare new servers, changed settings and updates. Nothing reaches a server or costs money before a person chooses Deploy here. It can't delete a server, change who may sign in, or see a password or key.")
       + "</fieldset>"
       + '<button type="submit" name="decision" value="approve">Connect</button>'
       + '<button type="submit" name="decision" value="deny" style="margin-top:.75rem;background:none;border:1px solid #c6c6bf">Don\'t connect</button></form>'
@@ -431,12 +436,15 @@ export function createApps(opts: {
       });
     },
 
+    park: (deployment) => setCookie(new URLSearchParams({ deployment }).toString(), REQUEST_MS / 1000),
+
     resume(req, res) {
       const parked = (req.headers.cookie ?? "").split(/;\s*/).find((pair) => pair.startsWith(`${cookie()}=`))?.slice(cookie().length + 1);
       if (!parked) return null;
       res.appendHeader("set-cookie", setCookie("", 0));
-      // Always the page here, whatever the cookie says.
-      return `${AUTHORIZE}?${new URLSearchParams(parked)}`;
+      // Always a page here, whatever the cookie says.
+      const params = new URLSearchParams(parked);
+      return params.has("deployment") ? openAt(params.get("deployment")!) : `${AUTHORIZE}?${params}`;
     },
   };
 }

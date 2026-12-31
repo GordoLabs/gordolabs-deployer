@@ -39,7 +39,7 @@ Never publish anything: no `npm publish`, `docker push` or release.
   `terraform/modules/bootstrap/files/` have a twin there. A fix in one, above all a security fix, probably belongs in the other.
 - **The docs are about any product.** Name DraftMesh in them only where something is true of that product alone, such as its data folder.
 - **AI tools get only what `src/web/mcp-tools.ts` lists, field by field.** A new field in a view or a new call stays out until somebody adds it there. Nothing that
-  can't be undone, lets somebody in or returns a secret belongs in it.
+  can't be undone, reaches a running server, costs money, lets somebody in or returns a secret belongs in it.
 - **The product file format is public.** Other people write `deployer.json`: `parseProduct` checks every value before it reaches a
   script or a page, and [docs/products.md](docs/products.md) describes it.
 - **`electron` stays out of pnpm's approved build scripts.** Small servers install these packages too, to build the image.
