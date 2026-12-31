@@ -15,6 +15,7 @@ import { GRANTS, type AdminCall, type CallReply, type Grant, type Security, type
 import { visitor, type ActivityLog } from "./activity";
 import { mayDeploy, type People } from "./people";
 import { unattended } from "./session-limits";
+import type { Updater } from "./updates";
 import type { Uploads } from "./uploads";
 
 /** A key file of 64 KB, written as JSON, fits. */
@@ -26,7 +27,7 @@ const LINK_MS = 60_000;
 const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder"]);
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
-  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security",
+  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates",
 ]);
 
 const HEADERS = {
@@ -48,6 +49,7 @@ export interface FrontOptions {
   provider: AuthProvider;
   people: People;
   uploads: Uploads;
+  updater: Updater;
   activity: ActivityLog;
   assetsDir: string;
   publicOrigin(): string;
@@ -86,7 +88,7 @@ export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers"
 };
 
 export function createFront(opts: FrontOptions): Front {
-  const { calls, provider, people, uploads, activity, log, now } = opts;
+  const { calls, provider, people, uploads, updater, activity, log, now } = opts;
   const inNetwork = opts.allowedNetworks.length > 0 ? networkCheck(opts.allowedNetworks) : () => true;
   const listeners = new Set<{ res: ServerResponse; who: AuthenticatedMember; timer: NodeJS.Timeout }>();
   const links = new Map<string, { url: string; memberId: string; until: number }>();
@@ -155,8 +157,10 @@ export function createFront(opts: FrontOptions): Front {
     const given = args.map((arg) => arg ?? undefined);
     const id = typeof given[0] === "string" ? given[0] : "";
     const about = names.get(id) ?? (name === "removeProduct" ? id : name === "saveSource" || name === "addProduct" ? (given[0] as { repository?: unknown } | undefined)?.repository : null);
-    const { value, url } = await opts.opening(() =>
-      record(who, name, typeof about === "string" ? about.slice(0, 200) : null, () => dispatch(calls, name as CallName, given)));
+    const { value, url } = await opts.opening(() => record(who, name, typeof about === "string" ? about.slice(0, 200) : null, async () => {
+      const error = updater.holds(name as CallName);
+      return error ? { ok: false, error } : dispatch(calls, name as CallName, given);
+    }));
     if (url === null) return { value };
     for (const [key, link] of links) if (link.until <= now()) links.delete(key);
     const key = randomUUID();
@@ -183,6 +187,9 @@ export function createFront(opts: FrontOptions): Front {
       case "security": return run(null, async () => ({
         ok: true, value: { ...opts.security, address: clientAddress(req, opts.trustedProxy), proxyUnknown: fromUnknownProxy(req, opts.trustedProxy) } satisfies Security,
       }));
+      case "updates": return run(null, async () => ({ ok: true, value: updater.view() }));
+      case "checkUpdates": return run(null, async () => updater.check());
+      case "updateDeployer": return run(id.slice(0, 7), async () => updater.install(id));
       case "resetSignIn": return run(await known(), () => people.resetSignIn(id, who.member.id));
       case "invite": return run(id, () => people.invite(id, who.member.id));
       case "cancelInvite": return run(await known(), () => people.cancelInvite(id));

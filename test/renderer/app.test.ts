@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DeployerApi, DeploymentView, DnsHost, SettingsInput } from "../../src/shared/contract";
+import type { Updates } from "../../src/shared/server-contract";
 import { App } from "../../src/renderer/app";
 import { checksOf, Gate } from "../../src/renderer/screens/people";
 import { createFakeApi, createFakeServer, FAKE_FINGERPRINT, fakeView, PREVIEWS, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
@@ -1692,6 +1693,34 @@ describe("on a Deployer server", () => {
     const people = ["a", "b"].map((id) => ({ id, name: id, email: null, access: "owner" as const, password: false, secondStep: null }));
     const checks = checksOf({ signIn: "oidc", networks: ["203.0.113.0/24"], address: null, proxyUnknown: true, keyApart: true, sessionHours: 12, idleMinutes: 60 }, people);
     expect(checks.map(({ done }) => done)).toEqual([false, true, null, true, true, true]);
+  });
+
+  it("offers an owner a newer version of itself, and loads its pages when it runs", async () => {
+    const [old, newer] = ["a".repeat(40), "b".repeat(40)];
+    const { server } = openServer({}, createFakeServer("owner", { repository: "https://github.com/GordoLabs/gordolabs-deployer", branch: "main", commit: old, newest: newer, checkedAt: null, problem: null, state: "idle" }));
+    await press("Update this Deployer");
+    await heading("Administrators");
+    expect((await screen.findByRole("link", { name: /See what changes/ })).getAttribute("href")).toBe(`https://github.com/GordoLabs/gordolabs-deployer/compare/${old}...${newer}`);
+    await press("Update the Deployer…");
+    expect(document.querySelector("form form")).toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Update" }));
+    expect(await screen.findByText(/Building the new version/)).toBeTruthy();
+    expect(server.calls).toEqual([{ method: "updateDeployer", args: [newer] }]);
+    const { admin } = server;
+    const running = (await admin.updates() as { value: Updates }).value;
+    // It is away while it is replaced.
+    admin.updates = async () => { throw new Error("unreachable"); };
+    await new Promise((later) => setTimeout(later, 3200));
+    expect(screen.queryByRole("alert")).toBeNull();
+    admin.updates = async () => ({ ok: true, value: { ...running, commit: newer, state: "idle" } });
+    await waitFor(() => expect(server.calls.at(-1)!.method).toBe("reload"), { timeout: 4000 });
+  }, 15_000);
+
+  it("says where to update a server that can't do it itself", async () => {
+    openServer({}, createFakeServer("owner", null));
+    await press("Administrators");
+    expect(await screen.findByText(/can't update itself/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Update/ })).toBeNull();
   });
 
   it("shows an administrator only what was done", async () => {

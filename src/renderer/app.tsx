@@ -3,6 +3,7 @@ import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, Li
 import { Rail } from "./rail";
 import { Connect } from "./screens/connect";
 import { People, type ServerSession } from "./screens/people";
+import { hasUpdate, useUpdates } from "./screens/updates";
 import { Review } from "./screens/review";
 import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Removing } from "./screens/run";
 import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "./screens/settings";
@@ -36,6 +37,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const [attempt, setAttempt] = useState(0);
   const runner = useRunner();
   const { quiet, setError } = runner;
+  const updating = useUpdates(server);
   const known = useRef<ReadonlyMap<string, DeploymentView>>(new Map());
   known.current = views ?? known.current;
 
@@ -144,6 +146,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }
   const links = [
     { label: "Products", onClick: () => go({ at: "products" }) },
+    ...(hasUpdate(updating.updates) ? [{ label: "Update this Deployer", onClick: () => go({ at: "people" }) }] : []),
     ...(server ? [{ label: server.me.access === "owner" ? "Administrators" : "Activity", onClick: () => go({ at: "people" }) }] : []),
   ];
   const back = () => go({ at: "home" });
@@ -172,7 +175,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
           {...(route.from ? { onAdded: ({ id }: ProductInfo) => start(id)(), onBack: startAny } : { onAdded: toProducts, onBack: toProducts })}
         />
       ) : route.at === "people" && server ? (
-        <People key="people" api={api} session={server} onBack={back} />
+        <People key="people" api={api} session={server} updating={updating} onBack={back} />
       ) : home ? (
         <Home
           api={api} runner={runner} source={homeSource(views, sources)} onSource={setSource} notice={notice} onOpen={(id) => go({ at: "open", id })} onNew={startAny} onDeployer={onDeployer}

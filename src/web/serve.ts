@@ -16,6 +16,7 @@ import { createFront, type Front } from "./front";
 import { createPeople, PRODUCT } from "./people";
 import { createProvider, type Provider } from "./provider";
 import { limitSessions } from "./session-limits";
+import { createUpdater, updatesFolder } from "./updates";
 import { createUploads } from "./uploads";
 
 /** How long a stop waits for work to end. */
@@ -95,7 +96,7 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
   });
 
   front = createFront({
-    calls: manager, provider: made.provider, people, uploads, activity, assetsDir, publicOrigin, log, now,
+    calls: manager, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
     security: {

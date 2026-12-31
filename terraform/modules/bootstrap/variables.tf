@@ -41,6 +41,17 @@ variable "build_target" {
   }
 }
 
+variable "build_branch" {
+  description = "The branch var.build_from_git is on. With the Deployer, the server can then install newer commits of it by itself, when an owner asks for one."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^([A-Za-z0-9_][A-Za-z0-9._/-]*)?$", var.build_branch))
+    error_message = "build_branch must be the name of a branch, such as main."
+  }
+}
+
 variable "git_token" {
   description = "An access token that may read a private var.build_from_git, sent as GitHub expects it and only to that host. Empty for a public repository."
   type        = string

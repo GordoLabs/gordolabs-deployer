@@ -1,6 +1,6 @@
 import { DeployError, type ServerOnboarding, type SshTarget } from "../shared/internal";
 import { checkPrivateKey, passwordExpired, readHostKey, SshError, withConnection, type Exec } from "./client";
-import { foldersOf, sentence, type Product } from "../products";
+import { DEPLOYER, foldersOf, sentence, type Product } from "../products";
 import { composeOf, quote, rootSh, sh } from "./shell";
 
 /** Of what a product asks for, in decimal GB: machines sold as "4 GB" have a little less. */
@@ -154,11 +154,13 @@ export function createOnboarding(): ServerOnboarding {
     },
 
     async stopServer(target, product, publicKey, beforeChange) {
+      // Otherwise the server would go on looking for newer versions (terraform/modules/bootstrap/files/self-update.sh).
+      const withoutUpdates = product.id !== DEPLOYER.id ? "" : "$S systemctl disable --now draftmesh-deployer-update.path draftmesh-deployer-update.timer >/dev/null 2>&1; ";
       // The folder is written before Docker is installed, so an early failure leaves nothing to stop.
       const { code, stdout, stderr } = await withConnection(target, async (exec) => {
         await beforeChange();
         const stopped = await exec(
-          rootSh(`[ -f ${foldersOf(product).install}/docker-compose.yml ] || exit 0; command -v docker >/dev/null 2>&1 || exit 0; ${composeOf(product)} down`),
+          rootSh(`[ -f ${foldersOf(product).install}/docker-compose.yml ] || exit 0; command -v docker >/dev/null 2>&1 || exit 0; ${withoutUpdates}${composeOf(product)} down`),
           { timeoutMs: 180_000 },
         );
         // Last, because a repeated delete signs in with it. A key left behind opens nothing: the app deletes its half.

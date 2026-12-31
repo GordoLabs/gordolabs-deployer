@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { DRAFTMESH } from "../../src/products";
+import { DEPLOYER, DRAFTMESH } from "../../src/products";
 import { createOnboarding } from "../../src/ssh/onboarding";
 import type { Credentials } from "../../src/shared/contract";
 import { DeployError } from "../../src/shared/internal";
@@ -179,6 +179,10 @@ test("stopServer stops the containers, keeps the volumes, and reports a failure"
   // Signing in failed, so nothing was about to change.
   await failure(createOnboarding().stopServer({ ...target, auth: { password: "nope" } }, DRAFTMESH, appKey.publicKey, beforeChange));
   expect(seen).toHaveLength(2);
+
+  expect(server.commands.join("\n")).not.toContain("systemctl");
+  await failure(createOnboarding().stopServer(target, DEPLOYER, appKey.publicKey, beforeChange));
+  expect(server.commands[3]).toMatch(/systemctl disable --now draftmesh-deployer-update\.path draftmesh-deployer-update\.timer .*; \$S docker compose .* down/);
 });
 
 test("a delete takes only the app's own key off the server", async () => {

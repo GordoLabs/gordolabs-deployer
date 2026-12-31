@@ -7,7 +7,7 @@ import type {
   Result, SavedKeys, SettingsInput, SourceView, Stage, TargetId, TargetOptions, UserError,
 } from "../shared/contract";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
-import type { Me } from "../shared/server-contract";
+import type { Me, Updates } from "../shared/server-contract";
 import type { ServerSession } from "./screens/people";
 
 export interface FakeOptions {
@@ -757,7 +757,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
 }
 
 /** The people of a pretend Deployer server, for the same two uses. */
-export function createFakeServer(access: Me["access"] = "owner"): ServerSession & { calls: { method: string; args: unknown[] }[] } {
+export function createFakeServer(access: Me["access"] = "owner", updates: Updates | null = {
+  repository: "https://github.com/GordoLabs/gordolabs-deployer", branch: "main", commit: "a".repeat(40), newest: "a".repeat(40), checkedAt: "2026-01-15T10:00:00.000Z", problem: null, state: "idle",
+}): ServerSession & { calls: { method: string; args: unknown[] }[] } {
   const calls: { method: string; args: unknown[] }[] = [];
   const me: Me = { id: "m1", name: "Ada Example", email: "ada@example.com", access, password: true, secondStep: true };
   let people: Me[] = [
@@ -770,6 +772,7 @@ export function createFakeServer(access: Me["access"] = "owner"): ServerSession 
   return {
     me, calls,
     signOut: () => note("signOut"),
+    reload: () => note("reload"),
     admin: {
       me: async () => me,
       people: async () => ({ people, invites }),
@@ -792,6 +795,16 @@ export function createFakeServer(access: Me["access"] = "owner"): ServerSession 
       async resetSignIn(id) {
         note("resetSignIn", id);
         return { ok: true, value: { link: "https://deploy.example.com/auth/reset?token=example" } };
+      },
+      updates: async () => ({ ok: true, value: updates }),
+      async checkUpdates() {
+        note("checkUpdates");
+        return done;
+      },
+      async updateDeployer(commit) {
+        note("updateDeployer", commit);
+        if (updates) updates = { ...updates, state: "building" };
+        return done;
       },
       security: async () => ({
         ok: true, value: { signIn: "builtin", networks: [], address: "203.0.113.7", proxyUnknown: false, keyApart: false, sessionHours: 12, idleMinutes: 60 },

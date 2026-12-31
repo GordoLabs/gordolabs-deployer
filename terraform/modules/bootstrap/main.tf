@@ -39,6 +39,43 @@ locals {
     { name = "git-token", mode = "0600", content = var.git_token },
   ]
 
+  # The Deployer as a server can replace itself: see files/self-update.sh. DraftMesh's script stays as it is.
+  self_update = local.product == null && var.build_target == "deployer" && var.build_from_git != "" && var.build_branch != ""
+  deployer_compose = yamlencode({
+    services = {
+      draftmesh = {
+        environment = { DRAFTMESH_DEPLOYER_UPDATES = "/update" }
+        volumes = [
+          "${local.data_dir}/update/ask:/update/ask",
+          "${local.data_dir}/update/status:/update/status:ro",
+        ]
+      }
+    }
+  })
+  deployer_bootstrap = join("\n", [
+    split("\n# 4. ", file("${path.module}/files/bootstrap.sh"))[0],
+    "DM_BUILD_FROM_GIT=\"$(bash self-update.sh source)\"",
+    "exec 9> \"$DRAFTMESH_DATA_DIR/update/lock\"",
+    "flock 9",
+    "# 4. ${split("\n# 4. ", file("${path.module}/files/bootstrap.sh"))[1]}",
+    "bash self-update.sh install",
+    "",
+  ])
+  deployer_files = [
+    for f in concat(
+      [for f in local.draftmesh_files : f if !contains(["bootstrap.sh", ".env"], f.name)],
+      [
+        { name = "bootstrap.sh", mode = "0700", content = local.deployer_bootstrap },
+        { name = ".env", mode = "0600", content = "${local.dotenv}DEPLOYER_BRANCH='${var.build_branch}'\n" },
+        # Docker Compose reads it with docker-compose.yml.
+        { name = "docker-compose.override.yml", mode = "0644", content = local.deployer_compose },
+        { name = "self-update.sh", mode = "0700", content = file("${path.module}/files/self-update.sh") },
+      ],
+    ) :
+    # Without the comments: AWS takes no more than 16 KB.
+    f.name == "git-token" || endswith(f.name, "env") ? f : merge(f, { content = replace(f.content, "/(?m)^[ \t]*#[^!].*\n/", "") })
+  ]
+
   # Everything below is for another product. The conditionals keep each part valid while there is none.
   product_dotenv = local.product == null ? "" : join("\n", [
     "DRAFTMESH_DATA_DIR='${local.data_dir}'",
@@ -93,7 +130,7 @@ locals {
     { name = "git-token", mode = "0600", content = var.git_token },
   ]
 
-  files = local.product == null ? local.draftmesh_files : local.product_files
+  files = local.self_update ? local.deployer_files : local.product == null ? local.draftmesh_files : local.product_files
 
   script = join("\n", concat(
     [

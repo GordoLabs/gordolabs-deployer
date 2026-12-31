@@ -98,6 +98,28 @@ describe("another product than DraftMesh", () => {
   });
 });
 
+describe("a Deployer that updates itself", () => {
+  const script = readRepoFile(`${FILES}/self-update.sh`);
+
+  it("is only set up for the Deployer, between steps that main.tf cuts out of bootstrap.sh", () => {
+    expect(moduleMain).toMatch(/self_update = local\.product == null && var\.build_target == "deployer"/);
+    expect(bootstrap.split("\n# 4. ")).toHaveLength(2);
+    expect(bootstrap.split("\n# 4. ")[0]).toContain('install -d -o 1000');
+  });
+
+  it("gives the container no way to Docker, and only one folder to write in", () => {
+    expect(moduleMain).not.toContain("docker.sock");
+    expect(moduleMain).toContain('/update/status:/update/status:ro"');
+    expect(script).toContain('install -d -o 1000 -g 1000 -m 700 "$dir/ask"');
+  });
+
+  it("installs nothing but the newest commit of its branch", () => {
+    expect(script).toContain('if [ "$want" != "$newest" ]; then problem=moved; save idle; exit; fi');
+    expect(script).toContain('docker "${build[@]}" "$repository#$newest"');
+    expect(script.match(/\$want/g)).toHaveLength(1);
+  });
+});
+
 describe("the configurations", () => {
   it("covers three clouds and a server you already have", () => {
     expect(ROOTS).toHaveLength(4);
