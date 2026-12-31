@@ -19,6 +19,8 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
   api: DeployerApi; runner: Runner; view: DeploymentView; form: SettingsInput; errors: FieldErrors; edit: (part: Partial<SettingsInput>) => void;
 }) {
   const { email } = form;
+  const { Name } = whatOf(view);
+  const { required = false, purpose = null } = view.about.email ?? {};
   const saved = view.settings.email;
   // What was typed for one service is still there after a look at the other.
   const [ses, setSes] = useState(email?.kind === "ses" ? email : saved?.kind === "ses" ? saved : NO_SES);
@@ -49,14 +51,14 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
     <>
       <RadioCards
         legend="Email" value={email?.kind ?? "none"} error={errors.email}
-        hint={`${whatOf(view).Name} sends a link to people who forgot their password.`}
+        hint={[purpose, required && `${Name} does not work without email.`].filter(Boolean).join(" ") || undefined}
         onChange={(kind) => {
           // A password typed for one service is never sent to another.
           setPassword("");
           edit({ email: kind === "ses" ? ses : kind === "smtp" ? smtp : null });
         }}
         choices={[
-          { value: "none", title: "No email", text: "People who forget their password can't choose a new one themselves. You can set this up later." },
+          ...(required ? [] : [{ value: "none" as const, title: "No email", text: `${Name} works without it. You can set this up later.` }]),
           { value: "ses", title: "Amazon SES", text: "Sends through your AWS account, wherever the server is." },
           { value: "smtp", title: "Another mail service", text: "Any service that gives you an SMTP server, or your organization's own." },
         ]}

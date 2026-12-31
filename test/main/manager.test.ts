@@ -1,6 +1,7 @@
 import { answerErrors, DRAFTMESH } from "../../src/products";
 import { describe, expect, it, vi } from "vitest";
 import type { Credentials, Result, SettingsInput } from "../../src/shared/contract";
+import { validateSettings } from "../../src/targets";
 import { DeployError, NothingFoundError, type DeploymentRecord } from "../../src/shared/internal";
 import { DEPLOYER_REPOSITORY } from "../../src/shared/release";
 import {
@@ -1529,6 +1530,23 @@ describe("email", () => {
   it("waits for a version that can send", async () => {
     const s = setup([record()], { releaseCommit: NEWER });
     expect(await s.manager.saveSettings("one", withPassword())).toMatchObject({ ok: false, fields: { email: expect.stringContaining("Update it first") } });
+  });
+
+  it("is asked for before an update to a version that requires it", async () => {
+    const answers = { email: "a@example.com" };
+    const s = setup([record({ product: "tracker", definition: TRACKER, repository: TRACKER_REPOSITORY, settings: input({ answers }) })], {
+      releaseCommit: NEWER, validateSettings: (target, given, product) => validateSettings(target, given, product),
+    });
+    s.state.shelved = true;
+    await s.deps.store.setAnswers("one", { password: "a long password" });
+    s.state.tracker = { ...TRACKER, email: { required: true, env: { SMTP_HOST: "{host}" } } };
+    expect(await s.manager.upgrade("one")).toMatchObject({ ok: false, fields: { email: expect.any(String) } });
+    expect(s.runs).toEqual([]);
+    // The page offers the choice now, and the server still runs the old version.
+    expect((await s.view()).about.email).toEqual({ required: true, purpose: null });
+    expect(s.saved.get("one")).toMatchObject({ releaseCommit: COMMIT });
+    expect((await s.manager.saveSettings("one", withPassword({ answers, secretAnswers: { emailPassword: "example" } }))).ok).toBe(true);
+    expect((await s.manager.plan("one")).ok).toBe(true);
   });
 
   it("is not kept for a product that sends none", async () => {

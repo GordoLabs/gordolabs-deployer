@@ -82,6 +82,15 @@ describe("answers", () => {
     expect(() => parseProduct({ ...TRACKER, email: { env: { OWNER_EMAIL: "{from}" } } })).toThrow("two places");
   });
 
+  it("say what email is for, and whether the product needs it", () => {
+    const env = { SMTP_HOST: "{host}" };
+    expect([TRACKER, DEPLOYER].map((product) => infoOf(product).email)).toEqual([null, null]);
+    expect(infoOf(DRAFTMESH).email).toMatchObject({ required: false, purpose: expect.stringContaining("forgot their password") });
+    expect(infoOf(parseProduct({ ...TRACKER, email: { env } })).email).toEqual({ required: false, purpose: null });
+    expect(infoOf(parseProduct({ ...TRACKER, email: { env, required: true, purpose: "News." } })).email).toEqual({ required: true, purpose: "News." });
+    expect(() => parseProduct({ ...TRACKER, email: { env, required: "yes" } })).toThrow("true or false");
+  });
+
   it("that are secret may be saved already", () => {
     expect(answerErrors(TRACKER, input({ answers: good.answers }))).toEqual({});
     expect(missingAnswers(TRACKER, {})).toEqual(["password"]);

@@ -611,6 +611,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
         const answer = type === "password" ? input.secretAnswers?.[question] ?? (view.answered.includes(question) ? "saved" : "") : input.answers[question];
         if (!answer) fields[answerField(question)] = "This needs an answer.";
       }
+      if (view.about.email?.required && !input.email) fields.email = "Choose a mail service.";
       if (view.diskFixed && input.diskGb !== view.settings.diskGb) fields.diskGb = "The disk can't be changed any more.";
       if (Object.keys(fields).length > 0) return fail("Some settings need attention.", "Check the marked fields.", fields);
       const { clientSecret, secretAnswers = {}, ...settings } = input;

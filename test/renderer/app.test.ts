@@ -1443,6 +1443,18 @@ describe("another product", () => {
     expect(document.body.textContent).not.toContain("example password");
   });
 
+  it("does not go on without a mail service for a product that needs one", async () => {
+    const about = { ...fakeView().about, name: "Example Tracker", email: { required: true, purpose: "Tells people about new issues." } };
+    const api = await openView(fakeView({ ...preview("draft"), about }));
+    await heading("Choose how people sign in");
+    expect(document.body.textContent).toContain("Tells people about new issues. Example Tracker does not work without email.");
+    expect(document.body.textContent).not.toContain("forgot");
+    expect(screen.queryByRole("radio", { name: "No email" })).toBeNull();
+    await press("Continue");
+    await screen.findByText("Choose a mail service.");
+    expect((await api.list())[0]!.settings.email).toBeNull();
+  });
+
   it("asks its own questions where DraftMesh asks for the sign-in", async () => {
     const api = await openView(preview("tracker-questions"), { products: [TRACKER] });
     await heading("Review your choices");

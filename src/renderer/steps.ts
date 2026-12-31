@@ -84,6 +84,7 @@ export function firstIncomplete(view: DeploymentView): ConfigStep {
   if (view.credentials === "missing") return "connect";
   if (view.settings.domain === "") return "address";
   if (view.target !== "server" && (view.settings.region === "" || view.settings.size === "")) return "server";
+  if (view.about.email?.required && !view.settings.email) return "signin";
   return "review";
 }
 
