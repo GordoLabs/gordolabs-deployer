@@ -1,7 +1,7 @@
 // Using sign-in details again that the app holds for another deployment.
 import { useEffect, useState } from "react";
 import type { DeployerApi, DnsProviderId, SavedKeys } from "../shared/contract";
-import { Checkbox, RadioCards } from "./ui";
+import { Checkbox, Help, RadioCards } from "./ui";
 
 const DIFFERENT = "";
 const NONE: SavedKeys = { offers: [], sharedWith: [] };
@@ -42,16 +42,22 @@ export function SavedKeyChoice({ saved, account, disabled }: { saved: Saved; acc
   const { offers } = saved;
   if (offers.length === 0) return null;
   return (
-    <RadioCards
-      legend={`Your ${account}`} value={saved.choice} onChange={saved.pick} disabled={disabled}
-      choices={[
-        ...offers.map(({ from, account: name, usedBy }) => ({
-          value: from, title: offers.length > 1 ? `Use the key of ${listed(usedBy)}` : `Use your saved ${account}`,
-          text: [name, offers.length > 1 ? null : `Used by ${listed(usedBy)}`].filter(Boolean).join(". "),
-        })),
-        { value: DIFFERENT, title: "Use a different key", text: "For another account, or to give this server a key of its own." },
-      ]}
-    />
+    <>
+      <RadioCards
+        legend={`Your ${account}`} value={saved.choice} onChange={saved.pick} disabled={disabled}
+        choices={[
+          ...offers.map(({ from, account: name, usedBy }) => ({
+            value: from, title: offers.length > 1 ? `Use the key of ${listed(usedBy)}` : `Use your saved ${account}`,
+            text: [name, offers.length > 1 ? null : `Used by ${listed(usedBy)}`].filter(Boolean).join(". "),
+          })),
+          { value: DIFFERENT, title: "Use a different key", text: "For another account, or to give this server a key of its own." },
+        ]}
+      />
+      <Help question="Should each server have its own key?">
+        <p>One key for all is less work, and right for most people. If you cancel it at the provider, the app can't change any of those servers until you enter a new one. The sites keep running.</p>
+        <p>Use a different key when the servers belong to different accounts, or when you want to be able to cancel one without the others.</p>
+      </Help>
+    </>
   );
 }
 

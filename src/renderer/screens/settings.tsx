@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { answerField, type Question } from "../../shared/contract";
 import type { AppInfo, DeployerApi, DeploymentView, FieldErrors, SettingsInput, SignInSettings, SourceView, TargetOptions, UserError } from "../../shared/contract";
 import { cleanDomain, matchZone, secretIsStale, hasSignInChoice, sizeText, TARGETS, usableSizes, usd, whatOf } from "../steps";
-import { Checkbox, LinkButton, Page, Panel, RadioCards, SelectField, TextField, type PageAction, type Runner } from "../ui";
+import { Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField, type PageAction, type Runner } from "../ui";
 import { Instruction } from "./connect";
 import { DnsChoice, useDnsChoice } from "./dns";
 import { EmailChoice, trimEmail } from "./email";
@@ -82,6 +82,11 @@ export function Address({ api, runner, view, info, form, edit, options, errors, 
         hint={`For example ${example}. Leave out https:// and anything after the name.`}
         onChange={(value) => edit({ domain: value })} onBlur={() => { if (domain !== form.domain) edit({ domain }); }}
       />
+      <Help question="Which address should I use?">
+        <p>If the domain already has a website, put a name in front of it, such as {example}. The website and your email stay as they are.</p>
+        <p>Use the domain by itself only if nothing else is there: whatever people find at that address today would be replaced.</p>
+        <p><b>No domain yet?</b> Buy one first from any company that sells domains. The server needs one for its secure connection, so an IP address is not enough.</p>
+      </Help>
       {errors.dnsZone && <p className="field-error" role="alert">{errors.dnsZone}</p>}
       <Notices options={options} />
       {options.loading ? (
@@ -203,6 +208,11 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
               : "20 GB is a good start. Leave room to grow: you can't change it after the deployment."}
             onChange={(text) => edit({ diskGb: text === "" ? Number.NaN : Number(text) })}
           />
+          <Help question="Which size and disk do I need?">
+            <p><b>Size:</b> More memory (GB) helps when many people use it at the same time. A small size is enough to try it out or for a small team. You can change it later, and the site is then down for a few minutes.</p>
+            <p><b>Disk:</b> It holds {lower(view.about.data)}, and nothing else. If you expect many pictures or other large files, start with more. This can't be changed later.</p>
+            <p>A bigger size or disk costs more every month, whether you use it or not.</p>
+          </Help>
           {view.canSetProject && value.projects && <ProjectField view={view} form={form} edit={edit} options={value} errors={errors} />}
           <details open={errors.name !== undefined || undefined}>
             <summary>Advanced</summary>
@@ -366,6 +376,13 @@ export function SignIn({ api, runner, view, form, edit, errors, saveLabel, back,
           onChange={(text) => { setNetworks(text); edit({ allowedNetworks: text.split(/[\s,]+/).filter(Boolean) }); }}
         />
       )}
+      {deployer && (
+        <Help question="How do I find my network's address?">
+          <p>Ask whoever looks after your office network or VPN for its public internet address. Addresses that start with 10. or 192.168. are only used inside a network and don't work here.</p>
+          <p>Connections at home and on phones often get a new address, which would lock you out. If your organization has a VPN, enter the VPN's address and connect through it.</p>
+          <p>If you do get locked out, change the networks here, in this app, and deploy again.</p>
+        </Help>
+      )}
       {view.about.questions.map((question) => (
         <Answer key={question.id} question={question} view={view} form={form} edit={edit} error={errors[answerField(question.id)]} />
       ))}
@@ -379,6 +396,14 @@ export function SignIn({ api, runner, view, form, edit, errors, saveLabel, back,
           { value: "workos", title: "WorkOS", text: "For larger organizations: SAML sign-in, and access that follows your company directory (SCIM). Needs a WorkOS account." },
         ].filter(({ value }) => (value === "builtin" ? offered.builtin : value === "oidc" ? offered.oidc !== null : offered.workos)) as { value: SignInSettings["kind"]; title: string; text: string; badge?: string }[]}
       />}
+      {choice && (
+        <Help question="Which sign-in should I choose?">
+          {offered.builtin && <p><b>Email and password</b> works right away and needs no other account. {deployer ? "Everyone also enters a code from an authenticator app." : "It suits a small team, or trying things out."}</p>}
+          {offered.oidc !== null && <p><b>Single sign-on</b> suits an organization whose people already have accounts at Microsoft, Google, Okta or a similar provider. They need no new password. You need somebody who may add an application there.</p>}
+          {offered.workos && <p><b>WorkOS</b> is a service between your server and your organization's sign-in. Choose it if your organization asks for SAML{!deployer && ", or wants people who leave the company directory to lose access by themselves"}. WorkOS charges for each such connection.</p>}
+          <p>If you are not sure, keep the first one. You can change it later in the settings.</p>
+        </Help>
+      )}
       {!choice && errors.signIn && <p className="field-error" role="alert">{errors.signIn}</p>}
       {form.signIn.kind === "workos" && (
         <WorkosPanel
@@ -403,6 +428,10 @@ export function SignIn({ api, runner, view, form, edit, errors, saveLabel, back,
             { value: "custom", title: "Custom image", text: "A container image your organization publishes." },
           ]}
         />
+        <Help question="When do I need a custom image?">
+          <p>Almost never. Choose it only if your organization builds and publishes its own container image, for example with changes of its own.</p>
+          <p>The app then offers no updates for this server. To move to another version, you change the image here.</p>
+        </Help>
         {form.image.kind === "custom" && (
           <TextField
             label="Image address" placeholder="registry.example.com/draftmesh:1.2.3" value={image} error={errors.image}

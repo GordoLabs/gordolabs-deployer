@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type ProductId, type ProductInfo, type SourceView, type TargetId } from "../../shared/contract";
 import { nameWhat, TARGETS } from "../steps";
-import { Button, LinkButton, Page, Panel, RadioCards, SelectField, type PageAction, type Runner } from "../ui";
+import { Button, Help, LinkButton, Page, Panel, RadioCards, SelectField, type PageAction, type Runner } from "../ui";
 import { AddHere, CheckForUpdates, LastCheck, type Offer } from "./source";
 
 /** The way to a Deployer that is not on one person's computer. */
@@ -170,6 +170,12 @@ export function Where({ runner, product, initial, environment: before = null, ba
           badge: id === "digitalocean" ? "Simplest" : undefined,
         }))}
       />
+      <Help question="Which one should I choose?">
+        <p><b>You have none of these yet:</b> DigitalOcean. It has the fewest steps, and its price is the same every month.</p>
+        <p><b>Your organization already pays for AWS or Google Cloud:</b> Use that one. The server then sits beside your other systems, on the same bill.</p>
+        <p><b>You already run a Linux server:</b> Use it if the internet can reach it and no other website runs on it. You look after its updates and its firewall yourself.</p>
+        <p>In a cloud, the app creates the server, its disk and its firewall for you, and can delete them again.</p>
+      </Help>
       {product.id !== "deployer" && <EnvironmentField value={environment} onChange={setEnvironment} />}
     </Page>
   );

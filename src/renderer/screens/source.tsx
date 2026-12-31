@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { DeployerApi, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SourceInput, SourceView } from "../../shared/contract";
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY, RELEASE_BRANCH, RELEASE_REPOSITORY } from "../../shared/release";
-import { Button, Checkbox, ErrorPanel, Page, Panel, TextField, useFocusInvalid, useRunner, type Runner } from "../ui";
+import { Button, Checkbox, ErrorPanel, Help, Page, Panel, TextField, useFocusInvalid, useRunner, type Runner } from "../ui";
 
 /** What comes with the Deployer has a public repository to go back to. */
 const PUBLIC: Readonly<Record<ProductId, { name: string; repository: string; branch: string }>> = {
@@ -53,6 +53,11 @@ function SourceFields({ name, repository, branch, token, source, errors, onRepos
         hint={`${source?.token === "saved" && same ? "A token is saved. Leave this empty to keep it. " : ""}Create a fine-grained token on GitHub that may only read the contents of this one repository. Each server you deploy keeps a copy, to download ${name}.`}
         onChange={(value) => onToken(value || undefined)}
       />
+      <Help question="Do I need a token, and how do I create one?" open={errors.token !== undefined}>
+        <p>Not for a public repository, which anyone can open on GitHub without signing in. For a private one:</p>
+        <p>On GitHub, open <b>Settings</b>, <b>Developer settings</b>, <b>Personal access tokens</b>, then <b>Fine-grained tokens</b>, and generate a new one. As the resource owner, choose whoever owns the repository. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick this one. Under permissions, give <b>Contents</b> the access <b>Read-only</b>.</p>
+        <p>An organization may have to approve the token before it works. When it expires, enter a new one here: servers get it with their next update.</p>
+      </Help>
       {source && source.token !== "none" && same && !token && (
         <Checkbox label="Remove the saved token" hint="For a repository that is public now." checked={token === ""} onChange={(remove) => onToken(remove ? "" : undefined)} />
       )}

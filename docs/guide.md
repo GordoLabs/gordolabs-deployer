@@ -62,6 +62,9 @@ is created until you delete it. The app shows a monthly price when the provider 
    installation and the certificate, which takes several minutes, and opens the page where you create the
    owner account.
 
+Where a choice or a detail needs explaining, a question such as **Which one should I choose?** or **Which token do I need?** is next to it.
+Open it to see the answer in place.
+
 While the app checks the plan, deploys, finishes or deletes, each step has a **Show logs** button. It opens the step's
 messages right below it, as they come in, and works on finished and failed steps too. Passwords, tokens, keys and setup links are
 taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.
@@ -80,7 +83,8 @@ step, under **Email**, choose:
   address to send from. [The Amazon SES guide](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/amazon-ses.md) has the steps in AWS.
   Both kinds of SMTP credentials work. For the Mail Manager kind, whose user name starts with `inp-`, the app also asks for the SMTP
   endpoint that AWS shows next to it. That kind needs port 587, which DigitalOcean blocks: for a server there, create the credentials
-  with an IAM user.
+  with an IAM user. AWS access keys don't work here: they are for Amazon's own interface, and the server sends over SMTP.
+  **Which credentials do I need?** in the app says which kind suits your server and where to create it.
 - **Another mail service** for any other SMTP server. DigitalOcean blocks the ports 25, 465 and 587, so a server there needs a
   service that takes another one, often 2525. For Amazon SES with an IAM user's credentials the app uses 2587.
 

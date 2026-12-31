@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { answerField, EMAIL_PASSWORD } from "../../shared/contract";
-import type { DeployerApi, DeploymentView, EmailSettings, FieldErrors, SettingsInput } from "../../shared/contract";
+import type { DeployerApi, DeploymentView, EmailSettings, FieldErrors, SettingsInput, TargetId } from "../../shared/contract";
 import { accountOf, isMailManager, SES_REGIONS } from "../../shared/email";
 import { whatOf } from "../steps";
-import { LinkButton, Panel, RadioCards, SelectField, TextField, type Runner } from "../ui";
+import { Help, LinkButton, Panel, RadioCards, SelectField, TextField, type Runner } from "../ui";
 import { Instruction } from "./connect";
 
 type Ses = Extract<EmailSettings, { kind: "ses" }>;
@@ -18,6 +18,26 @@ export function trimEmail(email: EmailSettings | null): EmailSettings | null {
   if (email.kind === "smtp") return { ...email, username, from, host: email.host.trim().toLowerCase() };
   const { endpoint = "", ...ses } = email;
   return { ...ses, username, from, ...(isMailManager(username) ? { endpoint: endpoint.trim().toLowerCase() } : {}) };
+}
+
+/** Which kind works depends on the ports the server's cloud leaves open. */
+const SES_KIND: Record<TargetId, ReactNode> = {
+  digitalocean: <>For a server at DigitalOcean, choose <b>IAM user</b>. The Mail Manager kind needs a port that DigitalOcean blocks.</>,
+  aws: <>Both work from a server at AWS. AWS recommends <b>Mail Manager</b>.</>,
+  gcp: <>Both work from a server at Google Cloud. AWS recommends <b>Mail Manager</b>.</>,
+  server: <>If you are not sure, choose <b>IAM user</b>. The Mail Manager kind needs port 587, which some hosting companies block.</>,
+};
+
+function SesHelp({ target, open }: { target: TargetId; open: boolean }) {
+  return (
+    <Help question="Which credentials do I need?" open={open}>
+      <p>Amazon SES has two kinds of SMTP credentials. {SES_KIND[target]}</p>
+      <p><b>IAM user:</b> On the SMTP settings page, choose <b>Create SMTP credentials</b>, and the IAM user kind if AWS asks. Keep the suggested name, choose <b>Create user</b> and download the .csv file. The user name has only capital letters and digits.</p>
+      <p><b>Mail Manager:</b> Choose it after <b>Create SMTP credentials</b>, wait until its status is Active, and download the .csv file. The user name starts with inp-, and there is an SMTP endpoint to enter too.</p>
+      <p><b>AWS access keys don't work here.</b> They are for programs that call Amazon's own interface. The server sends through a mail server instead, which wants an SMTP password. An access key ID can look just like an SMTP user name, but its secret access key is not the password.</p>
+      <p><b>Lost the password?</b> AWS can't show it again. Create new credentials, and delete the old ones when nothing uses them.</p>
+    </Help>
+  );
 }
 
 export function EmailChoice({ api, runner, view, form, edit, errors }: {
@@ -79,6 +99,11 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
           { value: "smtp", title: "Another mail service", text: "Any service that gives you an SMTP server, or your organization's own." },
         ]}
       />
+      <Help question="Which mail service should I choose?">
+        <p><b>You have one already:</b> Use it. Many organizations send through a service such as Postmark, Mailgun or SendGrid, or have a mail server of their own. Choose <b>Another mail service</b>.</p>
+        <p><b>You have an AWS account:</b> Amazon SES costs little, and the steps are shown here. AWS has to approve a new account before it can send to everyone, which can take a few days.</p>
+        {!required && <p><b>You are only trying things out:</b> Choose <b>No email</b>, and set it up when more people start to use it.</p>}
+      </Help>
       {email?.kind === "ses" && (
         <Panel title="Your Amazon SES account">
           <LinkButton api={api} link="ses-guide" runner={runner}>Read the Amazon SES guide</LinkButton>
@@ -92,6 +117,7 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
             <Instruction title="Create SMTP credentials">
               <p>On the SMTP settings page, in the same region, create SMTP credentials. AWS shows the password only once.</p>
               <LinkButton api={api} link="ses-smtp" runner={runner}>Open the SMTP settings page</LinkButton>
+              <SesHelp target={view.target} open={Boolean(errors.emailUsername || errors[answerField(EMAIL_PASSWORD)])} />
               {account(email, "The one AWS made with this user name, not an AWS secret access key.")}
             </Instruction>
             <Instruction title="Ask AWS for production access">
@@ -103,6 +129,10 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
       )}
       {email?.kind === "smtp" && (
         <Panel title="Your mail service">
+          <Help question="Where do I find these?">
+            <p>Look for <b>SMTP</b> in your mail service's settings or help pages. It lists the server, the port, and a user name and password. The password is often one made for SMTP, or an API key, not the one you sign in with.</p>
+            <p>For Amazon SES, choose <b>Amazon SES</b> above instead: the app then knows the server and the port.</p>
+          </Help>
           {view.target === "digitalocean" && (
             <p>DigitalOcean blocks the ports 25, 465 and 587. Use another one that your service offers, often 2525.</p>
           )}
