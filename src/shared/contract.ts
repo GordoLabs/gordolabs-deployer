@@ -142,9 +142,10 @@ export interface TargetOptions {
   defaults: { region: string; zone: string; size: string };
   /**
    * The projects in the account; for AWS, the values its Project tag has in the region. `usual`: the one new
-   * things go to by themselves. null: the target has none to choose, or they could not be listed.
+   * things go to by themselves. `problem`: they could not be listed, so there is nothing to choose from. null: the
+   * target has none.
    */
-  projects: { choices: Choice[]; usual: Choice | null } | null;
+  projects: { choices: Choice[]; usual: Choice | null; problem?: UserError } | null;
   /** Problems worth showing that do not stop the user (such as "could not list DNS zones"). */
   notices: string[];
 }

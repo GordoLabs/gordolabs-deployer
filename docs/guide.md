@@ -116,7 +116,7 @@ A project groups what belongs together in your cloud account. It changes nothing
 
 | Where | What the app does |
 |---|---|
-| DigitalOcean | In the server step, choose one of your projects or **Create a new project**. The server, its disk and its fixed address go into it. Unless you choose, they go to your default project |
+| DigitalOcean | At the top of the server step, choose one of your projects or **Create a new project**. The server, its disk and its fixed address go into it. Unless you choose, they go to your default project |
 | AWS | AWS has no projects of its own. In the server step, choose a name other things in the region already use, or a new one. The app puts it on everything it creates, as a tag named `Project`. You can use that tag to make an AWS resource group, or to split the bill |
 | Google Cloud | The key you connect with belongs to a project, and everything goes there. To use another one, or a new one, create the key in that project. What exists can't be moved to another project |
 
@@ -124,7 +124,8 @@ A project groups what belongs together in your cloud account. It changes nothing
 - You can choose another project later: change the settings and deploy. The server keeps running. If you move a DigitalOcean server
   in DigitalOcean's own pages instead, the next deployment moves it back to the project chosen here.
 - If the server works but can't be moved, the app says so and finishes the rest.
-- A DigitalOcean token with custom scopes must allow everything under `project`.
+- A DigitalOcean token with custom scopes must allow everything under `project`. If the app can't see your projects, the server step says why and
+  offers to connect with another token.
 - An AWS server from an older version of the app needs an update in the app before it can have a project.
 
 ### Letting the app write the DNS record

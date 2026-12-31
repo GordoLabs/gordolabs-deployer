@@ -208,7 +208,7 @@ export function mergeSettings(
   };
   // A draft can hold a project of an account that was connected before.
   const { project } = merged;
-  if (project?.id && !view.hasResources && options.projects && !options.projects.choices.some((c) => c.value === project.id)) merged.project = null;
+  if (project?.id && !view.hasResources && options.projects && !options.projects.problem && !options.projects.choices.some((c) => c.value === project.id)) merged.project = null;
   merged.region = pick(merged.region, options.regions, defaults.region);
   merged.zone = options.zones.length > 0 ? pick(merged.zone, options.zones, defaults.zone) : merged.zone;
   const sizes = usableSizes(options.sizes, merged.image, view.about.memoryGb);
