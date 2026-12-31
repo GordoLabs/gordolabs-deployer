@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AppInfo, Credentials, DeployerApi, DeploymentView, FieldErrors, PickedFile } from "../../shared/contract";
 import { ReplaceEverywhere, SavedKeyChoice, useSavedKeys } from "../saved-keys";
 import { TARGETS } from "../steps";
-import { Button, Checkbox, FileField, LinkButton, Page, Panel, RadioCards, TextField, useFocusInvalid, useSay, type PageAction, type Runner } from "../ui";
+import { Button, Checkbox, FileField, Help, LinkButton, Page, Panel, RadioCards, TextField, useFocusInvalid, useSay, type PageAction, type Runner } from "../ui";
 
 interface Secrets {
   token: string;
@@ -229,6 +229,11 @@ export function Connect({ api, runner, view, info, back, onDone }: {
             <Instruction title="Copy the token and paste it here">
               <p>DigitalOcean shows it only once.</p>
               <TextField label="API token" {...secret("token")} />
+              <Help question="Which token do I need?">
+                <p>A personal access token from the <b>API tokens</b> page. Spaces keys are for file storage and don't work here.</p>
+                <p>DigitalOcean asks when the token should expire. After that day the site keeps running, but the app needs a new token before it can change, update or delete the server.</p>
+                <p><b>Lost it?</b> DigitalOcean can't show it again. Generate a new one, and delete the old one when nothing uses it.</p>
+              </Help>
             </Instruction>
           </ol>
         </>
@@ -237,6 +242,12 @@ export function Connect({ api, runner, view, info, back, onDone }: {
       {target === "aws" && (
         <>
           {profiles.length > 0 && <Tabs value={awsKind} onChange={(kind) => { setAwsKind(kind); setErrors({}); }} />}
+          {profiles.length > 0 && (
+            <Help question="Access key or profile?">
+              <p><b>Access key:</b> Works for everyone. You create it in AWS and paste it here.</p>
+              <p><b>Profile:</b> Uses a sign-in to AWS that is already set up on this computer, for example by your IT department. There is nothing to paste. If you don't know what a profile is, use an access key.</p>
+            </Help>
+          )}
           {awsKind === "keys" ? (
             <div {...(profiles.length > 0 ? { role: "tabpanel", id: "aws-panel", "aria-labelledby": "aws-tab-keys" } : {})}>
               <ol className="instructions">
@@ -252,6 +263,11 @@ export function Connect({ api, runner, view, info, back, onDone }: {
                   <p>Open the user, choose <b>Security credentials</b>, then <b>Create access key</b>. AWS shows the secret part only once.</p>
                   <TextField label="Access key ID" {...secret("accessKeyId")} secret={false} />
                   <TextField label="Secret access key" {...secret("secretAccessKey")} />
+                  <Help question="Which access key do I need?">
+                    <p>One of the user you made for the Deployer. Don't use a key of the root user, which is the account's own sign-in: it can do everything, also close the account.</p>
+                    <p>If AWS asks what the key is for, any answer gives you the same key. The user name and password for sending email through Amazon SES are something else and don't work here.</p>
+                    <p><b>Lost the secret part?</b> AWS can't show it again. Create a new access key, and delete the old one when nothing uses it.</p>
+                  </Help>
                   <details>
                     <summary>My access key is temporary</summary>
                     <TextField label="Session token" hint="Comes with temporary access keys. A temporary key must last until the deployment finishes." {...secret("sessionToken")} />
@@ -288,6 +304,11 @@ export function Connect({ api, runner, view, info, back, onDone }: {
           <Instruction title="Download its key and choose the file here">
             <p>Open the service account, choose <b>Keys</b>, <b>Add key</b>, <b>Create new key</b>, then <b>JSON</b>. Your browser downloads a file.</p>
             <FileField label="Key file" fileName={file?.name ?? null} error={errors.file ?? errors.keyFileRef} onPick={() => pick("gcp-key")} disabled={busy} />
+            <Help question="What if Google won't create a key?">
+              <p>Many organizations block keys for service accounts. Ask the administrator of your Google Cloud organization to allow them for this project.</p>
+              <p>The file has to be the JSON kind. P12 files, API keys and OAuth clients don't work here.</p>
+              <p><b>Lost the file?</b> Google can't show it again. Create a new key, and delete the old one when nothing uses it.</p>
+            </Help>
           </Instruction>
         </ol>
       )}
@@ -312,6 +333,11 @@ export function Connect({ api, runner, view, info, back, onDone }: {
             onChange={(kind) => { setAuth(kind); setErrors({}); }}
             choices={[{ value: "password", title: "Password" }, { value: "keyFile", title: "Private key file" }]}
           />
+          <Help question="Where do I find these?">
+            <p>Your hosting company shows the address, the user name and the password or key on the server's page, or sent them when you ordered it. If somebody else runs the server, ask them.</p>
+            <p><b>User name:</b> Often root. Some companies use another one, such as ubuntu, debian or admin.</p>
+            <p><b>Password or key file:</b> Use the one you sign in to the server with now. A key comes as two files: choose the private one, without .pub at the end of its name.</p>
+          </Help>
           {auth === "password" ? (
             <TextField label="Password" hint="Used once and never saved." {...secret("password")} />
           ) : (

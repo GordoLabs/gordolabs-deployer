@@ -1443,6 +1443,47 @@ describe("another product", () => {
     expect(document.body.textContent).not.toContain("example password");
   });
 
+  it("answers the questions a choice raises, and only what fits this server", async () => {
+    const answer = (question: string) => {
+      const box = screen.getByText(question).closest("details")!;
+      expect(box.open).toBe(false);
+      return box.textContent;
+    };
+    await openView(preview("review"));
+    await heading("Check the plan");
+    expect(screen.queryByText("What can I still change after I deploy?")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit server" }));
+    await heading("Choose the server");
+    expect(answer("Which size and disk do I need?")).toContain("This can't be changed later.");
+    await press("Cancel");
+    await press("Edit address");
+    await heading("Choose the web address");
+    expect(answer("Which address should I use?")).toContain("docs.example.com");
+    await press("Cancel");
+    await press("Edit sign-in");
+    expect(answer("Which sign-in should I choose?")).toContain("Single sign-on");
+    await user.click(screen.getByRole("radio", { name: "Single sign-on" }));
+    expect(answer("Which provider do we have?")).toContain("Microsoft Entra ID");
+  });
+
+  it.each([
+    ["digitalocean", "For a server at DigitalOcean, choose IAM user."],
+    ["aws", "Both work from a server at AWS."],
+    ["server", "If you are not sure, choose IAM user."],
+  ] as const)("says which Amazon SES credentials suit a server at %s", async (target, advice) => {
+    await openView(fakeView({ ...preview("tracker-questions"), target, product: "draftmesh", about: fakeView().about, answered: [] }));
+    await heading("Review your choices");
+    await press("Edit email");
+    await user.click(screen.getByRole("radio", { name: "Amazon SES" }));
+    const help = screen.getByText("Which credentials do I need?").closest("details")!;
+    expect(help.open).toBe(false);
+    expect(help.textContent).toContain(advice);
+    expect(help.textContent).toContain("AWS access keys don't work here.");
+    await user.click(screen.getByRole("radio", { name: "Another mail service" }));
+    expect(screen.queryByText("Which credentials do I need?")).toBeNull();
+    screen.getByText("Where do I find these?");
+  });
+
   it("asks for the endpoint of Mail Manager credentials, and only of those", async () => {
     const api = await openView(fakeView({ ...preview("tracker-questions"), product: "draftmesh", about: fakeView().about, answered: [] }));
     await heading("Review your choices");

@@ -6,7 +6,7 @@ import {
 } from "../../shared/contract";
 import { ReplaceEverywhere, SavedKeyChoice, useSavedKeys } from "../saved-keys";
 import { hasProxyCertificate, hostZones } from "../steps";
-import { Button, Checkbox, LinkButton, Panel, RadioCards, SelectField, TextField, useFocusInvalid, useSay, type Runner } from "../ui";
+import { Button, Checkbox, Help, LinkButton, Panel, RadioCards, SelectField, TextField, useFocusInvalid, useSay, type Runner } from "../ui";
 import { Instruction } from "./connect";
 
 interface Base {
@@ -318,6 +318,10 @@ export function DnsChoice({ api, runner, view, info, domain, choice, limit }: Ba
           { value: "self", title: "I add it myself", text: "After you deploy, the app shows the exact record to add. Works with every provider." },
         ]}
       />
+      <Help question="Which one should I choose?">
+        <p><b>Let the app write it</b> if your domain is at one of these companies and you can sign in there. The app then also changes the record when you change the address, and deletes it when you delete the server.</p>
+        <p><b>Add it yourself</b> if your domain is somewhere else, or if another person looks after it. You need one record of the type A. The app shows what to enter, so you can send it to them.</p>
+      </Help>
       {error && !byApp && <p className="field-error" role="alert">{error}</p>}
       {byApp && (
         <Panel title="Where your domain is managed">
@@ -326,6 +330,10 @@ export function DnsChoice({ api, runner, view, info, domain, choice, limit }: Ba
             hint={suggested ? `The name servers of ${domain} belong to ${DNS_NAMES[runs]}.` : "Often the company you bought the domain from."}
             choices={DNS_PROVIDER_IDS.map((id) => ({ value: id, label: DNS_NAMES[id] }))}
           />
+          <Help question="How do I know where my domain is managed?">
+            <p>Usually it is the company that sends you the yearly bill for the domain. But if somebody moved its name servers, for example to Cloudflare, it is the company they were moved to.</p>
+            <p>Not sure? Sign in where you bought the domain and look for its <b>name servers</b>. Their names tell you the company: ns.cloudflare.com is Cloudflare, domaincontrol.com is GoDaddy, awsdns is Amazon Route 53.</p>
+          </Help>
           {provider && runs !== null && runs !== provider && (
             <Panel tone="warn">
               <p>
@@ -367,6 +375,11 @@ export function DnsChoice({ api, runner, view, info, domain, choice, limit }: Ba
                 label="Use Cloudflare's proxy" checked={choice.proxied} onChange={choice.setProxy}
                 hint="Visitors connect to Cloudflare, which filters attacks, and not directly to your server. In Cloudflare, open SSL/TLS for the domain and set the encryption mode to Full (strict): with another mode the site may not open."
               />
+              <Help question="Should I use the proxy?">
+                <p><b>On</b> suits most sites that everyone can reach. Cloudflare hides the server's own address and stops many attacks before they arrive.</p>
+                <p><b>Off</b> is simpler: visitors connect straight to your server. Choose it if people upload large files, because Cloudflare's free plan allows 100 MB for each upload, or if your organization does not want another company to see the traffic.</p>
+                <p>You can change this later in the settings.</p>
+              </Help>
               {choice.proxied && view.canLimitWeb && (
                 <Checkbox
                   label="Only let Cloudflare connect to the server" checked={limit.on} onChange={limit.onChange}

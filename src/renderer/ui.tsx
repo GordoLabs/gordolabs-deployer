@@ -141,6 +141,16 @@ export function Panel({ title, children, tone }: { title?: string; children: Rea
   );
 }
 
+/** Answers a question somebody may have at a choice, in place. `open`: the answer is what they need now, such as after an error. */
+export function Help({ question, open, children }: { question: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details className="help" open={open || undefined}>
+      <summary>{question}</summary>
+      {children}
+    </details>
+  );
+}
+
 export function LinkButton({ api, link, runner, children }: {
   api: DeployerApi; link: LinkId; runner: Runner; children: ReactNode;
 }) {

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { DeployerApi, DeploymentView, FieldErrors, LinkId, SettingsInput, SignInSettings } from "../../shared/contract";
 import { issuerOf, readIssuer, SSO_PROVIDERS, type SsoProvider } from "../../shared/sso";
-import { Checkbox, CopyRow, LinkButton, Panel, SelectField, TextField, type Runner } from "../ui";
+import { Checkbox, CopyRow, Help, LinkButton, Panel, SelectField, TextField, type Runner } from "../ui";
 import { Instruction } from "./connect";
 
 type OidcSettings = Extract<SignInSettings, { kind: "oidc" }>;
@@ -121,6 +121,11 @@ export function SsoPanel({ api, runner, view, form, edit, errors, stale, sso, va
           edit({ clientSecret: undefined });
         }}
       />
+      <Help question="Which provider do we have?">
+        <p>Usually the one behind your work email. With Outlook or Microsoft 365 it is <b>Microsoft Entra ID</b>, once called Azure AD. With Gmail at your own domain it is <b>Google Workspace</b>.</p>
+        <p>If you sign in to work on a page of Okta or Keycloak, choose that one. Otherwise ask your IT department whether your provider supports OpenID Connect, and choose <b>Another provider</b>.</p>
+        <p>You need somebody who may add an application there, often an administrator.</p>
+      </Help>
       {guide && (
         <ol className="instructions" key={sso.provider}>
           <Instruction title={`Create an application ${sso.provider === "other" ? "at your provider" : `in ${guide.title}`}`}>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { DNS_NAMES, type DeployerApi, type DeploymentView, type PlanReview, type TargetOptions } from "../../shared/contract";
 import { hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
-import { Button, CopyRow, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
+import { Button, CopyRow, Help, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
 
 export function Review({ api, runner, view, options, back, onEdit, onPlan, onDeploy }: {
   api: DeployerApi; runner: Runner; view: DeploymentView; options: TargetOptions | null; back?: PageAction;
@@ -25,6 +25,7 @@ export function Review({ api, runner, view, options, back, onEdit, onPlan, onDep
       >
         <Plan api={api} runner={runner} view={view} review={review} />
         <Summary view={view} options={options} onEdit={onEdit} disabled={busy} />
+        {!view.hasResources && <ChangeLater view={view} />}
       </Page>
     );
   }
@@ -37,7 +38,18 @@ export function Review({ api, runner, view, options, back, onEdit, onPlan, onDep
       primary={{ label: "Check the plan", onClick: onPlan, disabled: busy }}
     >
       <Summary view={view} options={options} onEdit={onEdit} disabled={busy} />
+      {!view.hasResources && <ChangeLater view={view} />}
     </Page>
+  );
+}
+
+function ChangeLater({ view }: { view: DeploymentView }) {
+  const cloud = view.target !== "server";
+  return (
+    <Help question="What can I still change after I deploy?">
+      <p><b>Any time:</b> the address{cloud && ", the size"} and everything you chose in the sign-in step. You see the plan again before anything changes.</p>
+      <p><b>Not any more:</b> where it runs{cloud && ", the region, the disk and the name in your account"}. For those, you set up another server.</p>
+    </Help>
   );
 }
 
