@@ -15,7 +15,7 @@ Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 | Path | What it holds |
 |---|---|
 | `src/shared/contract.ts` | The one contract between the window and the main process. |
-| `src/products/` | What the app knows about each product, from a settings file: DraftMesh and the Deployer here, others from their repositories ([the format](docs/products.md)). `catalog.json` lists the ones it offers from the start. |
+| `src/products/` | What the app knows about each product, from a settings file: the built-in ones here, others from their repositories ([the format](docs/products.md)). `catalog.json` lists the ones it offers from the start. |
 | `src/shared/internal.ts` | The interfaces between the main-process modules. |
 | `src/main/` | The Electron main process, the preload script and the deployment manager. |
 | `src/engine/` | The deployment folders and the Terraform runner. |
@@ -24,7 +24,7 @@ Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 | `src/signin/` | What the app sets up at a sign-in provider: the addresses WorkOS needs. |
 | `src/ssh/` | SSH, the checks on an existing server, and the steps after an apply. |
 | `src/renderer/` | The window (React), the same for both editions. `static/index.html` is its page in the app, `static/server.html` on a server. |
-| `src/auth/` | Sign-in for the server edition: accounts, sessions and invitations, in SQLite. It began as a copy of DraftMesh's (draftmesh_oss, commit 026f09e). A security fix in one probably belongs in the other. |
+| `src/auth/` | Sign-in for the server edition: accounts, sessions and invitations, in SQLite. It began as a copy of another product's code, so a security fix may belong in both: see [AGENTS.md](AGENTS.md#traps). |
 | `src/web/` | The server edition: sign-in, administrators, HTTP and its settings. The second step (`password-sign-in.ts`) and the session limits (`session-limits.ts`) wrap `src/auth/` instead of changing it. `updates.ts` asks the machine for a newer version of the server; the machine's side is `self-update.sh` in `terraform/modules/bootstrap/files/`. `src/shared/server-contract.ts` is what it adds to the contract. |
 | `locks/` | The Terraform provider lock files shipped with the app, `<target>.terraform.lock.hcl`. |
 | `build.mjs`, `scripts/` | Bundling, starting and packaging. |
@@ -59,7 +59,7 @@ your own and waits for its first page. `package` does the same with the app it b
 `start` downloads the Electron binary the first time. `pnpm install` does not, and `electron` must stay out of
 pnpm's approved build scripts, because the container image installs the same packages on small servers.
 
-The app was called DraftMesh Deployer first. Its data folder and its entry in the operating system's keychain keep that name
+The app had another name first. Its data folder and its entry in the operating system's keychain keep that one
 (`STORED_NAME` in `src/main/main.ts`, `productName` in `package.json`): with another one, people lose sight of their servers.
 
 The app keeps its deployments in Electron's `userData` folder. To work beside a real installation, set

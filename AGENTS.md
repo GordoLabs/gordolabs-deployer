@@ -33,7 +33,9 @@ Never publish anything: no `npm publish`, `docker push` or release.
 - **The Dockerfile's `FROM … AS deployer` line.** The Deployer looks for it in a repository before it deploys itself from there.
 - **`terraform/` with no `product`** must render the same script to the byte. Another one replaces running servers.
 - **Two repositories.** `RELEASE_REPOSITORY` in `src/shared/release.ts` is DraftMesh's source, `DEPLOYER_REPOSITORY` is this one.
-  `src/auth/` began as a copy of DraftMesh's code, and `terraform/modules/bootstrap/` has a twin there.
+  `src/auth/` began as a copy of DraftMesh's code (commit 026f09e), and `docker-compose.yml`, `Caddyfile` and `bootstrap.sh` in
+  `terraform/modules/bootstrap/files/` have a twin there. A fix in one, above all a security fix, probably belongs in the other.
+- **The docs are about any product.** Name DraftMesh in them only where something is true of that product alone, such as its data folder.
 - **The product file format is public.** Other people write `deployer.json`: `parseProduct` checks every value before it reaches a
   script or a page, and [docs/products.md](docs/products.md) describes it.
 - **`electron` stays out of pnpm's approved build scripts.** Small servers install these packages too, to build the image.
