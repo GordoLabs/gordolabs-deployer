@@ -5,5 +5,12 @@
     "summary": "Report issues, set their priority, assign them and follow them to done.",
     "repository": "https://github.com/GordoLabs/issue-tracker",
     "branch": "main"
+  },
+  {
+    "id": "documenso",
+    "name": "Documenso",
+    "summary": "Send documents for signature and keep the signed copies on your own server.",
+    "repository": "https://github.com/GordoLabs/deployer-documenso",
+    "branch": "main"
   }
 ]
