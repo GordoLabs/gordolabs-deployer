@@ -387,6 +387,7 @@ providers), and to GitHub or your GitHub Enterprise server. It also needs outgoi
 | `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` | empty | The email address of someone who can't sign in any more. Each start prints a link that sets a new password. |
 | `DRAFTMESH_DEPLOYER_REPOSITORY`, `DRAFTMESH_DEPLOYER_BRANCH` | `draftmesh_oss`, `main` | Where DraftMesh comes from until somebody chooses another source in the Deployer. |
 | `DRAFTMESH_DEPLOYER_KEY_FILE` | `secret.key` in the data folder | A file with 32 random bytes in base64, which saved credentials, SSH keys and Terraform state are encrypted with. |
+| `DRAFTMESH_DEPLOYER_NEW_KEY` | `false` | `true` starts the server with another key although records here were encrypted with an earlier one. Those stay unreadable. Only for a key that is [lost for good](#if-the-key-is-lost); remove it afterwards. |
 | `DRAFTMESH_PORT` | `4400` | The port it listens on. |
 
 #### Sign-in settings
@@ -420,11 +421,25 @@ Whoever controls this server controls every server in it.
 - **Back up the data folder** (`/data`, or `/var/lib/draftmesh/data` on a server the app made). Without it, nothing can update or delete your deployments for you.
 - **Keep the key elsewhere** if you can: mount it from your secret store and name it in `DRAFTMESH_DEPLOYER_KEY_FILE`. Then a backup of
   the data alone reveals none of this.
-- **Back up the key file too, apart from the data.** Without it, the SSH keys and the Terraform state can't be read, and nothing can update or delete your deployments for you. The
-  authenticators stop working as well: sign in with a recovery code, then set up a new one.
+- **Save a recovery copy of the key, apart from the data.** Without the key, the SSH keys and the Terraform state can't be read, and nothing can update or delete your deployments for you.
+  An owner finds it on the **Administrators** page under **Recovery copy of the key**: show it, save it in a password manager, and paste it back to confirm. The activity log
+  shows who did. A key in a file of your own is not shown there; copy that file.
 - **A server from before SSH keys and state were encrypted** encrypts them ten minutes after it starts with the new version, or when it next works on a deployment. Versions before that can't read them, so don't go back to one.
 - **When an administrator leaves,** take their access away, which signs them out at once, and replace the cloud keys they knew.
 - **Deployments are not shared** between the app and a server. Each one is managed in one place, and can [move from the app to a server](#move-a-deployment-from-the-app) once.
+
+#### If the key is lost
+
+If the Deployer still runs, don't restart it: it has the key in memory. An owner can still save a recovery copy.
+
+A server whose key file is missing, or holds another key than its records were encrypted with, does not start, and its output says why. Your sites keep running. To get it back:
+
+1. Put the recovery copy, one line of text, into the key file: `secret.key` in the data folder, or the file that `DRAFTMESH_DEPLOYER_KEY_FILE` names. A backup of the file does as well.
+2. Start the server again.
+
+If there is no copy, start it once with `DRAFTMESH_DEPLOYER_NEW_KEY` set to `true`, then remove the setting. The accounts and the list of deployments are still there. Sign in with a
+recovery code, set up a new authenticator, and enter cloud keys and other secrets again. The SSH keys and the Terraform state of your deployments stay unreadable, so change or
+delete those servers at the provider. Nothing in the app sets this for a server that it made.
 
 ### Harden it
 
@@ -443,7 +458,7 @@ ones that the Deployer can check itself.
 5. **Give it narrow cloud keys.** Use a separate cloud account or project for what it manages, and a key that can do only what the Deployer needs. Then a
    break-in ends there. Replace the keys regularly, and set a budget alert at the provider.
 6. **Watch it from outside.** Send the container's output to your log system. Alert on `"action":"signIn","ok":false` in numbers, on any
-   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
+   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
    cloud provider's own audit log too: whoever takes over this server can change its log, but not that one.
 7. **Protect the machine.** Nothing else should run on it. Limit who can sign in to it, encrypt its disk, and install updates of the system, the container
    and the Deployer soon after they appear.

@@ -15,6 +15,7 @@ import type { DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
 import { GRANTS, type AdminCall, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
 import { visitor, type ActivityLog } from "./activity";
+import type { ServerKey } from "./key";
 import type { Moves } from "./moves";
 import { mayDeploy, type People } from "./people";
 import { unattended } from "./session-limits";
@@ -56,11 +57,12 @@ export interface FrontOptions {
   uploads: Uploads;
   updater: Updater;
   moves: Moves;
+  key: Pick<ServerKey, "apart" | "copied" | "copy" | "confirm">;
   activity: ActivityLog;
   assetsDir: string;
   publicOrigin(): string;
   allowedNetworks: string[];
-  security: Omit<Security, "address" | "proxyUnknown">;
+  security: Omit<Security, "address" | "proxyUnknown" | "keyApart" | "keyCopied">;
   trustedProxy: boolean;
   /** Runs a call and collects the address it wants opened. */
   opening<T>(work: () => Promise<T>): Promise<{ value: T; url: string | null }>;
@@ -94,7 +96,7 @@ export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers"
 };
 
 export function createFront(opts: FrontOptions): Front {
-  const { calls, provider, people, uploads, updater, moves, activity, log, now } = opts;
+  const { calls, provider, people, uploads, updater, moves, key, activity, log, now } = opts;
   const inNetwork = opts.allowedNetworks.length > 0 ? networkCheck(opts.allowedNetworks) : () => true;
   const listeners = new Set<{ res: ServerResponse; who: AuthenticatedMember; timer: NodeJS.Timeout }>();
   const links = new Map<string, { url: string; memberId: string; until: number }>();
@@ -191,8 +193,10 @@ export function createFront(opts: FrontOptions): Front {
     switch (name as AdminCall) {
       case "people": return run(null, () => people.view());
       case "security": return run(null, async () => ({
-        ok: true, value: { ...opts.security, address: clientAddress(req, opts.trustedProxy), proxyUnknown: fromUnknownProxy(req, opts.trustedProxy) } satisfies Security,
+        ok: true, value: { ...opts.security, keyApart: key.apart, keyCopied: key.copied(), address: clientAddress(req, opts.trustedProxy), proxyUnknown: fromUnknownProxy(req, opts.trustedProxy) } satisfies Security,
       }));
+      case "copyKey": return run(null, async () => key.copy());
+      case "confirmKey": return run(null, async () => key.confirm(id));
       case "updates": return run(null, async () => ({ ok: true, value: updater.view() }));
       case "checkUpdates": return run(null, async () => updater.check());
       case "updateDeployer": return run(id.slice(0, 7), async () => updater.install(id));

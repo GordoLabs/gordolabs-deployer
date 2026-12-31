@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -252,6 +252,35 @@ describe("a Deployer server", () => {
     expect((await ada.post("call/list")).status).toBe(200);
     expect(calls.filter(([name]) => name === "apply")).toHaveLength(1);
     expect((await ada.post("admin/activity")).value).toEqual(expect.arrayContaining([expect.objectContaining({ who: "ada@example.com", action: "updateDeployer", about: "bbbbbbb", ok: true })]));
+  });
+
+  it("gives its key to owners only, and knows when one has a copy", async () => {
+    const origin = await start();
+    const ada = await owner(origin);
+    const bo = await invited(origin, ada);
+    const saved = readFileSync(join(dir, "data/secret.key"), "utf8").trim();
+    for (const name of ["copyKey", "confirmKey"]) {
+      expect((await bo.post(`admin/${name}`, [saved])).value.ok).toBe(false);
+      expect((await new Person(origin).post(`admin/${name}`, [saved])).status).toBe(401);
+    }
+    const copied = async () => (await ada.post("admin/security")).value.value.keyCopied;
+    expect((await ada.post("admin/copyKey")).value).toEqual({ ok: true, value: { key: saved } });
+    expect((await ada.post("admin/confirmKey", [Buffer.alloc(32).toString("base64")])).value).toMatchObject({ ok: false, fields: { key: expect.any(String) } });
+    expect(await copied()).toBe(false);
+    expect((await ada.post("admin/confirmKey", [` ${saved}\n`])).value).toEqual({ ok: true, value: null });
+    expect(await copied()).toBe(true);
+    expect(readFileSync(join(dir, "data/activity.log"), "utf8")).toContain('"action":"copyKey"');
+    expect(readFileSync(join(dir, "data/activity.log"), "utf8") + lines.join("\n")).not.toContain(saved);
+  });
+
+  it("does not make a new key beside the records of an old one", async () => {
+    await start();
+    await running!.close();
+    running = null;
+    rmSync(join(dir, "data/secret.key"));
+    await expect(start()).rejects.toThrow(/secret\.key is missing/);
+    expect(existsSync(join(dir, "data/secret.key"))).toBe(false);
+    await start({ DRAFTMESH_DEPLOYER_NEW_KEY: "true" });
   });
 
   it("holds an uploaded key file until the call that uses it", async () => {

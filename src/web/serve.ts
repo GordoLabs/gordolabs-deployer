@@ -10,9 +10,9 @@ import { startSessionSweep } from "../auth/session-sweep";
 import type { Host } from "../main/build-manager";
 import type { Manager } from "../main/manager";
 import { createActivityLog } from "./activity";
-import { createBox, readKey } from "./box";
 import type { WebConfig } from "./config";
 import { createFront, type Front } from "./front";
+import { openKey } from "./key";
 import { createMoves } from "./moves";
 import { createPeople, PRODUCT } from "./people";
 import { createProvider, type Provider } from "./provider";
@@ -48,7 +48,8 @@ export interface Running {
 
 export async function serve(config: WebConfig, { buildManager, assetsDir, log, now = Date.now }: ServeOptions): Promise<Running> {
   mkdirSync(config.data, { recursive: true, mode: 0o700 });
-  const box = createBox(readKey(config.keyFile ?? join(config.data, "secret.key"), config.keyFile === null));
+  const key = openKey(config, now);
+  const { box } = key;
   const activity = createActivityLog(join(config.data, "activity.log"), log, () => new Date(now()));
   const builtin = config.auth.kind === "builtin";
   /** What the sign-in writes down for itself, in the words of the activity log. */
@@ -101,11 +102,11 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     onEvent: (action, about, ok) => activity.add({ who: "app", action, about, ok }),
   });
   front = createFront({
-    calls: manager, moves, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
+    calls: manager, moves, key, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
     security: {
-      signIn: config.auth.kind, networks: config.allowedNetworks, keyApart: config.keyFile !== null,
+      signIn: config.auth.kind, networks: config.allowedNetworks,
       sessionHours: config.session.hours, idleMinutes: config.session.idleMinutes,
     },
     async opening(work) {

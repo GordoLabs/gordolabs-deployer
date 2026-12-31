@@ -1803,10 +1803,27 @@ describe("on a Deployer server", () => {
     expect(screen.getByText(/Right password, wrong code/).closest("li")!.textContent).toContain("from 198.51.100.4");
   });
 
+  it("gives an owner a recovery copy of the key, and checks that it was saved", async () => {
+    const { server } = openServer();
+    await press("Administrators");
+    await screen.findByText("Nobody has a recovery copy of the key");
+    expect(document.body.textContent).not.toContain("example-key");
+    await press("Show the key");
+    await screen.findByText("example-key");
+    await user.type(screen.getByLabelText("Your saved copy"), "example");
+    await press("Confirm the copy");
+    await screen.findByText("This is not the key.");
+    await user.type(screen.getByLabelText("Your saved copy"), "-key");
+    await press("Confirm the copy");
+    await screen.findByText("An owner has a recovery copy of the key");
+    expect(document.body.textContent).not.toContain("example-key");
+    expect(server.calls.map(({ method }) => method)).toEqual(["copyKey", "confirmKey", "confirmKey"]);
+  });
+
   it("counts what is done, and says what it can't know", () => {
     const people = ["a", "b"].map((id) => ({ id, name: id, email: null, access: "owner" as const, password: false, secondStep: null }));
-    const checks = checksOf({ signIn: "oidc", networks: ["203.0.113.0/24"], address: null, proxyUnknown: true, keyApart: true, sessionHours: 12, idleMinutes: 60 }, people);
-    expect(checks.map(({ done }) => done)).toEqual([false, true, null, true, true, true]);
+    const checks = checksOf({ signIn: "oidc", networks: ["203.0.113.0/24"], address: null, proxyUnknown: true, keyApart: true, keyCopied: false, sessionHours: 12, idleMinutes: 60 }, people);
+    expect(checks.map(({ done }) => done)).toEqual([false, true, null, true, true, null, true]);
   });
 
   it("offers an owner a newer version of itself, and loads its pages when it runs", async () => {

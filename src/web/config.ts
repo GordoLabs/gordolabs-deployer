@@ -29,6 +29,8 @@ export interface WebConfig {
   data: string;
   /** Holds the key that saved credentials are encrypted with. null: a file of its own in `data`. */
   keyFile: string | null;
+  /** The key is lost for good: start with another one, although records here can't be read with it. */
+  newKey: boolean;
   source: { repository: string; branch: string };
   auth: Auth;
   /** How long a sign-in lasts at most, and without anybody doing anything. */
@@ -87,6 +89,7 @@ export function readConfig(env: NodeJS.ProcessEnv, cwd: string): WebConfig {
     trustedProxy: flag("DRAFTMESH_TRUSTED_PROXY"),
     data: resolve(cwd, text("DRAFTMESH_DEPLOYER_DATA") ?? "."),
     keyFile: keyFile && resolve(cwd, keyFile),
+    newKey: flag("DRAFTMESH_DEPLOYER_NEW_KEY"),
     source: { repository, branch: text("DRAFTMESH_DEPLOYER_BRANCH") ?? RELEASE_BRANCH },
     auth: readAuth(env, text("DRAFTMESH_AUTH_PROVIDER") ?? "builtin"),
     session: { hours: whole("DRAFTMESH_DEPLOYER_SESSION_HOURS", 12, 1, 168), idleMinutes: whole("DRAFTMESH_DEPLOYER_IDLE_MINUTES", 60, 5, 1440) },

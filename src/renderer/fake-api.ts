@@ -801,6 +801,7 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
   ];
   let invites = [{ id: "i1", email: "di@example.com", expiresAt: "2026-02-01T10:00:00.000Z" }];
   let arrivals: Arrival[] = [{ id: "a1", domain: "wiki.example.com", product: "DraftMesh", target: "digitalocean", address: "203.0.113.50", at: "2026-01-15T10:00:00.000Z" }];
+  let keyCopied = false;
   const note = (method: string, ...args: unknown[]): void => void calls.push({ method, args });
   return {
     me, calls,
@@ -855,8 +856,18 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
         return done;
       },
       security: async () => ({
-        ok: true, value: { signIn: "builtin", networks: [], address: "203.0.113.7", proxyUnknown: false, keyApart: false, sessionHours: 12, idleMinutes: 60 },
+        ok: true, value: { signIn: "builtin", networks: [], address: "203.0.113.7", proxyUnknown: false, keyApart: false, keyCopied, sessionHours: 12, idleMinutes: 60 },
       }),
+      async copyKey() {
+        note("copyKey");
+        return { ok: true, value: { key: "example-key" } };
+      },
+      async confirmKey(key) {
+        note("confirmKey", key);
+        if (key !== "example-key") return fail("This is not the key of this server.", "Copy it again.", { key: "This is not the key." });
+        keyCopied = true;
+        return done;
+      },
       activity: async () => [
         { at: "2026-01-15T10:25:00.000Z", who: "bo@example.com", action: "enterCode", about: null, ok: false, from: "198.51.100.4" },
         { at: "2026-01-15T10:20:00.000Z", who: "bo@example.com", action: "apply", about: "docs.example.com", ok: true },

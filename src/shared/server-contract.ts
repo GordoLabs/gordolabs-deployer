@@ -51,6 +51,8 @@ export interface Security {
   proxyUnknown: boolean;
   /** The key for saved credentials is kept outside the data folder. */
   keyApart: boolean;
+  /** An owner has shown that they have a copy of the key. Says nothing about a key that is kept apart. */
+  keyCopied: boolean;
   sessionHours: number;
   idleMinutes: number;
 }
@@ -97,6 +99,10 @@ export interface AdminApi {
   /** Ends a person's password, authenticator and sessions, and makes a link to choose new ones. It is shown once. */
   resetSignIn(id: string): Promise<Result<{ link: string }>>;
   security(): Promise<Result<Security>>;
+  /** The key that everything here is encrypted with, for an owner to keep somewhere else. */
+  copyKey(): Promise<Result<{ key: string }>>;
+  /** Takes what the owner saved, to be sure that it is the key. */
+  confirmKey(key: string): Promise<Result<null>>;
   /** null: this server can't update itself. */
   updates(): Promise<Result<Updates | null>>;
   checkUpdates(): Promise<Result<null>>;
