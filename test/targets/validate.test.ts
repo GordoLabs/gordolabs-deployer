@@ -230,6 +230,20 @@ describe("email", () => {
     expect(wrong(smtp(), "k".repeat(40))).toEqual([]);
   });
 
+  it("takes the Mail Manager credentials of Amazon SES, which work only at their own endpoint", () => {
+    const endpoint = "example123.fips.wmjb.mail-manager-smtp.amazonaws.com";
+    const username = "inp-0123456789abcdef01234567";
+    expect(wrong(ses({ username, endpoint }), "Aa1!" + "k".repeat(36))).toEqual([]);
+    // The person may have chosen this one, so it can look like anything.
+    expect(wrong(ses({ username, endpoint }), "k".repeat(40))).toEqual([]);
+    expect(wrong(ses({ username }))).toEqual(["emailEndpoint"]);
+    expect(wrong(ses({ username, endpoint: "mail-manager-smtp.amazonaws.com.example.com" }))).toEqual(["emailEndpoint"]);
+    expect(wrong(ses({ username: "inp-", endpoint }))).toEqual(["emailUsername"]);
+    expect(sent(ses({ username, endpoint }))).toMatchObject({
+      DRAFTMESH_EMAIL_HOST: endpoint, DRAFTMESH_EMAIL_PORT: "587", DRAFTMESH_EMAIL_SECURITY: "starttls", DRAFTMESH_EMAIL_USERNAME: username,
+    });
+  });
+
   it("gives the server its settings, on a port that clouds leave open", () => {
     expect(sent(null)).toEqual({});
     expect(sent(ses())).toEqual({

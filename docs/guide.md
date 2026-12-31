@@ -78,8 +78,11 @@ step, under **Email**, choose:
 
 - **Amazon SES** to send through an AWS account, wherever the server is. The app asks for the region, SMTP credentials and the
   address to send from. [The Amazon SES guide](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/amazon-ses.md) has the steps in AWS.
+  Both kinds of SMTP credentials work. For the Mail Manager kind, whose user name starts with `inp-`, the app also asks for the SMTP
+  endpoint that AWS shows next to it. That kind needs port 587, which DigitalOcean blocks: for a server there, create the credentials
+  with an IAM user.
 - **Another mail service** for any other SMTP server. DigitalOcean blocks the ports 25, 465 and 587, so a server there needs a
-  service that takes another one, often 2525. For Amazon SES the app uses 2587.
+  service that takes another one, often 2525. For Amazon SES with an IAM user's credentials the app uses 2587.
 
 Another product says itself what it sends. If it does not work without email, the app asks for a mail service before it deploys.
 

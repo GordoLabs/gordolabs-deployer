@@ -123,7 +123,7 @@ const settings: Check<SettingsInput> = obj({
   answers: record(20, question, text),
   email: any(
     none,
-    obj({ kind: oneOf("ses"), region: text, username: text, from: text }),
+    obj({ kind: oneOf("ses"), region: text, username: text, from: text, endpoint: optional(text) }),
     obj({ kind: oneOf("smtp"), host: text, port: num, security: oneOf("starttls", "tls"), username: text, from: text }),
   ),
   clientSecret: optional(secret),
