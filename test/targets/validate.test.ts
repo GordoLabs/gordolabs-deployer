@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { SettingsInput, SignInSettings } from "../../src/shared/contract";
+import type { EmailSettings, SettingsInput, SignInSettings } from "../../src/shared/contract";
 import { extraEnv, listAwsProfiles, validateSettings } from "../../src/targets/index";
 import { settings } from "./helpers";
 
@@ -194,4 +194,43 @@ it("takes a project name that the provider takes", () => {
   expect(errorOf("digitalocean", "R&D")).toBeUndefined();
   expect(errorOf("aws", "R&D")).toContain("only letters");
   expect(validateSettings("digitalocean", settings())).not.toHaveProperty("project");
+});
+
+describe("email", () => {
+  const ses = (over: object = {}): EmailSettings => ({ kind: "ses", region: "us-east-1", username: "AKIAEXAMPLEEXAMPLE00", from: "Docs <docs@example.com>", ...over });
+  const smtp = (over: object = {}): EmailSettings => ({ kind: "smtp", host: "smtp.example.com", port: 2525, security: "starttls", username: "docs", from: "docs@example.com", ...over });
+  const wrong = (email: EmailSettings, password?: string) =>
+    Object.keys(validateSettings("server", settings({ email, ...(password ? { secretAnswers: { emailPassword: password } } : {}) })));
+  const sent = (email: EmailSettings | null) =>
+    extraEnv({ product: "draftmesh", definition: null, repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main", settings: settings({ email }) }, undefined, { emailPassword: "example" });
+
+  it("accepts good settings and marks the field that is wrong", () => {
+    expect(wrong(ses())).toEqual([]);
+    expect(wrong(ses({ from: "docs@example.com" }), "B".repeat(44))).toEqual([]);
+    expect(wrong(ses({ region: "mars-1" }))).toEqual(["emailRegion"]);
+    expect(wrong(ses({ username: "docs@example.com" }))).toEqual(["emailUsername"]);
+    expect(wrong(ses({ from: "Docs" }))).toEqual(["emailFrom"]);
+    expect(wrong(ses({ from: "O'Hara <docs@example.com>" }))).toEqual(["emailFrom"]);
+    expect(wrong(smtp({ username: "" }))).toEqual([]);
+    expect(wrong(smtp({ host: "smtp://smtp.example.com" }))).toEqual(["emailHost"]);
+    expect(wrong(smtp({ port: 70000 }))).toEqual(["emailPort"]);
+    expect(wrong(smtp(), "it's")).toEqual(["answer.emailPassword"]);
+  });
+
+  it("notices an AWS secret access key, which Amazon SES would refuse", () => {
+    expect(wrong(ses(), "k".repeat(40))).toEqual(["answer.emailPassword"]);
+    expect(wrong(smtp(), "k".repeat(40))).toEqual([]);
+  });
+
+  it("gives the server its settings, on a port that clouds leave open", () => {
+    expect(sent(null)).toEqual({});
+    expect(sent(ses())).toEqual({
+      DRAFTMESH_EMAIL_HOST: "email-smtp.us-east-1.amazonaws.com", DRAFTMESH_EMAIL_PORT: "2587", DRAFTMESH_EMAIL_SECURITY: "starttls",
+      DRAFTMESH_EMAIL_USERNAME: "AKIAEXAMPLEEXAMPLE00", DRAFTMESH_EMAIL_PASSWORD: "example", DRAFTMESH_EMAIL_FROM: "Docs <docs@example.com>",
+    });
+    // DraftMesh refuses a password without a user name.
+    expect(sent(smtp({ username: "" }))).toEqual({
+      DRAFTMESH_EMAIL_HOST: "smtp.example.com", DRAFTMESH_EMAIL_PORT: "2525", DRAFTMESH_EMAIL_SECURITY: "starttls", DRAFTMESH_EMAIL_FROM: "docs@example.com",
+    });
+  });
 });

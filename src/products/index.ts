@@ -2,7 +2,8 @@
 // Deployer itself are beside this one. Any other product keeps its own in its repository, as deployer.json, where
 // somebody else writes it: every value is checked here before it reaches a page, a script or a server.
 // The format is described in docs/products.md.
-import { answerField, type DeploymentSettings, type FieldErrors, type ListedProduct, type ProductInfo, type Question, type SettingsInput } from "../shared/contract";
+import { answerField, EMAIL_PASSWORD, type DeploymentSettings, type FieldErrors, type ListedProduct, type ProductInfo, type Question, type SettingsInput } from "../shared/contract";
+import { smtpOf } from "../shared/email";
 import catalogFile from "./catalog.json";
 import deployerFile from "./deployer.json";
 import draftmeshFile from "./draftmesh.json";
@@ -42,6 +43,8 @@ export interface Product {
     oidc?: { redirect: string; env: Env };
     workos?: { redirect: string; signOut: string; ai?: string; env: Env };
   };
+  /** It can send email through a mail service. */
+  email?: { env: Env };
   questions: Question[];
 }
 
@@ -52,6 +55,7 @@ const PLACEHOLDERS = {
   env: ["repository", "branch", "networks", "domain"],
   oidc: ["issuer", "clientId", "clientSecret", "name"],
   workos: ["clientId", "clientSecret", "organizationId", "joinRole", "authkitDomain", "name"],
+  email: ["host", "port", "security", "username", "password", "from"],
 } as const;
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -162,6 +166,7 @@ export function parseProduct(value: unknown): Product {
         redirect: urlPath, signOut: urlPath, ai: maybe(urlPath), env: envOf(PLACEHOLDERS.workos),
       })),
     })),
+    email: (e, at) => (e === undefined ? undefined : shape<NonNullable<Product["email"]>>(e, at, { env: envOf(PLACEHOLDERS.email) })),
     questions: listOf(20, question),
   });
   const { signIn, questions } = product;
@@ -170,8 +175,9 @@ export function parseProduct(value: unknown): Product {
   const twice = (names: string[]): string | undefined => names.find((name, i) => names.indexOf(name) !== i);
   const id = twice(questions.map((q) => q.id));
   if (id) wrong("questions", `has two questions with the id ${id}`);
+  if (product.email && questions.some((q) => q.id === EMAIL_PASSWORD)) wrong("questions", `may not use the id ${EMAIL_PASSWORD}: the Deployer asks for that itself`);
   const generated = product.install.compose === undefined ? [] : product.install.generate;
-  const always = [...questions.map((q) => q.env), ...generated, ...Object.keys(product.env)];
+  const always = [...questions.map((q) => q.env), ...generated, ...Object.keys(product.env), ...Object.keys(product.email?.env ?? {})];
   const name = [signIn.oidc, signIn.workos].map((way) => twice([...always, ...Object.keys(way?.env ?? {})])).find(Boolean);
   if (name) wrong(MANIFEST, `sets ${name} in two places`);
   return product;
@@ -215,7 +221,7 @@ const opensFrom = ({ env }: Product): boolean => Object.values(env).some((templa
 /** What the pages may know. */
 export const infoOf = (product: Product): ProductInfo => ({
   id: product.id, name: product.name, summary: product.summary, data: product.data, exampleDomain: product.exampleDomain, memoryGb: product.memoryGb,
-  ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions,
+  ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions, email: product.email !== undefined,
   signIn: { builtin: product.signIn.builtin, oidc: product.signIn.oidc?.redirect ?? null, workos: product.signIn.workos !== undefined, workosAi: product.signIn.workos?.ai !== undefined },
   dataFolder: foldersOf(product).data,
 });
@@ -232,7 +238,7 @@ export function envFor(
   product: Product, { settings, repository, branch }: { settings: DeploymentSettings; repository: string; branch: string },
   clientSecret: string | undefined, secretAnswers: Record<string, string>,
 ): Env {
-  const { signIn, allowedNetworks, domain } = settings;
+  const { signIn, allowedNetworks, domain, email } = settings;
   const answers = Object.fromEntries(product.questions.flatMap(({ id, env, type }) => {
     const answer = (type === "password" ? secretAnswers : settings.answers)[id];
     return answer ? [[env, answer]] : [];
@@ -240,6 +246,7 @@ export function envFor(
   return {
     ...fill(product.env, { repository, branch, networks: allowedNetworks.join(","), domain }),
     ...answers,
+    ...(email ? fill(product.email?.env ?? {}, smtpOf(email, secretAnswers[EMAIL_PASSWORD])) : {}),
     ...(signIn.kind === "oidc" ? fill(product.signIn.oidc?.env ?? {}, { ...signIn, name: signIn.name.trim(), clientSecret })
       : signIn.kind === "workos" ? fill(product.signIn.workos?.env ?? {}, { ...signIn, name: signIn.name.trim(), clientSecret, joinRole: signIn.organizationId && signIn.joinRole })
         : {}),

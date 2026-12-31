@@ -54,6 +54,7 @@ is created until you delete it. The app shows a monthly price when the provider 
 5. **Sign-in.** Email and password, your own identity provider (OpenID Connect), or
    [WorkOS](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/workos.md). For WorkOS, the app adds the server's redirect addresses to your WorkOS
    environment when you deploy. It never removes one, also not when you change the address or delete the server.
+   Here you also choose how the server sends email; see [Sending email](#sending-email).
 6. **Review.** What will be created, changed or removed. No server has been created or changed up to here,
    and none is until you agree.
 7. **Deploy.** The app creates the server.
@@ -69,6 +70,19 @@ Later, the same window can change the settings, open or close SSH on a cloud ser
 newest DraftMesh in [the repository you chose](#choosing-where-a-product-comes-from), or delete it. Deleting removes the documents too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with your documents in it, and charges for it until you
 delete it in the AWS console. On a server you already have, the app stops DraftMesh and leaves the documents where they are.
+
+### Sending email
+
+DraftMesh emails a link to people who forgot their password. Without a mail service that link is not offered. In the sign-in
+step, under **Email**, choose:
+
+- **Amazon SES** to send through an AWS account, wherever the server is. The app asks for the region, SMTP credentials and the
+  address to send from. [The Amazon SES guide](https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/amazon-ses.md) has the steps in AWS.
+- **Another mail service** for any other SMTP server. DigitalOcean blocks the ports 25, 465 and 587, so a server there needs a
+  service that takes another one, often 2525. For Amazon SES the app uses 2587.
+
+To add email to a server that runs, update it first, then change its settings. The app does not test the details: ask for a
+password link on the sign-in page to see whether email arrives. If none comes, the server's log says why.
 
 ### Dev, staging and production
 

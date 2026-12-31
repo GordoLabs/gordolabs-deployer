@@ -69,6 +69,7 @@ describe("arguments", () => {
   it.each<[string, CallName, unknown[]]>([
     ["an unknown target", "create", ["azure"]],
     ["a path as a product", "create", ["aws", "../wiki"]],
+    ["an unknown mail service", "saveSettings", [ID, { ...input(), email: { kind: "pigeon", from: "a@example.com" } }]],
     ["an answer that is not text", "saveSettings", [ID, { ...input(), answers: { email: 1 } }]],
     ["no answers", "saveSettings", [ID, { ...input(), answers: undefined }]],
     ["a network that is not text", "saveSettings", [ID, { ...input(), allowedNetworks: [1] }]],

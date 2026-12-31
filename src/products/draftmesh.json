@@ -9,6 +9,16 @@
   "health": "/v1/health",
   "install": { "service": "draftmesh" },
   "ownerLink": { "path": "/auth/setup", "signIn": "/auth/login", "started": "DraftMesh is running at" },
+  "email": {
+    "env": {
+      "DRAFTMESH_EMAIL_HOST": "{host}",
+      "DRAFTMESH_EMAIL_PORT": "{port}",
+      "DRAFTMESH_EMAIL_SECURITY": "{security}",
+      "DRAFTMESH_EMAIL_USERNAME": "{username}",
+      "DRAFTMESH_EMAIL_PASSWORD": "{password}",
+      "DRAFTMESH_EMAIL_FROM": "{from}"
+    }
+  },
   "signIn": {
     "builtin": true,
     "oidc": {

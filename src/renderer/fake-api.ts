@@ -168,7 +168,7 @@ const PUBLIC_SOURCE: SourceView = {
 
 const BLANK: DeploymentSettings = {
   domain: "", name: "draftmesh", region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
-  signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {},
+  signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
 };
 
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {

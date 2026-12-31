@@ -114,6 +114,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
         onlyCloudflare: saved.settings.onlyCloudflare ?? !saved.hasResources,
         allowedNetworks: saved.settings.allowedNetworks ?? [],
         answers: saved.settings.answers ?? {},
+        email: saved.settings.email ?? null,
       },
       webLimit: saved.webLimit ?? [],
       webSelf: saved.webSelf ?? "",

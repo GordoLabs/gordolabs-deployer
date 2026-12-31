@@ -132,7 +132,7 @@ const FIELD_STEP: Record<string, ConfigStep> = {
   domain: "address", dnsZone: "address", dnsHost: "address",
   region: "server", zone: "server", size: "server", diskGb: "server", name: "server", project: "server",
   signIn: "signin", issuer: "signin", clientId: "signin", oidcName: "signin", organizationId: "signin", authkitDomain: "signin", clientSecret: "signin", image: "signin",
-  allowedNetworks: "signin",
+  allowedNetworks: "signin", email: "signin", emailRegion: "signin", emailHost: "signin", emailPort: "signin", emailUsername: "signin", emailFrom: "signin",
 };
 
 export interface SortedErrors {
@@ -218,9 +218,11 @@ export function mergeSettings(
 }
 
 /** What is wrong with the numbers, before they go to the app: it takes nothing but real ones. */
-export function numberErrors(target: TargetId, input: SettingsInput): FieldErrors {
-  if (target === "server" || (Number.isInteger(input.diskGb) && input.diskGb >= 10 && input.diskGb <= 1000)) return {};
-  return { diskGb: "Enter a whole number of GB from 10 to 1000." };
+export function numberErrors(target: TargetId, { diskGb, email }: SettingsInput): FieldErrors {
+  return {
+    ...(target === "server" || (Number.isInteger(diskGb) && diskGb >= 10 && diskGb <= 1000) ? {} : { diskGb: "Enter a whole number of GB from 10 to 1000." }),
+    ...(email?.kind === "smtp" && !Number.isInteger(email.port) ? { emailPort: "Enter a port from 1 to 65535." } : {}),
+  };
 }
 
 /** The saved client secret belongs to another provider or client than the one in the form. */

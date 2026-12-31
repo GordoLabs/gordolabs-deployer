@@ -1,7 +1,8 @@
 // The settings checks. They mirror terraform/modules/bootstrap/variables.tf and the server's
 // own reading of the oidc and workos settings (src/auth/auth-config.ts): a value either one refuses
 // would otherwise fail only after the machine has been paid for.
-import type { FieldErrors, SettingsInput } from "../shared/contract";
+import { answerField, EMAIL_PASSWORD, type EmailSettings, type FieldErrors, type SettingsInput } from "../shared/contract";
+import { SES_REGIONS } from "../shared/email";
 import { envFor, productOf } from "../products";
 import type { DeploymentRecord } from "../shared/internal";
 import { isNetwork } from "../shared/networks";
@@ -74,6 +75,32 @@ function secretError(secret: string): string | null {
   return envError(secret);
 }
 
+/** As DraftMesh reads it: an address, or a name with the address in angle brackets. */
+function fromError(from: string): string | null {
+  const address = /^[^<>]*<([^<>]*)>$/.exec(from)?.[1] ?? from;
+  if (from.length > 320 || CONTROL.test(from) || !/^[^\s@<>,;:"()[\]\\]+@([a-z0-9-]+\.)+[a-z]{2,}$/i.test(address)) {
+    return "Enter an email address, such as docs@example.com, or a name with it: Docs <docs@example.com>.";
+  }
+  return envError(from);
+}
+
+function emailErrors(email: EmailSettings, password: string | undefined): Record<string, string | null> {
+  const ses = email.kind === "ses";
+  const spaced = /\s/.test(email.username) || CONTROL.test(email.username) || email.username.length > 255;
+  return {
+    emailRegion: ses && !SES_REGIONS.some(({ value }) => value === email.region) ? "Choose the region you use Amazon SES in." : null,
+    emailHost: ses || (email.host.length <= 253 && DOMAIN.test(email.host)) ? null : "Enter only the server's name, such as smtp.example.com.",
+    emailPort: ses || (Number.isInteger(email.port) && email.port >= 1 && email.port <= 65535) ? null : "Enter a port from 1 to 65535.",
+    emailUsername: ses && !/^[A-Z0-9]{16,128}$/.test(email.username)
+      ? "Enter the SMTP user name from Amazon SES. It has only capital letters and digits."
+      : spaced ? "A user name has no spaces and is at most 255 characters." : envError(email.username),
+    emailFrom: fromError(email.from),
+    [answerField(EMAIL_PASSWORD)]: !password ? null
+      : ses && /^[A-Za-z0-9/+]{40}$/.test(password) ? "This looks like an AWS secret access key. Amazon SES has a password of its own: create SMTP credentials there."
+        : /\s/.test(password) ? "This password may not contain spaces." : envError(password),
+  };
+}
+
 /** Drops the fields with nothing wrong. */
 function collect(checks: Record<string, string | null>): FieldErrors {
   return Object.fromEntries(Object.entries(checks).filter((e): e is [string, string] => e[1] !== null));
@@ -85,6 +112,7 @@ export function validateShared(s: SettingsInput): FieldErrors {
   const oidc = signIn.kind === "oidc";
   const workos = signIn.kind === "workos";
   return collect({
+    ...(s.email ? emailErrors(s.email, s.secretAnswers?.[EMAIL_PASSWORD]) : {}),
     domain: domainError(s.domain),
     // Two owners of one record would undo each other.
     dnsHost: s.dnsHost && s.dnsZone
