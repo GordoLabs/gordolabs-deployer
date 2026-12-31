@@ -946,8 +946,8 @@ export function createManager(deps: ManagerDeps): Manager {
     const before = rt.pending;
     rt.pending = { ...before, release };
     await checkPlan(rt).catch((error: unknown) => {
-      // A question that is new in this version can only be answered while the version stays chosen.
-      const asks = error instanceof InvalidSettings && Object.keys(error.fields).some((field) => field.startsWith(ANSWER_FIELD));
+      // A question or a need for email that is new in this version can only be answered while the version stays chosen.
+      const asks = error instanceof InvalidSettings && Object.keys(error.fields).some((field) => field === "email" || field.startsWith(ANSWER_FIELD));
       if (!asks) rt.pending = before;
       emit(rt);
       throw error;

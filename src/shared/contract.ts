@@ -46,8 +46,8 @@ export interface ProductInfo {
   /** `oidc`: the path of the redirect address, or null without single sign-on. `workosAi`: AI tools can sign in through WorkOS. */
   signIn: { builtin: boolean; oidc: string | null; workos: boolean; workosAi: boolean };
   questions: Question[];
-  /** It can send email (DeploymentSettings.email). */
-  email: boolean;
+  /** It can send email (DeploymentSettings.email); null when it can't. `required`: it does not work without. `purpose`: what it sends. */
+  email: { required: boolean; purpose: string | null } | null;
   /** The folder on the server that holds everything worth a backup. */
   dataFolder: string;
 }

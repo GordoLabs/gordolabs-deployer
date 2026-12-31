@@ -43,8 +43,8 @@ export interface Product {
     oidc?: { redirect: string; env: Env };
     workos?: { redirect: string; signOut: string; ai?: string; env: Env };
   };
-  /** It can send email through a mail service. */
-  email?: { env: Env };
+  /** It can send email through a mail service. `required`: it does not work without. `purpose`: what it sends, for the page that asks. */
+  email?: { required?: boolean; purpose?: string; env: Env };
   questions: Question[];
 }
 
@@ -166,7 +166,9 @@ export function parseProduct(value: unknown): Product {
         redirect: urlPath, signOut: urlPath, ai: maybe(urlPath), env: envOf(PLACEHOLDERS.workos),
       })),
     })),
-    email: (e, at) => (e === undefined ? undefined : shape<NonNullable<Product["email"]>>(e, at, { env: envOf(PLACEHOLDERS.email) })),
+    email: (e, at) => (e === undefined ? undefined : shape<NonNullable<Product["email"]>>(e, at, {
+      required: maybe(flag), purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.email),
+    })),
     questions: listOf(20, question),
   });
   const { signIn, questions } = product;
@@ -221,7 +223,8 @@ const opensFrom = ({ env }: Product): boolean => Object.values(env).some((templa
 /** What the pages may know. */
 export const infoOf = (product: Product): ProductInfo => ({
   id: product.id, name: product.name, summary: product.summary, data: product.data, exampleDomain: product.exampleDomain, memoryGb: product.memoryGb,
-  ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions, email: product.email !== undefined,
+  ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions,
+  email: product.email ? { required: product.email.required ?? false, purpose: product.email.purpose ?? null } : null,
   signIn: { builtin: product.signIn.builtin, oidc: product.signIn.oidc?.redirect ?? null, workos: product.signIn.workos !== undefined, workosAi: product.signIn.workos?.ai !== undefined },
   dataFolder: foldersOf(product).data,
 });

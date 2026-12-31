@@ -109,6 +109,8 @@ asks for the details:
 
 ```json
 "email": {
+  "purpose": "Tracker tells people when an issue is assigned to them.",
+  "required": true,
   "env": {
     "SMTP_HOST": "{host}", "SMTP_PORT": "{port}", "SMTP_SECURITY": "{security}",
     "SMTP_USERNAME": "{username}", "SMTP_PASSWORD": "{password}", "EMAIL_FROM": "{from}"
@@ -118,6 +120,10 @@ asks for the details:
 
 `{security}` is `starttls` or `tls`. `{from}` is an address, or a name with one: `Docs <docs@example.com>`. A setting whose value
 is empty is left out, and without a mail service all of them are. Such a product can't have a question with the id `emailPassword`.
+
+`purpose` says what the product sends, on the page that asks. With `required`, nobody can deploy the product without a mail service;
+use it only when the product does not work without email. Both may be left out. When a new version starts to require email, the Deployer
+asks for it before the update.
 
 ## On the server
 

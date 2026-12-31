@@ -10,6 +10,7 @@
   "install": { "service": "draftmesh" },
   "ownerLink": { "path": "/auth/setup", "signIn": "/auth/login", "started": "DraftMesh is running at" },
   "email": {
+    "purpose": "DraftMesh sends a link to people who forgot their password. Without email, they can't choose a new one themselves.",
     "env": {
       "DRAFTMESH_EMAIL_HOST": "{host}",
       "DRAFTMESH_EMAIL_PORT": "{port}",

@@ -81,6 +81,8 @@ step, under **Email**, choose:
 - **Another mail service** for any other SMTP server. DigitalOcean blocks the ports 25, 465 and 587, so a server there needs a
   service that takes another one, often 2525. For Amazon SES the app uses 2587.
 
+Another product says itself what it sends. If it does not work without email, the app asks for a mail service before it deploys.
+
 To add email to a server that runs, update it first, then change its settings. The app does not test the details: ask for a
 password link on the sign-in page to see whether email arrives. If none comes, the server's log says why.
 

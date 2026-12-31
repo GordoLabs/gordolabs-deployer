@@ -217,6 +217,14 @@ describe("email", () => {
     expect(wrong(smtp(), "it's")).toEqual(["answer.emailPassword"]);
   });
 
+  it("has to be there for a product that does not work without", () => {
+    const check = (required: boolean, email: EmailSettings | null) =>
+      validateSettings("server", settings({ email }), { ...DEPLOYER, env: {}, email: { required, env: { SMTP_HOST: "{host}" } } });
+    expect(check(false, null)).toEqual({});
+    expect(check(true, ses())).toEqual({});
+    expect(check(true, null)).toEqual({ email: "The Deployer does not work without email. Choose a mail service." });
+  });
+
   it("notices an AWS secret access key, which Amazon SES would refuse", () => {
     expect(wrong(ses(), "k".repeat(40))).toEqual(["answer.emailPassword"]);
     expect(wrong(smtp(), "k".repeat(40))).toEqual([]);
