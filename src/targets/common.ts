@@ -1,5 +1,5 @@
 // What the adapters share: errors, one JSON request, and the variables every configuration takes.
-import { productOf } from "../products";
+import { DEPLOYER, productOf } from "../products";
 import type { TargetId } from "../shared/contract";
 import { DeployError, type DeploymentRecord, type StoredCredentials } from "../shared/internal";
 
@@ -69,6 +69,8 @@ export function imageVars(record: DeploymentRecord): Record<string, unknown> {
     ...(install.compose !== undefined
       ? { product: { id, service: install.service, port: install.port, compose: install.compose, prepare: install.prepare ?? "", secrets: install.generate } }
       : install.stage ? { build_target: install.stage, ...(install.image ? { image: install.image } : {}) } : {}),
+    // An older copy ignores this one: such a server can't update itself until the app has updated it.
+    ...(id === DEPLOYER.id ? { build_branch: record.branch } : {}),
   };
 }
 

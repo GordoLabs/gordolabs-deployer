@@ -22,7 +22,7 @@ describe("the settings of a Deployer server", () => {
     expect(read({ DRAFTMESH_BIND: "0.0.0.0" })).toEqual({
       bind: "0.0.0.0", port: 4400, publicOrigin: "https://deploy.example.com", trustedProxy: false, allowedNetworks: [], data: "/data", keyFile: null,
       source: { repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main" }, auth: { kind: "builtin" },
-      session: { hours: 12, idleMinutes: 60 }, resetSignIn: null,
+      session: { hours: 12, idleMinutes: 60 }, resetSignIn: null, updates: null,
     });
   });
 

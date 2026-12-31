@@ -2,12 +2,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { DeployerApi } from "../../shared/contract";
 import type { Access, Activity, AdminApi, Me, People as PeopleView, Security } from "../../shared/server-contract";
+import { UpdateDialog, UpdatesPanel, type UpdatesState } from "./updates";
 import { Button, CopyRow, Dialog, ErrorPanel, LinkButton, Page, Panel, TextField, useFocusInvalid, useRunner } from "../ui";
 
 export interface ServerSession {
   admin: AdminApi;
   me: Me;
   signOut(): void;
+  /** Loads the pages again, after the server got a new version. */
+  reload(): void;
 }
 
 /** Shows the app only to those who may deploy. */
@@ -51,7 +54,7 @@ const ACTIONS: Record<string, string> = {
   signIn: "Signed in", signInRecovery: "Signed in with a recovery code", enterCode: "Right password, wrong code", setUpAuthenticator: "Set up an authenticator",
   changeSignIn: "Changed their own sign-in", resetSignIn: "Reset the sign-in of", finishReset: "Chose a new password", createOwner: "Created the owner account",
   acceptInvite: "Accepted an invitation", directoryAdded: "Gave access to", directoryRemoved: "Took away the access of",
-  invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
+  updateDeployer: "Started an update of this Deployer to", invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
 };
 
 /** What an owner can still do to protect this server, the most useful first. */
@@ -85,7 +88,7 @@ export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, se
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function People({ api, session, onBack }: { api: DeployerApi; session: ServerSession; onBack: () => void }) {
+export function People({ api, session, updating: { updates, refresh }, onBack }: { api: DeployerApi; session: ServerSession; updating: UpdatesState; onBack: () => void }) {
   const { admin, me } = session;
   const owner = me.access === "owner";
   const runner = useRunner();
@@ -98,6 +101,7 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
   const [removing, setRemoving] = useState<Me | null>(null);
   const [resetting, setResetting] = useState<Me | null>(null);
   const [reset, setReset] = useState<{ name: string; link: string } | null>(null);
+  const [updatingTo, setUpdatingTo] = useState<string | null>(null);
   const [security, setSecurity] = useState<Security | null>(null);
   useFocusInvalid(errors);
   const load = useCallback(() => {
@@ -108,6 +112,7 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
     quiet(admin.activity().then(setActivity));
   }, [admin, owner, quiet]);
   useEffect(load, [load]);
+  useEffect(() => void refresh(), [refresh]);
 
   const busy = runner.busy !== null;
   const act = async (name: string, work: () => ReturnType<AdminApi["cancelInvite"]>) => {
@@ -124,6 +129,15 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
     setLink({ email: email.trim(), link: result.value.link });
     setEmail("");
     load();
+  };
+  const update = async (commit: string) => {
+    if (!(await runner.call("update", () => admin.updateDeployer(commit)))?.ok) return;
+    setUpdatingTo(null);
+    await refresh();
+    load();
+  };
+  const checkUpdates = async () => {
+    if ((await runner.call("checkUpdates", () => admin.checkUpdates()))?.ok) await refresh();
   };
   const resetSignIn = async (person: Me) => {
     setReset(null);
@@ -198,6 +212,9 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
           )}
         </Panel>
       )}
+      {owner && updates !== undefined && (
+        <UpdatesPanel updates={updates} runner={runner} onCheck={() => void checkUpdates()} onUpdate={() => { runner.setError(null); setUpdatingTo(updates?.newest ?? null); }} />
+      )}
       {owner && security && found && (
         <Panel title="Protect this Deployer">
           <p>Whoever gets in here can change every server it manages.</p>
@@ -232,6 +249,7 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
         )}
       </section>
     </Page>
+    {updatingTo && <UpdateDialog commit={updatingTo} runner={runner} onClose={() => setUpdatingTo(null)} onUpdate={() => void update(updatingTo)} />}
     {resetting && (
       <Dialog title={`Reset the sign-in of ${resetting.name}?`} onClose={() => setResetting(null)}>
         <form onSubmit={(e) => { e.preventDefault(); void resetSignIn(resetting); }}>

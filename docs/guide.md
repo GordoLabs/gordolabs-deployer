@@ -281,11 +281,31 @@ Choose **Set up a Deployer server** on the start page. The steps are [the same](
 address of its own, such as `deploy.example.com`. The sign-in step also asks for the networks that may open it. The repository
 it is built from is this one, or your own copy of it, which you choose under **Products**, **Deployer server**, **Source**.
 
-The app keeps the record of the Deployer server, so update it from the app. Let running deployments finish first: a Deployer that is
-replaced halfway through one leaves it unfinished.
+The app keeps the record of the Deployer server. Change its settings or delete it from the app. New versions can come from either side; see
+[Update it](#update-it).
 
 A server set up this way gets its certificate from a public authority, so ports 80 and 443 have to be reachable from the internet. The allowed
 networks are checked by the Deployer itself. If no port may be open to the internet, run the container as below.
+
+### Update it
+
+An owner updates a server that the app made in the browser. When a newer version is out, **Update this Deployer** appears on the left. It leads to
+**Version of this Deployer** on the **Administrators** page, with a link to what changes.
+
+1. The server builds the new version while the old one keeps working. That takes a few minutes, and nobody can start to change a server meanwhile.
+2. The Deployer restarts and is away for about a minute. Nobody is signed out, and the servers it manages keep running.
+3. If the new version does not start, the server puts the old one back, with the accounts as they were, and the page says so.
+
+How it works, and what it can't do:
+
+- **The Deployer does not replace itself.** It leaves a note, and a small service on the machine, outside the container, does the work. The Deployer gets no
+  access to Docker or to the machine. The service installs only the newest commit of the repository and branch that the server was set up with, whatever the note says.
+- **It never updates by itself.** The machine looks for a newer version every hour, and installs it only when an owner says so. The activity log shows who did.
+- **Protect that branch.** Whoever can write to it decides what runs here after the next update.
+- **A server from an older version of the app** needs one update in the app first. That adds the service.
+- **Update from the app now and then too.** Only that renews what is around the Deployer: the machine's system, the web server in front, the service itself, and an expired access
+  token. Let running deployments finish first. The app does not know what was updated in the browser, so it can offer a version that already runs.
+- **A container you run yourself** has no such service. Build the image again and replace the container, with the same data folder.
 
 ### Run the container inside your network
 

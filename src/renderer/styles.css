@@ -307,6 +307,7 @@ fieldset .hint, fieldset .field-error { margin-top: 8px; }
 .manage > section + section { border-top: 1px solid var(--line); }
 .manage p { color: var(--muted); font-size: 15px; }
 .manage .button { flex: none; }
+.button-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .button-stack { flex: none; display: grid; gap: 8px; }
 
 dialog {

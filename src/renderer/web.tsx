@@ -8,8 +8,9 @@ import { createHttpApi } from "./http-api";
 import { Gate } from "./screens/people";
 
 const { api, admin, signOut } = createHttpApi();
+const reload = (): void => location.reload();
 createRoot(document.getElementById("root")!).render(
   <CrashScreen>
-    <Gate admin={admin} signOut={signOut}>{(me) => <App api={api} server={{ admin, me, signOut }} />}</Gate>
+    <Gate admin={admin} signOut={signOut}>{(me) => <App api={api} server={{ admin, me, signOut, reload }} />}</Gate>
   </CrashScreen>,
 );

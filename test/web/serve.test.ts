@@ -29,12 +29,12 @@ function fakeManager(given: ManagerParts): Manager {
       await given.openExternal("https://docs.example.com/auth/setup?token=example");
       return { ok: true, value: null };
     },
-    critical: () => false,
     shutdown: async () => undefined,
   };
   const rest = createFakeApi() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   return new Proxy(own, {
-    get: (target, name: string) => async (...args: unknown[]) => {
+    // The one call that answers at once.
+    get: (target, name: string) => name === "critical" ? () => false : async (...args: unknown[]) => {
       calls.push([name, args]);
       return ((target as typeof rest)[name] ?? (async () => ({ ok: true, value: null })))(...args);
     },
@@ -229,6 +229,24 @@ describe("a Deployer server", () => {
     ]);
     expect((await ada.post("admin/activity")).value).toHaveLength(3);
     for (const secret of [token, PASSWORD, ada.secret, ada.recovery[0]!]) expect(file + lines.join("\n")).not.toContain(secret);
+  });
+
+  it("lets only owners update it, and starts no change to a server meanwhile", async () => {
+    const [updates, commit] = [join(dir, "update"), "b".repeat(40)];
+    for (const name of ["ask", "status"]) mkdirSync(join(updates, name), { recursive: true });
+    writeFileSync(join(updates, "status/status.json"), JSON.stringify({ format: 1, repository: "https://github.com/GordoLabs/gordolabs-deployer", branch: "main", commit: "a".repeat(40), newest: commit }));
+    const origin = await start({ DRAFTMESH_DEPLOYER_UPDATES: updates });
+    const ada = await owner(origin);
+    const bo = await invited(origin, ada);
+    for (const call of ["updates", "checkUpdates", "updateDeployer"]) expect((await bo.post(`admin/${call}`, [commit])).value.ok).toBe(false);
+    expect((await ada.post("admin/updates")).value.value).toMatchObject({ newest: commit, state: "idle" });
+    expect((await ada.post("call/apply", ["d1"])).value).toEqual({ ok: true, value: null });
+    expect((await ada.post("admin/updateDeployer", [commit])).value).toEqual({ ok: true, value: null });
+    expect(readFileSync(join(updates, "ask/request"), "utf8")).toContain(commit);
+    expect((await ada.post("call/apply", ["d1"])).value).toMatchObject({ ok: false, error: { title: "The Deployer is being updated." } });
+    expect((await ada.post("call/list")).status).toBe(200);
+    expect(calls.filter(([name]) => name === "apply")).toHaveLength(1);
+    expect((await ada.post("admin/activity")).value).toEqual(expect.arrayContaining([expect.objectContaining({ who: "ada@example.com", action: "updateDeployer", about: "bbbbbbb", ok: true })]));
   });
 
   it("holds an uploaded key file until the call that uses it", async () => {

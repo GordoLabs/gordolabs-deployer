@@ -55,6 +55,25 @@ export interface Security {
   idleMinutes: number;
 }
 
+/**
+ * "look": the repository could not be read. "moved": there is a newer version than the one that was asked for. "build":
+ * it could not be built. "start": it did not start, and the one before runs again. "silent": the machine did not react.
+ */
+export const UPDATE_PROBLEMS = ["look", "moved", "build", "start", "silent"] as const;
+
+/** The version of this server, and what is known about a newer one. */
+export interface Updates {
+  repository: string;
+  branch: string;
+  commit: string;
+  /** null: nobody has looked yet. */
+  newest: string | null;
+  checkedAt: string | null;
+  problem: (typeof UPDATE_PROBLEMS)[number] | null;
+  /** "asked": the machine has not reacted yet. "building": this version still works. "starting": it is being replaced. */
+  state: "idle" | "asked" | "building" | "starting";
+}
+
 export interface AdminApi {
   me(): Promise<Me>;
   /** Owners only, like the other calls about people. */
@@ -66,6 +85,11 @@ export interface AdminApi {
   /** Ends a person's password, authenticator and sessions, and makes a link to choose new ones. It is shown once. */
   resetSignIn(id: string): Promise<Result<{ link: string }>>;
   security(): Promise<Result<Security>>;
+  /** null: this server can't update itself. */
+  updates(): Promise<Result<Updates | null>>;
+  checkUpdates(): Promise<Result<null>>;
+  /** Installs this commit, if it is still the newest. The server restarts, and nobody is signed out. */
+  updateDeployer(commit: string): Promise<Result<null>>;
   /** Newest first. */
   activity(): Promise<Activity[]>;
 }

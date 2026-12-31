@@ -21,6 +21,12 @@ variable "build_target" {
   default     = ""
 }
 
+variable "build_branch" {
+  description = "With the Deployer: the branch its server may install newer versions from. Empty: it does not update itself."
+  type        = string
+  default     = ""
+}
+
 variable "product" {
   description = "Another product to install instead of DraftMesh, from the repository in build_from_git. The Deployer fills this in from the product's deployer.json (docs/products.md)."
   type = object({

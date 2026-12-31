@@ -35,6 +35,8 @@ export interface WebConfig {
   session: { hours: number; idleMinutes: number };
   /** The email address of someone who can't sign in any more: the server prints a link for them when it starts. */
   resetSignIn: string | null;
+  /** The folder where the machine takes notes about updates of this server. null: it offers none. */
+  updates: string | null;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv, cwd: string): WebConfig {
@@ -89,6 +91,7 @@ export function readConfig(env: NodeJS.ProcessEnv, cwd: string): WebConfig {
     auth: readAuth(env, text("DRAFTMESH_AUTH_PROVIDER") ?? "builtin"),
     session: { hours: whole("DRAFTMESH_DEPLOYER_SESSION_HOURS", 12, 1, 168), idleMinutes: whole("DRAFTMESH_DEPLOYER_IDLE_MINUTES", 60, 5, 1440) },
     resetSignIn: text("DRAFTMESH_DEPLOYER_RESET_SIGN_IN"),
+    updates: text("DRAFTMESH_DEPLOYER_UPDATES"),
   };
 }
 
