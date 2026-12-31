@@ -51,7 +51,7 @@ is created until you delete it. The app shows a monthly price when the provider 
    product on the server, which needs at least 2 GB of memory, and more for some products. It suggests 4 GB: choose
    less to save money on a test server or for a small team.
 5. **Sign-in.** What the product offers: email and password, your own identity provider (OpenID Connect), or
-   [WorkOS](https://workos.com/docs). For WorkOS, the app adds the server's redirect addresses to your WorkOS
+   [WorkOS](https://workos.com/docs/authkit/users-organizations). For WorkOS, the app adds the server's redirect addresses to your WorkOS
    environment when you deploy. It never removes one, also not when you change the address or delete the server.
    Here you also choose how the server sends email; see [Sending email](#sending-email).
 6. **Review.** What will be created, changed or removed. No server has been created or changed up to here,

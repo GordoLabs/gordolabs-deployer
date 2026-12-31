@@ -239,7 +239,7 @@ function WorkosPanel({ api, runner, view, form, edit, errors, stale, value, chan
   const deployer = view.product === "deployer";
   return (
     <Panel title="Your WorkOS account">
-      <LinkButton api={api} link="workos-guide" runner={runner}>Read the WorkOS setup guide</LinkButton>
+      <LinkButton api={api} link="workos-guide" runner={runner}>Read the WorkOS docs</LinkButton>
       <ol className="instructions">
         <Instruction title="Choose the WorkOS environment">
           <p>Use <b>Production</b> for a server people work on. WorkOS asks for a payment method before it turns that on. <b>Staging</b> is free, and only for trying things out.</p>

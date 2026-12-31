@@ -106,7 +106,7 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
       </Help>
       {email?.kind === "ses" && (
         <Panel title="Your Amazon SES account">
-          <LinkButton api={api} link="ses-guide" runner={runner}>Read the Amazon SES guide</LinkButton>
+          <LinkButton api={api} link="ses-guide" runner={runner}>Read the Amazon SES docs</LinkButton>
           <ol className="instructions">
             <Instruction title="Verify your domain">
               <p>Choose the region first: Amazon SES keeps everything apart by region. Then add your domain there as an identity, and add the DNS records it shows you.</p>
