@@ -474,6 +474,15 @@ export interface AppInfo {
   canRemember: boolean;
 }
 
+/** One Markdown file about every deployment, and the pictures it shows. Holds no secret. */
+export interface Documentation {
+  /** For the file that people save, without an ending. */
+  name: string;
+  markdown: string;
+  /** The Markdown shows them as images/<name>. The pages turn each SVG into the PNG that the name promises. */
+  pictures: { name: string; svg: string; width: number; height: number }[];
+}
+
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
@@ -506,6 +515,9 @@ export interface DeployerApi {
   saveSource(input: SourceInput, product?: ProductId): Promise<Result<SourceView>>;
   /** Looks for a newer commit now. */
   checkSource(product?: ProductId): Promise<SourceView>;
+
+  /** Written afresh from the records. Refused while there is nothing to describe. */
+  documentation(): Promise<Result<Documentation>>;
 
   create(target: TargetId, product?: ProductId, environment?: Environment): Promise<Result<DeploymentView>>;
   /** Changes the label at once. Nothing on the server changes. */

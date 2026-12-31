@@ -236,6 +236,25 @@ The app does not back up your product's data. Take snapshots of the data disk in
 The app knows only the servers it made. Don't change one of those with Terraform by hand, or with a product's own
 Terraform configurations: each would undo what the other did.
 
+### Documentation for your team
+
+Choose **Documentation** at the left of the start page, then **Save the documentation**. You get a zip file with a folder: `deployments.md`, one Markdown
+file about everything this Deployer manages, and its pictures. It is meant for the administrators in your organization, also for the day somebody has to do something by hand. It has:
+
+- an overview, and for each deployment a picture of how visitors reach it, what runs there and where the data is
+- the names of everything at the provider, with links, and the folders on the server
+- how to get into the server, with and without the Deployer's key
+- how to back up the data and restore it, with the commands
+- what to look at when something is wrong, and what to do when the Deployer or its records are lost
+- a short list of what only your team knows, such as who is responsible, to fill in
+
+Keep the file and its `images` folder together. GitHub, GitLab and most wikis and editors for Markdown show both.
+
+- **It holds no passwords, keys or tokens,** and does not repeat the answers you gave to a product's own questions. But it says where your servers are and how to get in, so share it only inside your organization.
+- **It is a snapshot.** Make it again after you add, change or delete a deployment, and copy over what your team filled in.
+- **It covers one Deployer.** If you use the app and a Deployer server, make it in both.
+- **Try the steps once** on a server that does not matter. They follow the providers' own instructions, which can change.
+
 ### Choosing where a product comes from
 
 The app builds a product on the server, from the newest commit on one branch of a GitHub repository. For a product in the list

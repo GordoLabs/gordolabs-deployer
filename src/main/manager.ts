@@ -17,6 +17,7 @@
 // has opened through the proxy (watchWeb), and opens in the apply, before syncDns() touches the record.
 import { randomUUID } from "node:crypto";
 import { isIPv4 } from "node:net";
+import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type {
   AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
@@ -30,6 +31,7 @@ import { nextStep, removeOwn, sameName } from "../dns/record";
 import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
+import { isDocumented, writeHandbook } from "../handbook";
 import type { AskServer } from "../move/client";
 import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
 import { readCode, sealFor, talkKey, type MoveAnswer } from "../move/seal";
@@ -1578,6 +1580,15 @@ export function createManager(deps: ManagerDeps): Manager {
     async list() {
       await loaded;
       return [...entries.values()].map((rt) => viewOf(rt));
+    },
+
+    async documentation() {
+      await loaded;
+      if (![...entries.values()].some(({ record }) => isDocumented(record))) {
+        return { ok: false, error: { title: "There is nothing to document yet.", hint: "Deploy something first, then come back." } };
+      }
+      const deployments = [...entries.values()].map(({ record, stage }) => ({ record, stage, folder: store.folder(record.id) }));
+      return { ok: true, value: writeHandbook({ now: deps.now(), edition: deps.edition, version: deps.version, platform: deps.platform, home: deps.edition === "app" ? homedir() : "", deployments }) };
     },
 
     async create(target, product = DRAFTMESH.id, environment) {

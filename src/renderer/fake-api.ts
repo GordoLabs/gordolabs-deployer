@@ -6,6 +6,7 @@ import type {
   AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, FieldErrors, Finishing, LinkId, ProgressStep,
   Result, SavedKeys, SettingsInput, SourceView, Stage, TargetId, TargetOptions, UserError,
 } from "../shared/contract";
+import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
 import type { Arrival, Me, Updates } from "../shared/server-contract";
 import type { ServerSession } from "./screens/people";
@@ -771,6 +772,13 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       patch(id, { stage: "ready", progress: [], keyDue: false, sshOpen: false });
       return done;
     },
+    documentation: async () => ({
+      ok: true,
+      value: {
+        name: "deployments-2026-01-15", markdown: "# Our deployments\n",
+        pictures: [{ name: "overview.png", ...drawOverview("App on one computer", [{ title: "DigitalOcean: Example team", servers: [...views.values()].map((view) => ({ title: view.settings.domain, line: `${view.about.name}, ${IP}` })) }]) }],
+      },
+    }),
     copyText: async () => {},
     openLink: async (_link: LinkId) => {},
     revealFolder: async () => {},
