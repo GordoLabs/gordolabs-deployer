@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { DeployerApi, DeploymentView, DnsHost, SettingsInput } from "../../src/shared/contract";
 import type { Updates } from "../../src/shared/server-contract";
 import { App } from "../../src/renderer/app";
+import { Documentation } from "../../src/renderer/screens/documentation";
 import { checksOf, Gate } from "../../src/renderer/screens/people";
 import { createFakeApi, createFakeServer, FAKE_FINGERPRINT, fakeView, PREVIEWS, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
 
@@ -51,6 +52,38 @@ async function openView(view: DeploymentView, options: FakeOptions = {}) {
 }
 
 const preview = (name: string) => PREVIEWS[name]!()[0]!;
+
+describe("the documentation", () => {
+  it("is offered once something is deployed, and is written when its page opens", async () => {
+    const api = open({ deployments: [preview("home")] });
+    await press("Documentation");
+    await heading("Documentation of your deployments");
+    await screen.findByRole("img", { name: /Preview of the first picture/ });
+    expect(called(api, "documentation")).toHaveLength(1);
+    expect((button("Save the documentation") as HTMLButtonElement).disabled).toBe(false);
+    expect(wording()).not.toMatch(BANNED);
+    await press("Back");
+    await heading("Your deployments");
+  });
+
+  it("is not offered while nothing is", async () => {
+    open({ deployments: [fakeView()] });
+    await heading("Your deployments");
+    expect(screen.queryByRole("button", { name: "Documentation" })).toBeNull();
+  });
+
+  it("says when it is saved, and when that failed", async () => {
+    const saved: string[] = [];
+    const save = async ({ name }: { name: string }) => {
+      if (saved.push(name) === 1) throw new Error("No picture");
+    };
+    render(createElement(Documentation, { api: createFakeApi({ deployments: [preview("home")] }), onBack: () => {}, save }));
+    await press("Save the documentation");
+    expect((await screen.findByRole("alert")).textContent).toContain("Something went wrong");
+    await press("Save the documentation");
+    expect((await screen.findByRole("status")).textContent).toContain("deployments-2026-01-15.zip");
+  });
+});
 
 describe("setting up on DigitalOcean", () => {
   it("goes from the welcome screen to a ready server", async () => {

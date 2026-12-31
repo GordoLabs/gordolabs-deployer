@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, UserError } from "../shared/contract";
 import { Rail, type Work } from "./rail";
 import { Connect } from "./screens/connect";
+import { Documentation } from "./screens/documentation";
 import { Arrivals, HERE, MoveDialog, Moved } from "./screens/move";
 import { People, type ServerSession } from "./screens/people";
 import { hasUpdate, useUpdates } from "./screens/updates";
@@ -16,7 +17,7 @@ import {
 } from "./steps";
 import { Edition, Page, useFocusInvalid, useRunner, type Runner } from "./ui";
 
-type Route = { at: "home" } | { at: "choose" } | { at: "new"; product: ProductId } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "arrivals" } | { at: "open"; id: string };
+type Route = { at: "home" } | { at: "choose" } | { at: "new"; product: ProductId } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "arrivals" } | { at: "documentation" } | { at: "open"; id: string };
 
 interface AppProps {
   api: DeployerApi;
@@ -151,6 +152,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }
   const links = [
     { label: "Products", onClick: () => go({ at: "products" }) },
+    ...([...views.values()].some((view) => view.hasResources && view.move?.state !== "done") ? [{ label: "Documentation", onClick: () => go({ at: "documentation" }) }] : []),
     ...(hasUpdate(updating.updates) ? [{ label: "Update this Deployer", onClick: () => go({ at: "people" }) }] : []),
     ...(server?.me.access === "owner" ? [{ label: HERE, onClick: () => go({ at: "arrivals" }) }] : []),
     ...(server ? [{ label: server.me.access === "owner" ? "Administrators" : "Activity", onClick: () => go({ at: "people" }) }] : []),
@@ -158,7 +160,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const back = () => go({ at: "home" });
   const toProducts = () => go({ at: "products" });
   const page = route.at === "source" ? sources[route.product] : undefined;
-  const elsewhere = ["new", "choose", "products", "add", "source"].includes(route.at) || ((route.at === "people" || route.at === "arrivals") && server);
+  const elsewhere = ["new", "choose", "products", "add", "source", "documentation"].includes(route.at) || ((route.at === "people" || route.at === "arrivals") && server);
   const onDeployer = server ? undefined : start("deployer");
   return (
     <Shell rail={<Rail target={null} current={null} view={null} canOpen={never} onOpen={noop} onHome={elsewhere ? back : null} links={links} work={work} who={who} version={version} />}>
@@ -180,6 +182,8 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
           key="add" api={api}
           {...(route.from ? { onAdded: ({ id }: ProductInfo) => start(id)(), onBack: startAny } : { onAdded: toProducts, onBack: toProducts })}
         />
+      ) : route.at === "documentation" ? (
+        <Documentation key="documentation" api={api} onBack={back} />
       ) : route.at === "people" && server ? (
         <People key="people" api={api} session={server} updating={updating} onBack={back} />
       ) : route.at === "arrivals" && server ? (

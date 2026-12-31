@@ -146,6 +146,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   source: [optional(product)],
   saveSource: [sourceInput, optional(product)],
   checkSource: [optional(product)],
+  documentation: [],
   create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS))],
   setEnvironment: [id, any(none, oneOf(...ENVIRONMENTS))],
   pickFile: [oneOf("gcp-key", "ssh-key")],
