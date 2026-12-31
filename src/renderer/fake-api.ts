@@ -8,7 +8,7 @@ import type {
 } from "../shared/contract";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
-import type { Arrival, Me, Updates } from "../shared/server-contract";
+import type { AiTools, Arrival, Me, Updates } from "../shared/server-contract";
 import type { ServerSession } from "./screens/people";
 
 export interface FakeOptions {
@@ -810,6 +810,12 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
   let invites = [{ id: "i1", email: "di@example.com", expiresAt: "2026-02-01T10:00:00.000Z" }];
   let arrivals: Arrival[] = [{ id: "a1", domain: "wiki.example.com", product: "DraftMesh", target: "digitalocean", address: "203.0.113.50", at: "2026-01-15T10:00:00.000Z" }];
   let keyCopied = false;
+  let aiTools: AiTools = {
+    on: true, address: "https://deploy.example.com/mcp", networks: [], apps: [
+      { id: "g1", name: "Claude", host: "claude.ai", person: "ada@example.com", access: "look", connectedAt: "2026-01-10T10:00:00.000Z", lastUsedAt: "2026-01-15T10:00:00.000Z", endsAt: "2026-02-09T10:00:00.000Z" },
+      { id: "g2", name: "Example Editor", host: "localhost", person: "bo@example.com", access: "change", connectedAt: "2026-01-12T10:00:00.000Z", lastUsedAt: null, endsAt: "2026-02-11T10:00:00.000Z" },
+    ],
+  };
   const note = (method: string, ...args: unknown[]): void => void calls.push({ method, args });
   return {
     me, calls,
@@ -876,7 +882,19 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
         keyCopied = true;
         return done;
       },
+      aiTools: async () => ({ ok: true, value: aiTools }),
+      async setAiTools(state) {
+        note("setAiTools", state);
+        aiTools = { ...aiTools, on: state === "on", apps: [] };
+        return done;
+      },
+      async disconnectApp(id) {
+        note("disconnectApp", id);
+        aiTools = { ...aiTools, apps: aiTools.apps.filter((app) => app.id !== id) };
+        return done;
+      },
       activity: async () => [
+        { at: "2026-01-15T10:30:00.000Z", who: "bo@example.com", app: "Example Editor", action: "plan", about: "docs.example.com", ok: true },
         { at: "2026-01-15T10:25:00.000Z", who: "bo@example.com", action: "enterCode", about: null, ok: false, from: "198.51.100.4" },
         { at: "2026-01-15T10:20:00.000Z", who: "bo@example.com", action: "apply", about: "docs.example.com", ok: true },
         { at: "2026-01-15T10:05:00.000Z", who: "ada@example.com", action: "setAccess", about: "bo@example.com: admin", ok: true },

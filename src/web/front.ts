@@ -13,9 +13,11 @@ import { PARCEL_LIMIT } from "../move/parcel";
 import { ASKS, MOVE_ID, type Ask } from "../move/seal";
 import type { DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
-import { GRANTS, type AdminCall, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
+import { GRANTS, type AdminCall, type AiTools, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
 import { visitor, type ActivityLog } from "./activity";
+import { MCP, type AppCaller, type Apps } from "./apps";
 import type { ServerKey } from "./key";
+import { answerMcp } from "./mcp";
 import type { Moves } from "./moves";
 import { mayDeploy, type People } from "./people";
 import { unattended } from "./session-limits";
@@ -33,7 +35,7 @@ const LINK_MS = 60_000;
 const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder", "moveTo", "checkMove", "takeBack"]);
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
-  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals",
+  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals", "aiTools",
 ]);
 
 const HEADERS = {
@@ -57,6 +59,7 @@ export interface FrontOptions {
   uploads: Uploads;
   updater: Updater;
   moves: Moves;
+  apps: Apps;
   key: Pick<ServerKey, "apart" | "copied" | "copy" | "confirm">;
   activity: ActivityLog;
   assetsDir: string;
@@ -96,7 +99,7 @@ export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers"
 };
 
 export function createFront(opts: FrontOptions): Front {
-  const { calls, provider, people, uploads, updater, moves, key, activity, log, now } = opts;
+  const { calls, provider, people, uploads, updater, moves, apps, key, activity, log, now } = opts;
   const inNetwork = opts.allowedNetworks.length > 0 ? networkCheck(opts.allowedNetworks) : () => true;
   const listeners = new Set<{ res: ServerResponse; who: AuthenticatedMember; timer: NodeJS.Timeout }>();
   const links = new Map<string, { url: string; memberId: string; until: number }>();
@@ -122,14 +125,14 @@ export function createFront(opts: FrontOptions): Front {
     return null;
   }
 
-  async function record(who: AuthenticatedMember, action: string, about: string | null, work: () => Promise<unknown>): Promise<unknown> {
+  async function record({ member, app }: Pick<AuthenticatedMember, "member"> & { app?: string }, action: string, about: string | null, work: () => Promise<unknown>): Promise<unknown> {
     let ok = false;
     try {
       const value = await work();
       ok = (value as Partial<Result<unknown>> | null)?.ok !== false;
       return value;
     } finally {
-      if (!LOOKS.has(action)) activity.add({ who: who.member.email ?? who.member.displayName, action, about, ok });
+      if (!LOOKS.has(action)) activity.add({ who: member.email ?? member.displayName, ...(app === undefined ? {} : { app }), action, about, ok });
     }
   }
 
@@ -154,6 +157,16 @@ export function createFront(opts: FrontOptions): Front {
     sendJson(req, res, 200, reply);
   }
 
+  /** One call for somebody, from a page or from an AI tool of theirs: checked, held back during an update, and written down. */
+  function perform(who: Pick<AuthenticatedMember, "member"> & { app?: string }, name: CallName, given: unknown[]): Promise<unknown> {
+    const id = typeof given[0] === "string" ? given[0] : "";
+    const about = names.get(id) ?? (name === "removeProduct" ? id : name === "saveSource" || name === "addProduct" ? (given[0] as { repository?: unknown } | undefined)?.repository : null);
+    return record(who, name, typeof about === "string" ? about.slice(0, 200) : null, async () => {
+      const error = updater.holds(name);
+      return error ? { ok: false, error } : dispatch(calls, name, given);
+    });
+  }
+
   async function call(who: AuthenticatedMember, name: string, args: unknown[]): Promise<CallReply | null> {
     if (name === "pickFile") {
       const [file, content] = args;
@@ -163,12 +176,7 @@ export function createFront(opts: FrontOptions): Front {
     if (!(CALL_NAMES as string[]).includes(name) || NOT_HERE.has(name as CallName)) return null;
     // JSON has no undefined: an argument that was left out arrives as null.
     const given = args.map((arg) => arg ?? undefined);
-    const id = typeof given[0] === "string" ? given[0] : "";
-    const about = names.get(id) ?? (name === "removeProduct" ? id : name === "saveSource" || name === "addProduct" ? (given[0] as { repository?: unknown } | undefined)?.repository : null);
-    const { value, url } = await opts.opening(() => record(who, name, typeof about === "string" ? about.slice(0, 200) : null, async () => {
-      const error = updater.holds(name as CallName);
-      return error ? { ok: false, error } : dispatch(calls, name as CallName, given);
-    }));
+    const { value, url } = await opts.opening(() => perform(who, name as CallName, given));
     if (url === null) return { value };
     for (const [key, link] of links) if (link.until <= now()) links.delete(key);
     const key = randomUUID();
@@ -190,7 +198,22 @@ export function createFront(opts: FrontOptions): Front {
       const person = all.find((p) => p.id === id);
       return person ? person.email ?? person.name : invites.find((i) => i.id === id)?.email ?? id;
     };
+    const owner = who.member.role === "owner";
     switch (name as AdminCall) {
+      case "aiTools": return { value: {
+        ok: true, value: { on: await apps.on(), address: opts.publicOrigin() + MCP, networks: opts.allowedNetworks, apps: await apps.list(owner ? undefined : who.member.id) } satisfies AiTools,
+      } };
+      case "setAiTools":
+        if (id !== "on" && id !== "off") throw new Error("Invalid request");
+        return run(id, async () => {
+          await apps.turn(id === "on");
+          return { ok: true, value: null };
+        });
+      case "disconnectApp": {
+        const app = await apps.disconnect(id, owner ? undefined : who.member.id);
+        if (app) activity.add({ who: who.member.email ?? who.member.displayName, action: name, about: `${app.name} (${app.person})`, ok: true });
+        return { value: app ? { ok: true, value: null } : { ok: false, error: { title: "This tool is not connected any more.", hint: "Reload the page." } } };
+      }
       case "people": return run(null, () => people.view());
       case "security": return run(null, async () => ({
         ok: true, value: { ...opts.security, keyApart: key.apart, keyCopied: key.copied(), address: clientAddress(req, opts.trustedProxy), proxyUnknown: fromUnknownProxy(req, opts.trustedProxy) } satisfies Security,
@@ -257,8 +280,8 @@ export function createFront(opts: FrontOptions): Front {
   }
 
   async function page(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
-    if (pathname === "/" && !(await provider.authenticate(req))) {
-      const signIn = await provider.signInRedirect(req);
+    if (pathname === "/") {
+      const signIn = (await provider.authenticate(req)) ? apps.resume(req, res) : await provider.signInRedirect(req);
       if (signIn) return redirect(res, signIn);
     }
     const path = fileAt(pathname);
@@ -300,6 +323,34 @@ export function createFront(opts: FrontOptions): Front {
     }
   }
 
+  const oauth = async (req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> =>
+    apps.handle(req, res, pathname, pathname === "/oauth/authorize" ? await provider.authenticate(req) : null, async () => (await provider.signInRedirect(req)) ?? "/");
+
+  /** An AI tool asks. It shows a token of its own: a cookie counts for nothing here. */
+  async function mcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const refuse = (status: number, error: string): void => {
+      req.resume();
+      sendJson(req, res, status, { error });
+    };
+    if (!(await apps.on())) return refuse(403, "AI tools are turned off on this Deployer. An owner can turn them on.");
+    const verify = (): Promise<AppCaller | null> => apps.verify(req.headers.authorization);
+    const who = await verify();
+    if (!who) {
+      res.setHeader("www-authenticate", apps.challenge(req.headers.authorization !== undefined));
+      return refuse(401, "Sign in first.");
+    }
+    if (req.method !== "POST") {
+      res.setHeader("allow", "POST");
+      return refuse(405, "Only POST works here.");
+    }
+    await answerMcp(req, res, who.access, {
+      // JSON has no undefined, and the calls take no null for what was left out.
+      call: (name, args) => perform(who, name, args.map((arg) => arg ?? undefined)),
+      activity: () => activity.latest(),
+      still: async () => !res.closed && (await verify()) !== null,
+    });
+  }
+
   let warned = false;
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = opts.publicOrigin();
@@ -327,10 +378,19 @@ export function createFront(opts: FrontOptions): Front {
     }
     // The app is no web page, so it names no origin.
     if (method === "POST" && pathname.startsWith("/api/move/")) return move(req, res, pathname.slice(10));
+    // Neither are AI tools. A page of another site does name one, and is refused.
+    const named = req.headers.origin === undefined || originAllowedForPost(req.headers.origin, origin);
+    if (pathname === MCP) {
+      if (named) return mcp(req, res);
+      req.resume();
+      return plain(res, 403, "Refused");
+    }
+    if (apps.owns(method, pathname) && (looks || pathname !== "/oauth/authorize") && named) return oauth(req, res, pathname);
     if (!looks && (method !== "POST" || !originAllowedForPost(req.headers.origin, origin))) {
       req.resume();
       return plain(res, 403, "Refused");
     }
+    if (apps.owns(method, pathname)) return oauth(req, res, pathname);
     if (provider.ownsRoute(method, pathname)) return signInPage(req, res, pathname);
     if (!looks) {
       if (pathname.startsWith("/api/")) return api(req, res, pathname.slice(5));

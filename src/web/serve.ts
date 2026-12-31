@@ -10,6 +10,7 @@ import { startSessionSweep } from "../auth/session-sweep";
 import type { Host } from "../main/build-manager";
 import type { Manager } from "../main/manager";
 import { createActivityLog } from "./activity";
+import { createApps } from "./apps";
 import type { WebConfig } from "./config";
 import { createFront, type Front } from "./front";
 import { openKey } from "./key";
@@ -101,8 +102,9 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     dir: join(config.data, "moves"), box, manager, publicOrigin, now,
     onEvent: (action, about, ok) => activity.add({ who: "app", action, about, ok }),
   });
+  const apps = createApps({ meta, publicOrigin, now, onEvent: (member, action, about) => activity.add({ who: nameOf(member), action, about, ok: true }) });
   front = createFront({
-    calls: manager, moves, key, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
+    calls: manager, moves, apps, key, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
     security: {
