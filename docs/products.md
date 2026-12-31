@@ -136,5 +136,5 @@ asks for it before the update.
 
 - One product on a server: each one needs ports 80 and 443.
 - The product is built from its repository on the server. Compose services can also use ready-made images.
-- Repositories on github.com and GitHub Enterprise only.
+- Repositories on github.com and GitHub Enterprise only, of either kind: SHA-1 or SHA-256.
 - Every administrator of a [Deployer server](guide.md#deploy-the-deployer-as-a-server) can add products and deploy them.
