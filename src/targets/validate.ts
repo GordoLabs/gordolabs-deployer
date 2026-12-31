@@ -2,7 +2,7 @@
 // own reading of the oidc and workos settings (src/auth/auth-config.ts): a value either one refuses
 // would otherwise fail only after the machine has been paid for.
 import { answerField, EMAIL_PASSWORD, type EmailSettings, type FieldErrors, type SettingsInput } from "../shared/contract";
-import { SES_REGIONS } from "../shared/email";
+import { isMailManager, SES_REGIONS } from "../shared/email";
 import { envFor, productOf } from "../products";
 import type { DeploymentRecord } from "../shared/internal";
 import { isNetwork } from "../shared/networks";
@@ -86,17 +86,20 @@ function fromError(from: string): string | null {
 
 function emailErrors(email: EmailSettings, password: string | undefined): Record<string, string | null> {
   const ses = email.kind === "ses";
+  const mailManager = ses && isMailManager(email.username);
   const spaced = /\s/.test(email.username) || CONTROL.test(email.username) || email.username.length > 255;
   return {
     emailRegion: ses && !SES_REGIONS.some(({ value }) => value === email.region) ? "Choose the region you use Amazon SES in." : null,
+    emailEndpoint: mailManager && !/^([a-z0-9-]+\.)+mail-manager-smtp\.amazonaws\.com$/.test(email.endpoint ?? "")
+      ? "Enter the SMTP endpoint that AWS shows next to this user name. It ends in mail-manager-smtp.amazonaws.com." : null,
     emailHost: ses || (email.host.length <= 253 && DOMAIN.test(email.host)) ? null : "Enter only the server's name, such as smtp.example.com.",
     emailPort: ses || (Number.isInteger(email.port) && email.port >= 1 && email.port <= 65535) ? null : "Enter a port from 1 to 65535.",
-    emailUsername: ses && !/^[A-Z0-9]{16,128}$/.test(email.username)
-      ? "Enter the SMTP user name from Amazon SES. It has only capital letters and digits."
+    emailUsername: ses && !/^([A-Z0-9]{16,128}|inp-[a-z0-9]{1,100})$/.test(email.username)
+      ? "Enter the SMTP user name from Amazon SES. It starts with inp-, or has only capital letters and digits."
       : spaced ? "A user name has no spaces and is at most 255 characters." : envError(email.username),
     emailFrom: fromError(email.from),
     [answerField(EMAIL_PASSWORD)]: !password ? null
-      : ses && /^[A-Za-z0-9/+]{40}$/.test(password) ? "This looks like an AWS secret access key. Amazon SES has a password of its own: create SMTP credentials there."
+      : ses && !mailManager && /^[A-Za-z0-9/+]{40}$/.test(password) ? "This looks like an AWS secret access key. Amazon SES has a password of its own: create SMTP credentials there."
         : /\s/.test(password) ? "This password may not contain spaces." : envError(password),
   };
 }

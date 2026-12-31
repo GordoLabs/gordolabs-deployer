@@ -1443,6 +1443,24 @@ describe("another product", () => {
     expect(document.body.textContent).not.toContain("example password");
   });
 
+  it("asks for the endpoint of Mail Manager credentials, and only of those", async () => {
+    const api = await openView(fakeView({ ...preview("tracker-questions"), product: "draftmesh", about: fakeView().about, answered: [] }));
+    await heading("Review your choices");
+    await press("Edit email");
+    await user.click(screen.getByRole("radio", { name: "Amazon SES" }));
+    await user.type(screen.getByLabelText("Send from"), "docs@example.com");
+    expect(screen.queryByLabelText("SMTP endpoint")).toBeNull();
+    await user.type(screen.getByLabelText("SMTP user name"), "inp-0123456789abcdef");
+    expect(document.body.textContent).toContain("DigitalOcean blocks the ports");
+    await user.type(screen.getByLabelText("SMTP endpoint"), " Example.mail-manager-smtp.amazonaws.com ");
+    await user.type(screen.getByLabelText("SMTP password"), "example-password");
+    await press("Save");
+    await heading("Review your choices");
+    expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({
+      email: { kind: "ses", username: "inp-0123456789abcdef", endpoint: "example.mail-manager-smtp.amazonaws.com" },
+    });
+  });
+
   it("does not go on without a mail service for a product that needs one", async () => {
     const about = { ...fakeView().about, name: "Example Tracker", email: { required: true, purpose: "Tells people about new issues." } };
     const api = await openView(fakeView({ ...preview("draft"), about }));

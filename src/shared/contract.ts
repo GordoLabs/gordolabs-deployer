@@ -166,8 +166,8 @@ export type SignInSettings =
 
 /** The mail service the product sends through. The password travels as the secret answer EMAIL_PASSWORD. */
 export type EmailSettings =
-  /** Amazon SES. The rest follows from the region. */
-  | { kind: "ses"; region: string; username: string; from: string }
+  /** Amazon SES. `endpoint`: the server of a Mail Manager user name (isMailManager), which has one of its own. Any other follows from the region. */
+  | { kind: "ses"; region: string; username: string; from: string; endpoint?: string }
   /** `username`: "" when the service wants no sign-in. */
   | { kind: "smtp"; host: string; port: number; security: "starttls" | "tls"; username: string; from: string };
 /** Among the secret answers. No product that can send email may have a question with this id. */
@@ -223,7 +223,7 @@ export interface SettingsInput extends DeploymentSettings {
   secretAnswers?: Record<string, string>;
 }
 
-/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom") to message. */
+/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailEndpoint" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom") to message. */
 export type FieldErrors = Record<string, string>;
 
 export interface UserError {

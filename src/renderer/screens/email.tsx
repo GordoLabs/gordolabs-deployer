@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { answerField, EMAIL_PASSWORD } from "../../shared/contract";
 import type { DeployerApi, DeploymentView, EmailSettings, FieldErrors, SettingsInput } from "../../shared/contract";
-import { accountOf, SES_REGIONS } from "../../shared/email";
+import { accountOf, isMailManager, SES_REGIONS } from "../../shared/email";
 import { whatOf } from "../steps";
 import { LinkButton, Panel, RadioCards, SelectField, TextField, type Runner } from "../ui";
 import { Instruction } from "./connect";
@@ -11,9 +11,14 @@ type Smtp = Extract<EmailSettings, { kind: "smtp" }>;
 const NO_SES: Ses = { kind: "ses", region: "us-east-1", username: "", from: "" };
 const NO_SMTP: Smtp = { kind: "smtp", host: "", port: 587, security: "starttls", username: "", from: "" };
 
-export const trimEmail = (email: EmailSettings | null): EmailSettings | null => email && {
-  ...email, username: email.username.trim(), from: email.from.trim(), ...(email.kind === "smtp" ? { host: email.host.trim().toLowerCase() } : {}),
-};
+export function trimEmail(email: EmailSettings | null): EmailSettings | null {
+  if (!email) return null;
+  const username = email.username.trim();
+  const from = email.from.trim();
+  if (email.kind === "smtp") return { ...email, username, from, host: email.host.trim().toLowerCase() };
+  const { endpoint = "", ...ses } = email;
+  return { ...ses, username, from, ...(isMailManager(username) ? { endpoint: endpoint.trim().toLowerCase() } : {}) };
+}
 
 export function EmailChoice({ api, runner, view, form, edit, errors }: {
   api: DeployerApi; runner: Runner; view: DeploymentView; form: SettingsInput; errors: FieldErrors; edit: (part: Partial<SettingsInput>) => void;
@@ -38,6 +43,17 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
   const account = (value: Ses | Smtp, hint: string) => (
     <>
       <TextField label={value.kind === "ses" ? "SMTP user name" : "User name (optional)"} value={value.username} error={errors.emailUsername} onChange={(username) => change({ ...value, username })} />
+      {value.kind === "ses" && isMailManager(value.username) && (
+        <>
+          <TextField
+            label="SMTP endpoint" placeholder="example.mail-manager-smtp.amazonaws.com" value={value.endpoint ?? ""} error={errors.emailEndpoint}
+            hint="AWS shows it next to the user name, and it is in the .csv file." onChange={(endpoint) => change({ ...value, endpoint })}
+          />
+          {view.target === "digitalocean" && (
+            <p>DigitalOcean blocks the ports that a user name starting with inp- needs. For a server there, create SMTP credentials with an IAM user instead.</p>
+          )}
+        </>
+      )}
       <TextField
         label={value.kind === "ses" ? "SMTP password" : "Password"} secret value={form.secretAnswers?.[EMAIL_PASSWORD] ?? ""} error={errors[answerField(EMAIL_PASSWORD)]}
         hint={kept ? "A password is saved. Leave this empty to keep it." : hint} onChange={setPassword}
@@ -76,7 +92,7 @@ export function EmailChoice({ api, runner, view, form, edit, errors }: {
             <Instruction title="Create SMTP credentials">
               <p>On the SMTP settings page, in the same region, create SMTP credentials. AWS shows the password only once.</p>
               <LinkButton api={api} link="ses-smtp" runner={runner}>Open the SMTP settings page</LinkButton>
-              {account(email, "Not an AWS secret access key: those don't work here.")}
+              {account(email, "The one AWS made with this user name, not an AWS secret access key.")}
             </Instruction>
             <Instruction title="Ask AWS for production access">
               <p>A new account can only send to addresses you have verified, so other people would get no email. Ask for production access on the account page. AWS gives a first answer within 96 hours.</p>

@@ -133,7 +133,7 @@ const FIELD_STEP: Record<string, ConfigStep> = {
   domain: "address", dnsZone: "address", dnsHost: "address",
   region: "server", zone: "server", size: "server", diskGb: "server", name: "server", project: "server",
   signIn: "signin", issuer: "signin", clientId: "signin", oidcName: "signin", organizationId: "signin", authkitDomain: "signin", clientSecret: "signin", image: "signin",
-  allowedNetworks: "signin", email: "signin", emailRegion: "signin", emailHost: "signin", emailPort: "signin", emailUsername: "signin", emailFrom: "signin",
+  allowedNetworks: "signin", email: "signin", emailRegion: "signin", emailEndpoint: "signin", emailHost: "signin", emailPort: "signin", emailUsername: "signin", emailFrom: "signin",
 };
 
 export interface SortedErrors {
