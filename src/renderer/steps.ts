@@ -111,6 +111,22 @@ export function screenFor(view: DeploymentView, visit: Visit | null): Screen {
   }
 }
 
+/** Work the app is doing right now. The rail leads back to it from every page. */
+export const isUnderWay = ({ stage }: DeploymentView): boolean => stage === "applying" || stage === "finishing" || stage === "removing";
+
+/** What the rail says about a deployment that is under way, or was when its status page was last open. null: nothing. */
+export function workOf(view: DeploymentView): { text: string; state: "active" | "done" | "failed" } | null {
+  switch (view.stage) {
+    case "applying":
+    case "finishing": return { text: "Deployment in progress", state: "active" };
+    case "removing": return { text: "Deletion in progress", state: "active" };
+    // A delete that could not start leaves a running server, and a problem to read.
+    case "ready": return view.problem ? { text: "Deployment needs attention", state: "failed" } : { text: "Deployment finished", state: "done" };
+    case "failed": return { text: view.removalFailed ? "Deletion needs attention" : "Deployment needs attention", state: "failed" };
+    default: return null;
+  }
+}
+
 /** The address that is deployed. `settings` can already hold one that is not. */
 export const liveDomain = (view: DeploymentView): string => view.url.replace(/^https:\/\//, "") || view.settings.domain;
 

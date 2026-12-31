@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -767,6 +767,48 @@ describe("after the deployment", () => {
     await press("Change settings");
     await press("Check the plan");
     await screen.findByText("Will be changed");
+  });
+
+  it("leads back to a deployment under way from every other page", async () => {
+    const other = fakeView({ id: "d2" });
+    const api = open({ deployments: [preview("finishing"), other] });
+    const link = /^Deployment in progress docs\.example\.com$/;
+    await press(link);
+    await heading("Finish setting up");
+    expect(screen.queryByRole("button", { name: link })).toBeNull();
+    // From a settings step of the same deployment, with something typed.
+    await press("Change settings");
+    await press("Edit address");
+    await user.type(await screen.findByLabelText("Domain"), "x");
+    await press(link);
+    await heading("Finish setting up");
+    expect(called(api, "saveSettings")).toEqual([]);
+    // From another deployment, and from a page outside any.
+    await press("All deployments");
+    await press("Open No address yet");
+    await heading("Connect your DigitalOcean account");
+    await press(link);
+    await heading("Finish setting up");
+    await press("All deployments");
+    await press("Products");
+    await press(link);
+    await heading("Finish setting up");
+  });
+
+  it("keeps the link when the work ends elsewhere, until its outcome was on screen", async () => {
+    const api = await openView(preview("finishing"));
+    await press("Change settings");
+    act(() => api.patch("d1", { stage: "failed", error: { title: "It stopped.", hint: "Try again." } }));
+    await press(/^Deployment needs attention/);
+    await heading("The site is not up yet");
+    await press("All deployments");
+    await heading("Your deployments");
+    expect(screen.queryByRole("button", { name: /^Deployment needs attention/ })).toBeNull();
+    act(() => api.patch("d1", { stage: "finishing", error: null }));
+    await screen.findByRole("button", { name: /^Deployment in progress/ });
+    act(() => api.patch("d1", { stage: "ready" }));
+    await press(/^Deployment finished/);
+    await heading("Your server is ready");
   });
 
   it("offers to go back to the running server only when that is possible", async () => {

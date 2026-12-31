@@ -72,6 +72,19 @@ main { position: relative; min-height: 0; min-width: 0; }
 }
 .rail-home:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
 .rail-home + .rail-home { margin-top: 2px; }
+.rail-work { display: grid; gap: 8px; }
+.rail-work:not(:empty) { margin-top: 20px; }
+.rail-work button {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 12px; border: 1px solid var(--on-dark); border-radius: var(--control);
+  background: rgba(255, 113, 28, 0.14); color: #fff; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer;
+}
+.rail-work button:hover { background: rgba(255, 113, 28, 0.28); }
+.rail-work button > span[aria-hidden] { display: flex; }
+.rail-work button > span:last-child { min-width: 0; }
+.rail-work b { display: block; }
+.rail-work-domain { color: #dcdcdc; overflow-wrap: anywhere; }
+.rail-work .mark { width: 20px; height: 20px; }
+.rail-work .mark.active { background: none; border-color: rgba(255, 255, 255, 0.3); border-top-color: var(--on-dark); border-right-color: var(--on-dark); }
 .rail nav { margin-top: 28px; }
 .rail-domain { margin-bottom: 16px; font-size: 14px; color: #c9c9c9; overflow-wrap: anywhere; }
 .rail ol { list-style: none; }

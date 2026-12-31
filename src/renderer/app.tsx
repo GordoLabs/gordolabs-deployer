@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, UserError } from "../shared/contract";
-import { Rail } from "./rail";
+import { Rail, type Work } from "./rail";
 import { Connect } from "./screens/connect";
 import { People, type ServerSession } from "./screens/people";
 import { hasUpdate, useUpdates } from "./screens/updates";
@@ -10,7 +10,7 @@ import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "
 import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source } from "./screens/source";
 import { ChooseProduct, Home, Welcome, Where } from "./screens/start";
 import {
-  firstIncomplete, isBefore, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, whatOf, withClientSecret,
+  firstIncomplete, isBefore, isUnderWay, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, whatOf, withClientSecret,
   type ConfigStep, type StepId, type Visit,
 } from "./steps";
 import { Edition, Page, useFocusInvalid, useRunner, type Runner } from "./ui";
@@ -35,6 +35,9 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const [route, setRoute] = useState<Route>(initialRoute);
   const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** Counts the ways back to a status page: each opens it afresh, whatever step of the deployment was on screen. */
+  const [returns, setReturns] = useState(0);
+  const { list: underWay, seen } = useWork(views);
   const runner = useRunner();
   const { quiet, setError } = runner;
   const updating = useUpdates(server);
@@ -103,6 +106,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
 
   const version = info?.version ?? "";
   const who = server && { name: server.me.name, onSignOut: server.signOut };
+  const work: Work = { views: underWay, onOpen: (id) => { setReturns((n) => n + 1); go({ at: "open", id }); } };
   const start = (product: ProductId) => () => go({ at: "new", product });
   /** A listed product is only read from its repository now, so that nobody waits for the ones they don't use. */
   const choose = async (product: ProductId) => {
@@ -127,7 +131,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   if (open) {
     return (
       <Deployment
-        key={open.id} api={api} view={open} info={info} source={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })}
+        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
         onReplace={(target, environment) => create(target, open.product, environment, open.id)} replacing={runner} staging={stagingOf(open, views)}
       />
     );
@@ -136,7 +140,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const chosen = route.at === "new" ? products.find(({ id }) => id === route.product) : undefined;
   if (chosen) {
     return (
-      <Shell rail={<Rail target={null} current="where" view={null} canOpen={never} onOpen={noop} onHome={home ? () => go({ at: "home" }) : null} who={who} version={version} />}>
+      <Shell rail={<Rail target={null} current="where" view={null} canOpen={never} onOpen={noop} onHome={home ? () => go({ at: "home" }) : null} work={work} who={who} version={version} />}>
         <Where
           runner={runner} product={chosen} initial="digitalocean" onChoose={(target, environment) => void create(target, chosen.id, environment)}
           back={{ label: "Back", onClick: () => go({ at: "home" }) }}
@@ -155,7 +159,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const elsewhere = ["new", "choose", "products", "add", "source"].includes(route.at) || (route.at === "people" && server);
   const onDeployer = server ? undefined : start("deployer");
   return (
-    <Shell rail={<Rail target={null} current={null} view={null} canOpen={never} onOpen={noop} onHome={elsewhere ? back : null} links={links} who={who} version={version} />}>
+    <Shell rail={<Rail target={null} current={null} view={null} canOpen={never} onOpen={noop} onHome={elsewhere ? back : null} links={links} work={work} who={who} version={version} />}>
       {route.at === "source" ? (
         page
           ? <Source key="source" api={api} name={products.find(({ id }) => id === page.product)?.name ?? ""} source={page} onSource={setSource} onBack={toProducts} />
@@ -186,6 +190,18 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
       )}
     </Shell>
   );
+}
+
+/** The deployments to lead back to: those under way, and those that ended while their status page was not open. */
+function useWork(views: ReadonlyMap<string, DeploymentView> | null) {
+  const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const begun = [...(views?.values() ?? [])].filter((v) => isUnderWay(v) && !followed.has(v.id));
+    if (begun.length > 0) setFollowed(new Set([...followed, ...begun.map((v) => v.id)]));
+  }, [views, followed]);
+  /** The outcome has been on screen. */
+  const seen = useCallback((id: string) => setFollowed((all) => new Set([...all].filter((other) => other !== id))), []);
+  return { list: [...(views?.values() ?? [])].filter((v) => isUnderWay(v) || followed.has(v.id)), seen };
 }
 
 /** The one to tell about when a page speaks for all: a problem first, then the look that is longest ago. */
@@ -260,9 +276,9 @@ function useOptions(api: DeployerApi, id: string, wanted: boolean, region: strin
   return { value, current, loading: need && state.error === null, error: need ? state.error : null, retry: () => setAttempt((n) => n + 1) };
 }
 
-function Deployment({ api, view, info, source, onSource, who, onHome, onReplace, replacing, staging }: {
+function Deployment({ api, view, info, source, onSource, who, onHome, work, onSeen, onReplace, replacing, staging }: {
   api: DeployerApi; view: DeploymentView; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
-  who?: { name: string; onSignOut: () => void }; onHome: () => void;
+  who?: { name: string; onSignOut: () => void }; onHome: () => void; work: Work; onSeen: (id: string) => void;
   onReplace: (target: TargetId, environment: Environment | null) => Promise<void>; replacing: Runner; staging: DeploymentView[];
 }) {
   const { id, target, stage } = view;
@@ -288,6 +304,12 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
   }, [working, setError]);
 
   const screen = screenFor(view, visit);
+  // The page that tells how the work goes, or how it ended.
+  const onStatus = ["deploy", "finish", "removing", "failed", "manage"].includes(screen);
+  const underWay = isUnderWay(view);
+  useEffect(() => {
+    if (onStatus && !underWay) onSeen(id);
+  }, [onStatus, underWay, onSeen, id]);
   const connected = view.credentials !== "missing";
   const options = useOptions(
     api, id, target !== "server" && connected && !working && ["address", "server", "signin", "review"].includes(screen),
@@ -454,7 +476,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
       rail={(
         <Rail
           target={target} current={current} view={view} failed={screen === "failed"} canOpen={canOpen} onOpen={(s) => open(s as ConfigStep)}
-          onHome={onHome} who={who} version={info?.version ?? ""}
+          onHome={onHome} work={onStatus ? { ...work, views: work.views.filter((v) => v.id !== id) } : work} who={who} version={info?.version ?? ""}
         />
       )}
     >
