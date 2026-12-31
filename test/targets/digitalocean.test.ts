@@ -96,8 +96,8 @@ describe("options", () => {
 
   it("offers no projects when the token may not list them", async () => {
     const o = await adapter(fakeFetch({ ...routes, "GET /v2/projects": { status: 403 } })).options(credentials, "nyc3");
-    expect(o.projects).toBeNull();
-    expect(o.notices).toEqual([expect.stringContaining("default project")]);
+    expect(o.projects).toEqual({ choices: [], usual: null, problem: { title: expect.stringContaining("not allowed to manage projects"), hint: expect.stringContaining("everything under project") } });
+    expect(o.notices).toEqual([]);
   });
 });
 

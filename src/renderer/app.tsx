@@ -412,7 +412,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
         );
       case "connect": return <Connect {...shared} info={info} back={previous("connect")} onDone={() => { setConnection((n) => n + 1); leave("connect"); }} />;
       case "address": return <Address {...settings("address")} info={info} />;
-      case "server": return <Server {...settings("server")} />;
+      case "server": return <Server {...settings("server")} onConnect={() => connectFirst({ step: "server", ...(visit?.then !== undefined ? { then: visit.then } : {}) })} />;
       case "signin": return <SignIn {...settings("signin")} source={source} />;
       case "review":
         return (

@@ -313,6 +313,32 @@ describe("the project", () => {
     expect(labels(await project())).toEqual(["Leave it where it is", "Docs", "first-project", "Create a new project"]);
   });
 
+  it("comes before every other choice, also for a server that runs the Deployer itself", async () => {
+    for (const draft of [preview("draft"), { ...preview("deployer-review"), stage: "draft" as const, review: null, canDiscard: false }]) {
+      await openView(draft);
+      await press("Edit server");
+      expect((await project()).compareDocumentPosition(screen.getByLabelText("Region")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("says in its place why there is no choice, and connects with another token from there", async () => {
+    const draft = { ...preview("draft"), settings: { ...preview("draft").settings, project: { id: "p-docs", name: "Docs" } } };
+    const api = await openView(draft, { projectsProblem: { title: "This token is not allowed to manage projects.", hint: "Create another one." } });
+    await press("Edit server");
+    await screen.findByText("You can't choose a project yet");
+    expect(screen.queryByLabelText("Project")).toBeNull();
+    expect(screen.getByText(/stays Docs, as you saved it/)).toBeTruthy();
+    await press("Connect with another token");
+    await heading("Connect your DigitalOcean account");
+    await press("Continue");
+    await heading("Choose the server");
+    // Not being able to look must not drop what was chosen.
+    await press("Save");
+    await heading("Review your choices");
+    expect(saved(api).project).toEqual({ id: "p-docs", name: "Docs" });
+  });
+
   it("is a tag on AWS, and nothing at Google Cloud", async () => {
     const on = (target: "aws" | "gcp") => ({ ...preview("draft"), target, canSetProject: target === "aws", settings: { ...preview("draft").settings, region: "", zone: "", size: "" } });
     await openView(on("aws"));

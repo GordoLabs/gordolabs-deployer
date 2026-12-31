@@ -29,6 +29,8 @@ export interface FakeOptions {
   dnsZones?: DnsZone[];
   /** Whose name servers a domain uses. */
   detected?: DnsProviderId | "other" | null;
+  /** Why the projects in the account can't be listed. */
+  projectsProblem?: UserError;
   /** The next write, or delete, of the address record at a DNS provider fails with this error. */
   dnsError?: UserError;
   /** What other deployments use, for every cloud account and DNS provider. */
@@ -601,7 +603,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       const view = views.get(id);
       if (!view) return gone;
       if (view.credentials === "missing") return reconnect;
-      return { ok: true, value: optionsFor(view.target, region || view.settings.region, zones) };
+      const value = optionsFor(view.target, region || view.settings.region, zones);
+      const problem = options.projectsProblem;
+      return { ok: true, value: problem && value.projects ? { ...value, projects: { choices: [], usual: null, problem } } : value };
     },
     async saveSettings(id, input) {
       const view = views.get(id);

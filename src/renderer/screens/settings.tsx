@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { answerField, type Question } from "../../shared/contract";
 import type { AppInfo, DeployerApi, DeploymentView, FieldErrors, SettingsInput, SignInSettings, SourceView, TargetOptions, UserError } from "../../shared/contract";
 import { cleanDomain, matchZone, secretIsStale, hasSignInChoice, sizeText, TARGETS, usableSizes, usd, whatOf } from "../steps";
-import { Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField, type PageAction, type Runner } from "../ui";
+import { Button, Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField, type PageAction, type Runner } from "../ui";
 import { Instruction } from "./connect";
 import { DnsChoice, useDnsChoice } from "./dns";
 import { EmailChoice, trimEmail } from "./email";
@@ -163,7 +163,20 @@ function ProjectField({ view, form, edit, options, errors }: Pick<SettingsProps,
   );
 }
 
-export function Server({ runner, view, form, edit, options, errors, saveLabel, back, onSave }: SettingsProps) {
+/** In the place of the choice, so that nobody wonders where it is. */
+function NoProjects({ view, form, problem, onConnect, disabled }: Pick<SettingsProps, "view" | "form"> & { problem: UserError; onConnect: () => void; disabled: boolean }) {
+  const goes = form.project ? `The project stays ${form.project.name}, as you saved it.`
+    : view.hasResources ? "The server stays in the project it is in." : "If you continue, the server goes to your default project. You can move it later.";
+  return (
+    <Panel tone="warn" title="You can't choose a project yet">
+      <p>The app could not see the projects in your {TARGETS[view.target].account}. {problem.title} {problem.hint}</p>
+      <p>{goes}</p>
+      <Button onClick={onConnect} disabled={disabled}>Connect with another token</Button>
+    </Panel>
+  );
+}
+
+export function Server({ runner, view, form, edit, options, errors, saveLabel, back, onSave, onConnect }: SettingsProps & { onConnect: () => void }) {
   const { value, loading } = options;
   const fixed = view.hasResources;
   const sizes = value ? usableSizes(value.sizes, form.image, view.about.memoryGb) : [];
@@ -179,6 +192,9 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
       {!value && loading && <p className="muted" role="status">Loading the choices from your account…</p>}
       {value && (
         <>
+          {view.canSetProject && value.projects && (value.projects.problem
+            ? <NoProjects view={view} form={form} problem={value.projects.problem} onConnect={onConnect} disabled={runner.busy !== null} />
+            : <ProjectField view={view} form={form} edit={edit} options={value} errors={errors} />)}
           {fixed && <Panel tone="note"><p>The region and the name can't change once the server exists.</p></Panel>}
           <SelectField
             label="Region" hint="Choose one close to the people who will use it." value={form.region} error={errors.region}
@@ -213,7 +229,6 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
             <p><b>Disk:</b> It holds {lower(view.about.data)}, and nothing else. If you expect many pictures or other large files, start with more. This can't be changed later.</p>
             <p>A bigger size or disk costs more every month, whether you use it or not.</p>
           </Help>
-          {view.canSetProject && value.projects && <ProjectField view={view} form={form} edit={edit} options={value} errors={errors} />}
           <details open={errors.name !== undefined || undefined}>
             <summary>Advanced</summary>
             <TextField

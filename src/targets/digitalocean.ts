@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Choice, ProjectSettings } from "../shared/contract";
+import type { Choice, ProjectSettings, UserError } from "../shared/contract";
 import { DeployError, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
@@ -60,7 +60,7 @@ function client(fetchFn: typeof fetch, rawToken: string) {
   };
   const ok = async (path: string, method?: string, body?: unknown) => {
     const reply = await call(path, method, body);
-    if (reply.status >= 300) throw errorFor(reply, token);
+    if (reply.status >= 300) throw (path.startsWith("/projects") ? projectRefused(reply) : null) ?? errorFor(reply, token);
     return reply.body;
   };
   return {
@@ -82,7 +82,7 @@ function client(fetchFn: typeof fetch, rawToken: string) {
 
 const projectRefused = ({ status }: Reply): DeployError | null => status !== 403 ? null : fail(
   "This DigitalOcean token is not allowed to manage projects.",
-  "Create a token with full access, or one that allows everything under project, and connect again. Or leave the server in your default project.",
+  "Create a token with full access, or one that allows everything under project, and connect again.",
 );
 
 export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
@@ -133,6 +133,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     async options(credentials, region) {
       const { all } = api(credentials);
       const notices: string[] = [];
+      let projectsProblem: UserError | undefined;
       const [allRegions, allSizes, domains, projects] = await Promise.all([
         all<Region>("/regions", "regions"),
         all<Size>("/sizes", "sizes"),
@@ -140,13 +141,14 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           notices.push("Could not list the domains in your DigitalOcean account, so you will need to add the DNS record yourself.");
           return [];
         }),
-        all<Project>("/projects", "projects").catch(() => {
-          notices.push("Could not list the projects in your DigitalOcean account, so the server goes to your default project. To choose one, connect with a token that also allows projects.");
-          return null;
+        all<Project>("/projects", "projects").catch((error: unknown) => {
+          if (!(error instanceof DeployError)) throw error;
+          projectsProblem = error.user;
+          return [];
         }),
       ]);
       const choiceOf = ({ id, name }: Project): Choice => ({ value: id, label: name });
-      const usual = projects?.find((p) => p.is_default);
+      const usual = projects.find((p) => p.is_default);
       const sizes = allSizes.filter(usable).sort(byPrice);
       // The documents live on a volume, which not every region has.
       const regions = allRegions
@@ -173,7 +175,10 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           zone: "",
           size: (offered.find((s) => s.value === DEFAULT_SIZE) ?? offered[0])?.value ?? "",
         },
-        projects: projects && { choices: projects.map(choiceOf).sort((a, b) => a.label.localeCompare(b.label)), usual: usual ? choiceOf(usual) : null },
+        projects: {
+          choices: projects.map(choiceOf).sort((a, b) => a.label.localeCompare(b.label)), usual: usual ? choiceOf(usual) : null,
+          ...(projectsProblem ? { problem: projectsProblem } : {}),
+        },
         notices,
       };
     },
