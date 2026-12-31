@@ -88,7 +88,7 @@ export function firstIncomplete(view: DeploymentView): ConfigStep {
   return "review";
 }
 
-export type Screen = ConfigStep | "deploy" | "finish" | "failed" | "manage" | "removing";
+export type Screen = ConfigStep | "deploy" | "finish" | "failed" | "manage" | "removing" | "moved";
 
 /** Only its address records are left: nothing can be set up again, only tidied up. */
 export const isDeleted = (view: DeploymentView): boolean => !view.hasResources && view.dnsLeft.length > 0;
@@ -108,6 +108,7 @@ export function screenFor(view: DeploymentView, visit: Visit | null): Screen {
       // After a delete that stopped, only deleting goes on: no step may lead to a new plan.
       return view.removalFailed && visit?.step !== "connect" ? "failed" : visit?.step ?? "failed";
     case "ready": return visit?.step ?? "manage";
+    case "moved": return "moved";
   }
 }
 
@@ -138,6 +139,7 @@ export function railStep(view: DeploymentView, screen: Screen): StepId | null {
   switch (screen) {
     case "failed": return view.removalFailed || isDeleted(view) ? null : view.finishing ? "finish" : view.hasResources ? "deploy" : "review";
     case "manage":
+    case "moved":
     case "removing": return null;
     default: return screen;
   }

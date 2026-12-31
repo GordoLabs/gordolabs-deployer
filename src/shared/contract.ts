@@ -261,7 +261,9 @@ export type Stage =
   | "ready"
   /** `error` is set. `hasResources` says whether anything may exist (and cost money). */
   | "failed"
-  | "removing";
+  | "removing"
+  /** On its way to a Deployer server, or there already: `move` is set. Nothing changes it here any more. */
+  | "moved";
 
 export type StepState = "pending" | "active" | "done" | "failed";
 
@@ -387,6 +389,13 @@ export interface DeploymentView {
   dnsLeft: { provider: DnsProviderId; domain: string }[];
   /** Something may exist in the cloud account or on the server. */
   hasResources: boolean;
+  /**
+   * stage "moved". "sending": the app does not know whether the server at `to` has it. "waiting": an owner there has to accept
+   * it. "done": it is managed there now. `silent`: that server gave no answer last time, so takeBack(id, true) would be accepted.
+   */
+  move: { to: string; state: "sending" | "waiting" | "done"; silent: boolean } | null;
+  /** It came from another Deployer, whose key still opens the server until replaceKey(). */
+  keyDue: boolean;
   url: string;
   progress: ProgressStep[];
   review: PlanReview | null;
@@ -554,6 +563,21 @@ export interface DeployerApi {
    * view says canAbandon: the machine is gone or unreachable, and nothing of it is touched.
    */
   forget(id: string, abandon?: boolean): Promise<Result<null>>;
+
+  /**
+   * The app only: hands a running deployment to the Deployer server that made this code. From then on nothing changes it here.
+   * An owner accepts it there; the app then deletes its keys and records of it.
+   */
+  moveTo(id: string, code: string): Promise<Result<null>>;
+  /** Asks that server how far it is. */
+  checkMove(id: string): Promise<Result<null>>;
+  /**
+   * Calls a move off, as long as nobody has accepted it. `anyway`: also without an answer from the server, which is right only when that
+   * server is gone for good.
+   */
+  takeBack(id: string, anyway?: boolean): Promise<Result<null>>;
+  /** Gives the server of a deployment that came from another Deployer a new SSH key, takes the old one off, and turns remote access off. */
+  replaceKey(id: string): Promise<Result<null>>;
 
   copyText(text: string): Promise<void>;
   openLink(link: LinkId): Promise<void>;

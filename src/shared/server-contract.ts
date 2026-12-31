@@ -1,5 +1,5 @@
 // What the pages of a Deployer server can do beyond DeployerApi: who may use it, and what they did.
-import type { DeploymentView, Result } from "./contract";
+import type { DeploymentView, Result, TargetId } from "./contract";
 
 /**
  * "owner": deploys, and decides who else may. "admin": deploys. "waiting": signed in through the
@@ -51,6 +51,8 @@ export interface Security {
   proxyUnknown: boolean;
   /** The key for saved credentials is kept outside the data folder. */
   keyApart: boolean;
+  /** An owner has shown that they have a copy of the key. Says nothing about a key that is kept apart. */
+  keyCopied: boolean;
   sessionHours: number;
   idleMinutes: number;
 }
@@ -74,6 +76,18 @@ export interface Updates {
   state: "idle" | "asked" | "building" | "starting";
 }
 
+/** A deployment that somebody's app has sent here. It does nothing until an owner accepts it. */
+export interface Arrival {
+  id: string;
+  domain: string;
+  /** The product's name. */
+  product: string;
+  target: TargetId;
+  /** The server's internet address. */
+  address: string;
+  at: string;
+}
+
 export interface AdminApi {
   me(): Promise<Me>;
   /** Owners only, like the other calls about people. */
@@ -85,11 +99,22 @@ export interface AdminApi {
   /** Ends a person's password, authenticator and sessions, and makes a link to choose new ones. It is shown once. */
   resetSignIn(id: string): Promise<Result<{ link: string }>>;
   security(): Promise<Result<Security>>;
+  /** The key that everything here is encrypted with, for an owner to keep somewhere else. */
+  copyKey(): Promise<Result<{ key: string }>>;
+  /** Takes what the owner saved, to be sure that it is the key. */
+  confirmKey(key: string): Promise<Result<null>>;
   /** null: this server can't update itself. */
   updates(): Promise<Result<Updates | null>>;
   checkUpdates(): Promise<Result<null>>;
   /** Installs this commit, if it is still the newest. The server restarts, and nobody is signed out. */
   updateDeployer(commit: string): Promise<Result<null>>;
+  /** Deployments that wait for an owner. Owners only, like the other calls about moves. */
+  arrivals(): Promise<Result<Arrival[]>>;
+  /** Makes a code that lets the app send one deployment here. It is shown once, and works once until then. */
+  makeMoveCode(): Promise<Result<{ code: string; until: string }>>;
+  /** From now on the deployment is managed here, and not in the app any more. */
+  acceptMove(id: string): Promise<Result<{ deployment: string }>>;
+  refuseMove(id: string): Promise<Result<null>>;
   /** Newest first. */
   activity(): Promise<Activity[]>;
 }

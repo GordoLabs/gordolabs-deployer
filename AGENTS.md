@@ -32,6 +32,8 @@ Never publish anything: no `npm publish`, `docker push` or release.
   Installed apps and running servers look for them.
 - **The Dockerfile's `FROM … AS deployer` line.** The Deployer looks for it in a repository before it deploys itself from there.
 - **`terraform/` with no `product`** must render the same script to the byte. Another one replaces running servers.
+- **`src/move/known-templates.json`** lists every version of the Terraform files. Run `node scripts/known-templates.mjs` after a change under `terraform/`
+  or `locks/`, and never take an entry out: a server set up with that version could no longer move.
 - **Two repositories.** `RELEASE_REPOSITORY` in `src/shared/release.ts` is DraftMesh's source, `DEPLOYER_REPOSITORY` is this one.
   `src/auth/` began as a copy of DraftMesh's code (commit 026f09e), and `docker-compose.yml`, `Caddyfile` and `bootstrap.sh` in
   `terraform/modules/bootstrap/files/` have a twin there. A fix in one, above all a security fix, probably belongs in the other.

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,10 @@ import { createFakeApi, fakeView } from "../../src/renderer/fake-api";
 import type { Manager } from "../../src/main/manager";
 import type { DeploymentView } from "../../src/shared/contract";
 import type { Me, People, ServerEvent } from "../../src/shared/server-contract";
+import { createAskServer } from "../../src/move/client";
+import { readCode, sealFor, talkKey, type Ask, type MoveCode } from "../../src/move/seal";
+import { record } from "../main/fakes";
+import { deployed } from "../move/helpers";
 import { readConfig } from "../../src/web/config";
 import { Person } from "../helpers/person";
 import { startFakeOidcIssuer } from "../helpers/fake-oidc-issuer";
@@ -30,6 +34,7 @@ function fakeManager(given: ManagerParts): Manager {
       return { ok: true, value: null };
     },
     shutdown: async () => undefined,
+    received: async () => false,
   };
   const rest = createFakeApi() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   return new Proxy(own, {
@@ -249,6 +254,35 @@ describe("a Deployer server", () => {
     expect((await ada.post("admin/activity")).value).toEqual(expect.arrayContaining([expect.objectContaining({ who: "ada@example.com", action: "updateDeployer", about: "bbbbbbb", ok: true })]));
   });
 
+  it("gives its key to owners only, and knows when one has a copy", async () => {
+    const origin = await start();
+    const ada = await owner(origin);
+    const bo = await invited(origin, ada);
+    const saved = readFileSync(join(dir, "data/secret.key"), "utf8").trim();
+    for (const name of ["copyKey", "confirmKey"]) {
+      expect((await bo.post(`admin/${name}`, [saved])).value.ok).toBe(false);
+      expect((await new Person(origin).post(`admin/${name}`, [saved])).status).toBe(401);
+    }
+    const copied = async () => (await ada.post("admin/security")).value.value.keyCopied;
+    expect((await ada.post("admin/copyKey")).value).toEqual({ ok: true, value: { key: saved } });
+    expect((await ada.post("admin/confirmKey", [Buffer.alloc(32).toString("base64")])).value).toMatchObject({ ok: false, fields: { key: expect.any(String) } });
+    expect(await copied()).toBe(false);
+    expect((await ada.post("admin/confirmKey", [` ${saved}\n`])).value).toEqual({ ok: true, value: null });
+    expect(await copied()).toBe(true);
+    expect(readFileSync(join(dir, "data/activity.log"), "utf8")).toContain('"action":"copyKey"');
+    expect(readFileSync(join(dir, "data/activity.log"), "utf8") + lines.join("\n")).not.toContain(saved);
+  });
+
+  it("does not make a new key beside the records of an old one", async () => {
+    await start();
+    await running!.close();
+    running = null;
+    rmSync(join(dir, "data/secret.key"));
+    await expect(start()).rejects.toThrow(/secret\.key is missing/);
+    expect(existsSync(join(dir, "data/secret.key"))).toBe(false);
+    await start({ DRAFTMESH_DEPLOYER_NEW_KEY: "true" });
+  });
+
   it("holds an uploaded key file until the call that uses it", async () => {
     const origin = await start();
     const ada = await owner(origin);
@@ -274,5 +308,60 @@ describe("a Deployer server", () => {
     const csrf = ada.jar.get("dm_csrf")!;
     expect((await ada.fetch("/auth/logout", { method: "POST", body: new URLSearchParams({ csrf }) })).status).toBe(303);
     expect((await ada.post("call/list")).status).toBe(401);
+  });
+});
+
+describe("a deployment that moves here", () => {
+  const send = (code: MoveCode, ask: Ask, sealed?: Buffer) => createAskServer(fetch)({ to: code.origin, id: code.id, talk: talkKey(code) }, ask, sealed);
+
+  it("is sent without a session, and waits for an owner", async () => {
+    const origin = await start();
+    const ada = await owner(origin);
+    const bo = await invited(origin, ada);
+    for (const [name, args] of [["arrivals", []], ["makeMoveCode", []], ["acceptMove", ["x"]], ["refuseMove", ["x"]]] as const) {
+      expect((await bo.post(`admin/${name}`, [...args])).value).toMatchObject({ ok: false, error: { title: "Only an owner can do this." } });
+    }
+    const code = readCode((await ada.post("admin/makeMoveCode")).value.value.code)!;
+    expect(code.origin).toBe(origin);
+    expect(await send(code, "look")).toEqual({ state: "open" });
+    const app = await deployed(join(dir, "app"), record());
+    const parcel = { format: 1, record: record(), files: await app.pack("one"), secrets: {} };
+    expect(await send(code, "send", sealFor(code, JSON.stringify(parcel)))).toEqual({ state: "waiting" });
+
+    const { value } = (await ada.post("admin/arrivals")).value;
+    expect(value).toMatchObject([{ id: code.id, domain: "docs.example.com" }]);
+    expect(calls.map(([name]) => name)).not.toContain("receive");
+    expect((await ada.post("admin/acceptMove", [code.id])).value).toEqual({ ok: true, value: { deployment: "one" } });
+    expect(calls.find(([name]) => name === "receive")![1]).toEqual([parcel, code.id]);
+    expect(await send(code, "look")).toEqual({ state: "accepted" });
+    expect((await ada.post("admin/activity")).value.slice(0, 3).map((entry: { action: string; who: string; about: string }) => [entry.action, entry.who, entry.about])).toEqual([
+      ["acceptMove", "ada@example.com", "docs.example.com"], ["receiveMove", "app", "docs.example.com"], ["makeMoveCode", "ada@example.com", null],
+    ]);
+    // Neither the code nor what came with it ends up in the log.
+    for (const secret of [code.secret.toString("base64url"), "OPENSSH"]) expect(lines.join("\n")).not.toContain(secret);
+  });
+
+  it("says nothing to strangers, and reads nothing much from them", async () => {
+    const origin = await start();
+    const ask = async (path: string, body = "{}") => {
+      const response = await fetch(`${origin}/api/move/${path}`, { method: "POST", body, headers: { "content-type": "application/json" } });
+      return [response.status, await response.json()];
+    };
+    const unknown = [200, { answer: '{"state":"unknown"}' }];
+    expect(await ask(`${"a".repeat(22)}/look`)).toEqual(unknown);
+    expect(await ask(`${"a".repeat(22)}/send`, "not json")).toEqual(unknown);
+    for (const path of ["", "x/look", `${"a".repeat(22)}/accept`, `${"a".repeat(22)}/look/x`]) expect((await ask(path))[0]).toBe(404);
+    const ada = await owner(origin);
+    const code = readCode((await ada.post("admin/makeMoveCode")).value.value.code)!;
+    expect(await ask(`${code.id}/look`)).toEqual(unknown);
+    expect((await ask(`${code.id}/look`, JSON.stringify({ x: "x".repeat(5000) })))[0]).toBe(413);
+    // Still good for the one who has it.
+    expect(await send(code, "look")).toEqual({ state: "open" });
+    expect((await fetch(`${origin}/api/move/${code.id}/look`)).status).toBe(404);
+  });
+
+  it("comes only from the networks that may open the server", async () => {
+    const origin = await start({ DRAFTMESH_DEPLOYER_ALLOWED_NETWORKS: "203.0.113.0/24" });
+    expect((await fetch(`${origin}/api/move/${"a".repeat(22)}/look`, { method: "POST", body: "{}" })).status).toBe(403);
   });
 });

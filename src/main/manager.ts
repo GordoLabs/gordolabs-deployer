@@ -30,9 +30,12 @@ import { nextStep, removeOwn, sameName } from "../dns/record";
 import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
+import type { AskServer } from "../move/client";
+import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
+import { readCode, sealFor, talkKey, type MoveAnswer } from "../move/seal";
 import {
   DeployError, NothingFoundError,
-  type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type ManagedDns, type PlannedChange, type ServerOnboarding, type Site,
+  type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type ServerOnboarding, type Site,
   type Release, type Shelf, type Source, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformEvent, type TerraformRun, type WorkosSetup,
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
@@ -65,6 +68,8 @@ export interface ManagerDeps {
   /** The server's own settings, beside the ones Terraform sets. */
   extraEnv(record: DeploymentRecord, clientSecret: string | undefined, secretAnswers?: Record<string, string>): Record<string, string>;
   awsProfiles(): Promise<string[]>;
+  /** Speaks to the Deployer server that a deployment moves to. */
+  askServer: AskServer;
   picker: Picker;
   resolve4(host: string): Promise<string[]>;
   /** The IPv4 ranges Cloudflare connects from, as it publishes them now; null when they can't be had. */
@@ -86,6 +91,12 @@ export interface Manager extends Calls {
   critical(): boolean;
   /** Stops everything and waits for it. */
   shutdown(): Promise<void>;
+  /** Throws DeployError when a deployment from another Deployer can't be taken over here. */
+  checkArrival(parcel: Parcel): Promise<void>;
+  /** Takes it over. Safe to repeat for the same move. */
+  receive(parcel: Parcel, moveId: string): Promise<void>;
+  /** A deployment came with this move. */
+  received(moveId: string): Promise<boolean>;
   /** Resolves when nothing runs for this deployment any more (for tests). */
   idle(id: string): Promise<void>;
 }
@@ -93,6 +104,8 @@ export interface Manager extends Calls {
 interface Entry extends Runtime {
   /** An emitSoon() that is still to come. */
   soon: NodeJS.Timeout | null;
+  /** The next look at how far a move is. */
+  poll: NodeJS.Timeout | null;
   busy: boolean;
   job: Promise<void> | null;
   abort: AbortController | null;
@@ -119,6 +132,9 @@ const OPEN = "Open to everyone";
 const LOG_PAUSE = 250;
 /** How long until the app looks again whether a limited site still goes through Cloudflare. */
 const LOOK_AGAIN = 10 * 60_000;
+/** How often the app asks whether a deployment that moves was accepted: often at first, then ever less. */
+const ASK_FIRST = 10_000;
+const ASK_AT_MOST = 5 * 60_000;
 const interrupted = ({ target }: DeploymentRecord): UserError => ({
   title: "The last change did not finish.",
   hint: `Some of it may already ${target === "server" ? "be on your server" : "exist in your account"}. Review and deploy again to complete it, or delete the deployment.`,
@@ -167,6 +183,8 @@ function isRecordedAccount({ accountId, accountLabel }: DeploymentRecord, accoun
 /** What the record keeps of the release a server is built from. The token goes with the other secrets. */
 const pinned = ({ repository, branch, commit, token, definition }: Release, { definition: before }: Pick<DeploymentRecord, "definition">) =>
   ({ releaseCommit: commit, repository, branch, privateRepository: token !== undefined, definition: definition ?? before });
+
+const isNewMachine = (c: PlannedChange): boolean => isMachine(c) && (c.action === "create" || c.action === "replace");
 
 const sameHost = (a: DeploymentRecord["server"], b: { host: string }): boolean => a?.host.toLowerCase() === b.host.toLowerCase();
 
@@ -268,7 +286,7 @@ export function createManager(deps: ManagerDeps): Manager {
   function entryFor(record: DeploymentRecord): Entry {
     return {
       record, pending: null, planned: null, stage: "draft", progress: [], review: null, finishing: null, error: null,
-      problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, soon: null, busy: false, job: null,
+      problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, moveSilent: false, soon: null, poll: null, busy: false, job: null,
       limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), secretKnown: false, secretAsked: false,
     };
   }
@@ -280,7 +298,11 @@ export function createManager(deps: ManagerDeps): Manager {
     rt.review = null;
     rt.progress = [];
     rt.error = null;
-    if (hasDnsLeft(rt.record)) {
+    if (rt.record.move) {
+      rt.watch?.abort.abort();
+      Object.assign(rt, { stage: "moved", watch: null, web: null });
+      askLater(rt);
+    } else if (hasDnsLeft(rt.record)) {
       rt.stage = "failed";
       rt.error = dnsLeftError(rt.record.dnsRecords);
     } else if (!hasResources) rt.stage = "draft";
@@ -347,7 +369,8 @@ export function createManager(deps: ManagerDeps): Manager {
       if (gitToken) secrets.push(gitToken);
       for (const details of Object.values(dns ?? {})) secrets.push(...dnsSecretsOf(details));
       if (oidcClientSecret) secrets.push(oidcClientSecret);
-      secrets.push((await store.keyPair(rt.record.id)).privateKey);
+      // After a move there is none, and this would make one.
+      if (rt.record.move?.state !== "done") secrets.push((await store.keyPair(rt.record.id)).privateKey);
       if (credentials) secrets.push(...adapterOf(rt).secretsOf(credentials));
     } catch {
       // Redact with what we have.
@@ -388,11 +411,17 @@ export function createManager(deps: ManagerDeps): Manager {
 
   // --- Operations ------------------------------------------------------------
 
-  function take(id: string): Entry {
+  /** `moving`: the operation is part of a move. No other may touch a deployment that has one. */
+  function take(id: string, moving = false): Entry {
     const rt = entries.get(id);
     if (!rt) throw refuse("This deployment is no longer in the list.", "Go back to the list and choose another one.");
     if (closing) throw refuse("The app is closing.", "Open it again to continue.");
     if (rt.busy) throw refuse("This deployment is busy.", "Wait until the current step has finished, then try again.");
+    if (rt.record.move && !moving) {
+      const { to, state } = rt.record.move;
+      throw state === "done" ? refuse("This deployment is managed by the web Deployer now.", `Open ${to} to change it.`)
+        : refuse("This deployment is moving to the web Deployer.", `An owner can accept it at ${to}. To change it here, take it back first.`);
+    }
     rt.busy = true;
     clearProblem(rt);
     return rt;
@@ -423,12 +452,12 @@ export function createManager(deps: ManagerDeps): Manager {
    * An operation the caller waits for. `submitted` collects secrets the store does not have yet;
    * `keep` shows a failure in the view as well.
    */
-  async function run<T>(id: string, body: (rt: Entry, submitted: string[]) => Promise<T>, keep = false): Promise<Result<T>> {
+  async function run<T>(id: string, body: (rt: Entry, submitted: string[]) => Promise<T>, keep = false, moving = false): Promise<Result<T>> {
     let rt: Entry | null = null;
     const submitted: string[] = [];
     try {
       await loaded;
-      rt = take(id);
+      rt = take(id, moving);
       const work = body(rt, submitted);
       rt.job = work.then(() => undefined, () => undefined);
       return { ok: true, value: await work };
@@ -617,13 +646,14 @@ export function createManager(deps: ManagerDeps): Manager {
   /** Plans and makes a change of the firewall, and of nothing else. */
   async function changeFirewall(
     rt: Entry, patch: Partial<Pick<DeploymentRecord, "sshCidr" | "webLimit" | "webSelf" | "webCheck">>, signal: AbortSignal, before: () => Promise<void> | void = () => undefined,
+    allowed: (change: PlannedChange) => boolean = isFirewallOnly,
   ): Promise<void> {
     await restTemplates(rt);
     // Terraform would only warn, and the record would then claim a limit that is not there.
     if (patch.webLimit && patch.webLimit.length > 0 && !rt.limitable) throw needsUpdate();
     const tfRun = await buildRun(rt, { ...rt.record, ...patch }, await store.secrets(rt.record.id), false, signal);
     const changes = await terraform.plan(tfRun, noting(rt, tfRun));
-    if (!changes.every(isFirewallOnly)) {
+    if (!changes.every(allowed)) {
       await terraform.discard(tfRun.folder);
       throw refuse(
         "This would change more than the firewall, so nothing was changed.",
@@ -878,6 +908,12 @@ export function createManager(deps: ManagerDeps): Manager {
 
   // --- Terraform -------------------------------------------------------------
 
+  /** The deployment's key as the provider knows it: with the public half that the machine was created with. */
+  async function providerKey({ id, bootKey }: DeploymentRecord): Promise<KeyPair> {
+    const keyPair = await store.keyPair(id);
+    return bootKey === null ? keyPair : { ...keyPair, publicKey: bootKey };
+  }
+
   /** What a plan or destroy runs with, for the recorded account only. `prepare`: also make the provider ready for a plan. */
   async function buildRun(
     rt: Entry, record: DeploymentRecord, { oidcClientSecret: clientSecret, answers = {}, gitToken }: Pick<DeploymentSecrets, "oidcClientSecret" | "answers" | "gitToken">,
@@ -886,7 +922,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const adapter = adapterOf(rt);
     const credentials = await needCredentials(rt);
     await verifyAccount(rt);
-    const keyPair = await store.keyPair(record.id);
+    const keyPair = await providerKey(record);
     const ctx = { credentials, record, keyPair };
     const vars = adapter.vars(ctx, prepare ? await adapter.prepare(ctx) : {});
     return {
@@ -1149,7 +1185,8 @@ export function createManager(deps: ManagerDeps): Manager {
     const candidate = { settings, ...pinned(release, rt.record), sshCidr, webLimit, webSelf };
     const secrets = { oidcClientSecret: rt.pending?.clientSecret ?? (await clientSecretOf(rt)), answers: await secretAnswersOf(rt), gitToken: release.token };
     note(rt, isCloud(rt) ? `Checking your sign-in details and the account${rt.record.accountLabel ? ` ${rt.record.accountLabel}` : ""}.` : "Checking the settings for your server.");
-    const tfRun = await buildRun(rt, { ...rt.record, ...candidate }, secrets, true, signal);
+    let { bootKey } = rt.record;
+    let tfRun = await buildRun(rt, { ...rt.record, ...candidate }, secrets, true, signal);
     if (settings.project) note(rt, `Checking the project ${settings.project.name}.`);
     const project = await planProject(rt, { ...rt.record, ...candidate });
     if (settings.dnsHost) note(rt, `Checking the address record for ${settings.domain} at ${DNS_NAMES[settings.dnsHost.provider]}.`);
@@ -1159,11 +1196,17 @@ export function createManager(deps: ManagerDeps): Manager {
     note(rt, "All checks passed.");
 
     setSteps(rt, steps, "plan");
-    const changes = await terraform.plan(tfRun, noting(rt, tfRun));
+    let changes = await terraform.plan(tfRun, noting(rt, tfRun));
+    if (bootKey !== null && changes.some(isNewMachine)) {
+      // The new one must let in the key the app has now, not the one that was replaced.
+      bootKey = null;
+      tfRun = await buildRun(rt, { ...rt.record, ...candidate, bootKey }, secrets, true, signal);
+      changes = await terraform.plan(tfRun, noting(rt, tfRun));
+    }
     if (changes.length === 0 && dns === null && workos === null && project === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
 
     const monthlyUsd = await monthlyPrice(rt, settings);
-    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf };
+    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey };
     rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project);
     rt.progress = [];
     rt.stage = "review";
@@ -1211,16 +1254,16 @@ export function createManager(deps: ManagerDeps): Manager {
   async function planProject(rt: Entry, record: DeploymentRecord): Promise<PlanReview["project"]> {
     const adapter = adapterOf(rt);
     if (!record.settings.project || !adapter.planProject) return null;
-    return adapter.planProject({ credentials: await needCredentials(rt), record, keyPair: await store.keyPair(record.id) });
+    return adapter.planProject({ credentials: await needCredentials(rt), record, keyPair: await providerKey(record) });
   }
 
   /** After every apply, because a new server starts in the default project. A failure does not undo a server that works. */
   async function placeInProject(rt: Entry): Promise<void> {
     const adapter = adapterOf(rt);
-    const { settings: { project }, id } = rt.record;
+    const { settings: { project } } = rt.record;
     if (!project || !adapter.placeInProject) return;
     try {
-      const placed = await adapter.placeInProject({ credentials: await needCredentials(rt), record: rt.record, keyPair: await store.keyPair(id) });
+      const placed = await adapter.placeInProject({ credentials: await needCredentials(rt), record: rt.record, keyPair: await providerKey(rt.record) });
       if (!isDeepStrictEqual(placed, project)) await save(rt, { settings: { ...rt.record.settings, project: placed } });
     } catch (error) {
       const { title, hint, detail } = await toUserError(rt, error);
@@ -1233,8 +1276,8 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   async function applyJob(rt: Entry, signal: AbortSignal): Promise<void> {
-    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, dns, workos } = rt.planned!;
-    const newMachine = changes.some((c) => isMachine(c) && (c.action === "create" || c.action === "replace"));
+    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos } = rt.planned!;
+    const newMachine = changes.some(isNewMachine);
     rt.planned = null;
     rt.review = null;
     rt.stage = "applying";
@@ -1244,7 +1287,7 @@ export function createManager(deps: ManagerDeps): Manager {
     // First, and before anything is recorded: a server that starts without them lets nobody sign in.
     if (workos && workos.add.length > 0) await deps.workos.add(rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ?? "", workos.add);
     await commitPending(rt, release, {
-      settings, ...pinned(release, rt.record), sshCidr, webLimit, webSelf, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, ...attempting(rt.record, settings),
+      settings, ...pinned(release, rt.record), sshCidr, webLimit, webSelf, bootKey, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, ...attempting(rt.record, settings),
       dnsReplaces: dns?.replaces ?? null,
       dnsProxyAgreed: dns?.proxyOnly ?? false,
       ...(newMachine ? { hostKey: null, installFailed: false } : {}),
@@ -1446,6 +1489,14 @@ export function createManager(deps: ManagerDeps): Manager {
         record = { ...record, ...deployed(record) };
       }
       const rt = entryFor(record);
+      if (record.move) {
+        // Once it is accepted, nothing but the record may be left. The app may have been closed before that was so.
+        if (record.move.state === "done") await store.strip(record.id).catch(() => undefined);
+        await refreshSecretKinds(rt).catch(() => undefined);
+        entries.set(record.id, rt);
+        settle(rt);
+        continue;
+      }
       try {
         // Nothing runs an older configuration yet, so a draft simply follows the app.
         if (!record.hasResources) await store.refreshTemplates(record.id);
@@ -1464,6 +1515,7 @@ export function createManager(deps: ManagerDeps): Manager {
   async function forgetEntry(rt: Entry): Promise<void> {
     const { id } = rt.record;
     rt.watch?.abort.abort();
+    if (rt.poll) clearTimeout(rt.poll);
     await store.remove(id);
     entries.delete(id);
     deps.onRemoved(id);
@@ -1578,6 +1630,9 @@ export function createManager(deps: ManagerDeps): Manager {
           server: null,
           hostKey: null,
           outputs: null,
+          move: null,
+          takeover: null,
+          bootKey: null,
         };
         const rt = entryFor(record);
         // Listed first, so that two quick calls do not pick the same name.
@@ -1895,6 +1950,7 @@ export function createManager(deps: ManagerDeps): Manager {
       if (!staging || staging === rt || staging.record.product !== record.product || staging.record.environment !== "staging") {
         throw refuse("This is not a staging server of the same product any more.", "Go back to the list and check what each server is for.");
       }
+      if (staging.record.move) throw refuse("The staging server is managed by the web Deployer now.", "Move this one there as well, then update it from there.");
       if (record.environment !== "production" || !record.applied || record.settings.image.kind !== "release") {
         throw refuse("This server can't be updated to what staging runs.", "That is for a production server that is set up and does not run an image of your own.");
       }
@@ -1969,6 +2025,13 @@ export function createManager(deps: ManagerDeps): Manager {
     }),
 
     forget: (id, abandon) => run(id, async (rt) => {
+      if (rt.record.move) {
+        if (rt.record.move.state !== "done") throw refuse("This deployment has not been accepted yet.", "Take it back, or wait until an owner accepts it.");
+        // The server and what belongs to it at the provider are the other Deployer's now.
+        await rt.saving;
+        await forgetEntry(rt);
+        return null;
+      }
       if (rt.record.hasResources && !(abandon === true && canAbandon(rt))) {
         throw refuse("This deployment still has a server.", "Delete the server first; that also removes it from the list.");
       }
@@ -1984,7 +2047,91 @@ export function createManager(deps: ManagerDeps): Manager {
         throw error;
       }
       return null;
-    }),
+    }, false, true),
+
+    moveTo: (id, text) => run(id, async (rt, submitted) => {
+      submitted.push(text.trim());
+      if (deps.edition === "server") throw refuse("Only the app can move a deployment.", "Open the app that manages it.");
+      if (rt.record.move) throw refuse("This deployment is moving already.", "Take it back first, then move it again.");
+      const code = readCode(text);
+      if (!code) throw refuse("This is not a move code.", 'Get one in the web Deployer under "Move a deployment here", and copy all of it.');
+      submitted.push(code.secret.toString("base64url"));
+      canMove(rt, new URL(code.origin).hostname);
+      const { record } = rt;
+      const move = { state: "sending" as const, to: code.origin, id: code.id, talk: talkKey(code) };
+      // Before anything is locked: a code that has run out is the likeliest mistake.
+      if ((await deps.askServer(move, "look")).state !== "open") {
+        throw refuse("This code does not work any more.", "Each code works once, for a short time. Get a new one in the web Deployer.");
+      }
+      await restTemplates(rt);
+      const { oidcClientSecret, answers, gitToken } = await store.secrets(id);
+      const parcel: Parcel = {
+        format: 1, record: { ...record, move: null, takeover: null }, files: await store.pack(id),
+        secrets: { ...(oidcClientSecret ? { oidcClientSecret } : {}), ...(answers ? { answers } : {}), ...(gitToken ? { gitToken } : {}) },
+      };
+      const plain = JSON.stringify(parcel);
+      if (Buffer.byteLength(plain) > PARCEL_LIMIT) throw refuse("The records of this deployment are too large to move.", "It stays here, and nothing was changed.");
+      // From here on there may be two that have it, so this one lets go first.
+      await save(rt, { move });
+      settle(rt);
+      let answer: MoveAnswer;
+      try {
+        answer = await deps.askServer(move, "send", sealFor(code, plain));
+      } catch (error) {
+        // It may have arrived all the same. What the server says now decides, and without an answer the lock stays.
+        await lookAtMove(rt).catch(() => { throw error; });
+        if (!rt.record.move) throw error;
+        return null;
+      }
+      await answered(rt, answer);
+      if (rt.record.move) return null;
+      // The answer to this request says it already.
+      rt.problem = null;
+      emit(rt);
+      throw refuse(answer.error?.title ?? "The web Deployer did not take the deployment.", `${answer.error?.hint ?? "Get a new code and try again."} It is still managed here.`);
+    }, false, true),
+
+    checkMove: (id) => run(id, async (rt) => {
+      if (!rt.record.move) throw refuse("This deployment is not moving.", "It is managed here.");
+      if (rt.record.move.state !== "done") await lookAtMove(rt);
+      return null;
+    }, true, true),
+
+    takeBack: (id, anyway = false) => run(id, async (rt) => {
+      const { move } = rt.record;
+      if (!move) return null;
+      if (move.state === "done") throw refuse("The web Deployer has accepted this deployment.", `It is managed at ${move.to} now.`);
+      const wasSilent = rt.moveSilent;
+      try {
+        const answer = await deps.askServer(move, "cancel");
+        if (answer.state === "unknown") throw refuse("The web Deployer does not know about this move.", `Look in the list at ${move.to}. Only if the deployment is not there, manage it here again.`);
+        await answered(rt, answer);
+      } catch (error) {
+        if (anyway && wasSilent) {
+          await letGo(rt);
+          return null;
+        }
+        rt.moveSilent = true;
+        emit(rt);
+        throw error;
+      }
+      if (rt.record.move) throw refuse("It is too late to take this deployment back.", `It is managed at ${move.to} now.`);
+      return null;
+    }, true, true),
+
+    replaceKey: (id) => run(id, async (rt) => {
+      notRemoving(rt);
+      if (!rt.record.takeover?.keyDue) throw refuse("This server has its own key already.", "There is nothing to do.");
+      if (rt.stage !== "ready" && !(rt.stage === "failed" && isSound(rt))) throw refuse("The key can't be replaced right now.", "Finish or leave what is going on first, then try again.");
+      const cloud = isCloud(rt);
+      const steps: [string, string][] = [
+        ...(cloud ? [["open", "Letting the Deployer reach the server"] as [string, string]] : []),
+        ["add", "Giving the server a new key"], ["drop", "Taking the old key off the server"],
+        ...(cloud ? [["close", "Turning off remote access"] as [string, string]] : []),
+      ];
+      await withSteps(rt, steps, (signal, step) => swapKey(rt, signal, step));
+      return null;
+    }, true),
 
     async copyText(text) {
       deps.copyText(text);
@@ -1999,12 +2146,49 @@ export function createManager(deps: ManagerDeps): Manager {
 
     async shutdown() {
       closing = true;
-      for (const { soon } of entries.values()) if (soon) clearTimeout(soon);
+      for (const { soon, poll } of entries.values()) for (const timer of [soon, poll]) if (timer) clearTimeout(timer);
       await Promise.all([...entries.values()].map(async (rt) => {
         rt.abort?.abort();
         rt.watch?.abort.abort();
         await Promise.all([stopFollow(rt), rt.job, rt.watch?.done]);
       }));
+    },
+
+    async checkArrival({ record }) {
+      await loaded;
+      checkArrival(record);
+    },
+
+    async receive({ record: given, files, secrets }, moveId) {
+      await loaded;
+      const { id } = given;
+      let rt = entries.get(id);
+      const arrived = rt?.record.takeover?.id === moveId;
+      if (!rt || !arrived) {
+        checkArrival(given);
+        const record: DeploymentRecord = { ...given, move: null, takeover: { id: moveId, keyDue: true, retiring: null } };
+        await store.unpack(record, files);
+        rt = entryFor(record);
+        entries.set(id, rt);
+      }
+      try {
+        if (secrets.oidcClientSecret) await store.setClientSecret(id, secrets.oidcClientSecret);
+        if (secrets.answers) await store.setAnswers(id, secrets.answers);
+        if (secrets.gitToken) await store.setGitToken(id, secrets.gitToken);
+      } catch (error) {
+        if (!arrived) {
+          entries.delete(id);
+          await store.remove(id);
+        }
+        throw error;
+      }
+      await refreshSecretKinds(rt);
+      settle(rt);
+    },
+
+    async received(moveId) {
+      await loaded;
+      return [...entries.values()].some(({ record }) => record.takeover?.id === moveId);
     },
 
     async idle(id) {
@@ -2030,14 +2214,17 @@ export function createManager(deps: ManagerDeps): Manager {
     }
   }
 
-  /** Shows a change of the firewall as steps, and puts the deployment back where it was. */
-  async function atFirewall(rt: Entry, label: string, work: (signal: AbortSignal, changing: () => void) => Promise<void>): Promise<void> {
+  function atFirewall(rt: Entry, label: string, work: (signal: AbortSignal, changing: () => void) => Promise<void>): Promise<void> {
+    return withSteps(rt, [["check", "Checking the firewall"], ["firewall", label]], (signal, step) => work(signal, () => step("firewall")));
+  }
+
+  /** Shows work on a running server as steps, and puts the deployment back where it was. */
+  async function withSteps(rt: Entry, steps: [string, string][], work: (signal: AbortSignal, step: (id: string) => void) => Promise<void>): Promise<void> {
     await needCredentials(rt);
     await needClientSecret(rt, rt.record.settings);
     const wasFollowing = rt.follow !== null;
     await stopFollow(rt);
     const before = { stage: rt.stage, error: rt.error, progress: rt.progress };
-    const steps: [string, string][] = [["check", "Checking the firewall"], ["firewall", label]];
     const abort = new AbortController();
     rt.abort = abort;
     let done = false;
@@ -2045,10 +2232,12 @@ export function createManager(deps: ManagerDeps): Manager {
       rt.stage = "applying";
       rt.error = null;
       rt.progress = [];
-      setSteps(rt, steps, "check");
-      note(rt, "Getting the deployment tool ready.");
-      await ensureTools(() => undefined);
-      await work(abort.signal, () => setSteps(rt, steps, "firewall"));
+      setSteps(rt, steps, steps[0]![0]);
+      if (isCloud(rt)) {
+        note(rt, "Getting the deployment tool ready.");
+        await ensureTools(() => undefined);
+      }
+      await work(abort.signal, (step) => setSteps(rt, steps, step));
       done = true;
     } finally {
       rt.abort = null;
@@ -2058,11 +2247,134 @@ export function createManager(deps: ManagerDeps): Manager {
     }
   }
 
+  // --- A new key for a server that came from another Deployer -------------------
+
+  /** Safe to repeat from wherever it stopped: `retiring` says which key has to go, and the folder which one is in use. */
+  async function swapKey(rt: Entry, signal: AbortSignal, step: (id: string) => void): Promise<void> {
+    const { id, target } = rt.record;
+    const cloud = isCloud(rt);
+    const withKey = (c: PlannedChange): boolean => isFirewallOnly(c) || (target === "gcp" && isMachine(c) && c.action === "update");
+    if (cloud) {
+      const sshCidr = `${await finisher.publicIpv4()}/32`;
+      // Google's records may still wait for the new key, when it stopped there the last time.
+      await changeFirewall(rt, { sshCidr, webSelf: "" }, signal, () => save(rt, { sshCidr }), rt.record.takeover!.retiring === null ? isFirewallOnly : withKey);
+      await save(rt, { sshCidr, webSelf: "" });
+    }
+    step("add");
+    const current = await store.keyPair(id);
+    let { retiring } = rt.record.takeover!;
+    if (retiring === null || retiring === current.publicKey) {
+      const next = await store.nextKey(id);
+      await deps.onboarding.addKey(await sshTarget(rt), next).catch(async (error: unknown) => { throw await withAddressHint(rt, error); });
+      signal.throwIfAborted();
+      retiring = current.publicKey;
+      // DigitalOcean and AWS would make a new machine for another key. On Google Cloud it can change.
+      const keeps = target === "digitalocean" || target === "aws";
+      await save(rt, { takeover: { ...rt.record.takeover!, retiring }, bootKey: keeps ? rt.record.bootKey ?? retiring : null });
+      await store.useNextKey(id);
+    }
+    // Google's agent on the machine puts back whatever key the project's records name, so those come first.
+    if (target === "gcp") await changeFirewall(rt, {}, signal, undefined, withKey);
+    step("drop");
+    await deps.onboarding.dropKey(await sshTarget(rt), retiring).catch(async (error: unknown) => { throw await withAddressHint(rt, error); });
+    await save(rt, { takeover: { ...rt.record.takeover!, keyDue: false, retiring: null } });
+    if (!cloud) return;
+    step("close");
+    await changeFirewall(rt, { sshCidr: "" }, signal);
+    await save(rt, { sshCidr: "" });
+  }
+
+  // --- Moving to a Deployer server ---------------------------------------------
+  // One Deployer at a time has a deployment. This one lets go of it before it sends anything, and takes it back only when the
+  // server says that it does not have it, or when the user says that the server is gone.
+
+  /** Throws when the deployment is not at rest, or can't live at that address. */
+  function canMove(rt: Entry, host: string): void {
+    notRemoving(rt);
+    const { record } = rt;
+    if (record.settings.domain === host) throw refuse("This is the web Deployer itself.", "Its own server stays with this app, so that you can still repair it from here.");
+    if (rt.stage !== "ready" || !record.applied || !record.ready) throw refuse("This deployment is not ready to move.", "Finish the deployment or the current step first.");
+    if (rt.pending) throw refuse("This deployment has changes that are not deployed yet.", "Deploy them or leave them first.");
+    if (oldRecords(record).length > 0) throw refuse("An address record of an old name is still there.", "Delete it first, then move the deployment.");
+    if (record.webCheck || rt.web === "changing") throw refuse("The app is still changing who can connect to this server.", "Wait until that is done, then try again.");
+  }
+
+  /** It is managed here again. */
+  async function letGo(rt: Entry): Promise<void> {
+    if (rt.poll) clearTimeout(rt.poll);
+    Object.assign(rt, { poll: null, moveSilent: false });
+    await save(rt, { move: null });
+    await refreshSecretKinds(rt);
+    settle(rt);
+  }
+
+  /** Does what an answer of the server means. */
+  async function answered(rt: Entry, { state, error }: MoveAnswer): Promise<void> {
+    const move = rt.record.move!;
+    rt.moveSilent = state === "unknown";
+    if (state === "refused" || state === "canceled") {
+      await letGo(rt);
+      if (state === "refused") {
+        rt.problem = { title: error?.title ?? "The web Deployer refused this deployment.", hint: `${error?.hint ?? "An owner there decided so."} It is managed here again.` };
+      }
+    } else if (state === "accepted") {
+      await save(rt, { move: { ...move, state: "done", talk: "" } });
+      await store.strip(rt.record.id);
+      await refreshSecretKinds(rt);
+    } else if (state === "waiting" && move.state !== "waiting") await save(rt, { move: { ...move, state: "waiting" } });
+    emit(rt);
+  }
+
+  async function lookAtMove(rt: Entry): Promise<void> {
+    const move = rt.record.move!;
+    try {
+      let answer = await deps.askServer(move, "look");
+      // Nothing arrived. What is still on its way must not, once this app has the deployment again.
+      if (answer.state === "open") answer = await deps.askServer(move, "cancel");
+      await answered(rt, answer);
+    } catch (error) {
+      rt.moveSilent = true;
+      emit(rt);
+      throw error;
+    }
+  }
+
+  function askLater(rt: Entry, wait = ASK_FIRST): void {
+    if (rt.poll) clearTimeout(rt.poll);
+    rt.poll = null;
+    if (closing || !rt.record.move || rt.record.move.state === "done") return;
+    rt.poll = setTimeout(() => {
+      const next = (): void => {
+        if (entries.get(rt.record.id) === rt) askLater(rt, Math.min(wait * 1.5, ASK_AT_MOST));
+      };
+      if (rt.busy || closing) return next();
+      // Not through run(): nobody asked, so a failure only shows as "no answer".
+      rt.busy = true;
+      rt.job = lookAtMove(rt).catch(() => undefined).finally(() => {
+        Object.assign(rt, { busy: false, job: null });
+        next();
+      });
+    }, wait);
+    rt.poll.unref();
+  }
+
+  function checkArrival(record: DeploymentRecord): void {
+    if (deps.edition !== "server") throw refuse("Only a Deployer server can take a deployment over.", "Move it to one.");
+    const { id, settings: { domain }, server, outputs, target } = record;
+    for (const { record: other } of entries.values()) {
+      const same = other.id === id || (other.hasResources && (other.settings.domain === domain || (server !== null && sameHost(other.server, server)) || other.outputs?.publicIp === outputs?.publicIp));
+      if (same) throw refuse(`This Deployer already has a deployment for ${other.settings.domain || domain}.`, "Two of them would work against each other. Remove one of them first.");
+    }
+    if (Object.keys(deps.validateSettings(target, record.settings, productOf(record))).length > 0) {
+      throw refuse("The settings of this deployment are not valid here.", "Open its settings in the app, correct them and deploy. Then move it again.");
+    }
+  }
+
   /** Removes what prepare() registered outside Terraform. Best effort. */
   async function cleanup(rt: Entry): Promise<void> {
     try {
       const credentials = isCloud(rt) ? await credentialsOf(rt) : null;
-      if (credentials) await adapterOf(rt).cleanup({ credentials, record: rt.record, keyPair: await store.keyPair(rt.record.id) });
+      if (credentials) await adapterOf(rt).cleanup({ credentials, record: rt.record, keyPair: await providerKey(rt.record) });
     } catch {
       // An unused public key left in the account does no harm.
     }

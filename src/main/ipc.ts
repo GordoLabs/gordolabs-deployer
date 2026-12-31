@@ -131,6 +131,9 @@ const settings: Check<SettingsInput> = obj({
   secretAnswers: optional(record(21, question, text)),
 });
 
+/** Settings from another Deployer, checked like the ones from a form. Throws when they are not settings. */
+export const parseSettings = (value: unknown): SettingsInput => settings(value);
+
 const sourceInput = obj({ repository: text, branch: text, token: optional(secret) });
 
 const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
@@ -170,6 +173,10 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   promote: [id, id],
   destroy: [id, text],
   forget: [id, optional(bool)],
+  moveTo: [id, text],
+  checkMove: [id],
+  takeBack: [id, optional(bool)],
+  replaceKey: [id],
   copyText: [str(20_000)],
   openLink: [oneOf(...LINK_IDS)],
   revealFolder: [id],

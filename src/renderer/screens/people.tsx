@@ -54,11 +54,13 @@ const ACTIONS: Record<string, string> = {
   signIn: "Signed in", signInRecovery: "Signed in with a recovery code", enterCode: "Right password, wrong code", setUpAuthenticator: "Set up an authenticator",
   changeSignIn: "Changed their own sign-in", resetSignIn: "Reset the sign-in of", finishReset: "Chose a new password", createOwner: "Created the owner account",
   acceptInvite: "Accepted an invitation", directoryAdded: "Gave access to", directoryRemoved: "Took away the access of",
+  receiveMove: "Received a deployment that waits for an owner:", cancelMove: "Took back a deployment that was waiting:", makeMoveCode: "Created a move code", acceptMove: "Accepted the deployment", refuseMove: "Refused the deployment", replaceKey: "Gave the server a new key",
   updateDeployer: "Started an update of this Deployer to", invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
+  copyKey: "Showed the key of this Deployer", confirmKey: "Confirmed a recovery copy of the key",
 };
 
 /** What an owner can still do to protect this server, the most useful first. */
-export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, sessionHours, idleMinutes }: Security, people: Me[]): { title: string; text: string; /** null: only the reader can know. */ done: boolean | null }[] {
+export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, keyCopied, sessionHours, idleMinutes }: Security, people: Me[]): { title: string; text: string; /** null: only the reader can know. */ done: boolean | null }[] {
   const active = people.filter(({ access }) => access === "owner" || access === "admin");
   const without = active.filter(({ secondStep }) => secondStep === false).map(({ email, name }) => email ?? name);
   const owners = active.filter(({ access }) => access === "owner").length;
@@ -80,8 +82,11 @@ export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, se
       ? { done: true, title: `There are ${owners} owners`, text: "One can help when another can't sign in. Keep the number small." }
       : { done: false, title: "You are the only owner", text: "Make a second person an owner, so that a lost phone does not lock everybody out." },
     keyApart
-      ? { done: true, title: "The key is kept apart from the data", text: "A backup of the data alone does not reveal the saved cloud keys." }
-      : { done: false, title: "The key is kept beside the data", text: "Whoever gets a backup can read the saved cloud keys. Encrypt backups, or keep the key in your secret store." },
+      ? { done: true, title: "The key is kept apart from the data", text: "A backup of the data alone reveals neither the saved cloud keys nor the keys to your servers." }
+      : { done: false, title: "The key is kept beside the data", text: "Whoever gets a backup can read the saved cloud keys and the keys to your servers. Encrypt backups, or keep the key in your secret store." },
+    keyApart ? { done: null, title: "Keep a second copy of the key", text: "This server can't see whether there is one. Without the key, nobody can update or delete your servers from here." }
+      : keyCopied ? { done: true, title: "An owner has a recovery copy of the key", text: "Keep it where the owners can find it, and never beside a backup of this server." }
+      : { done: false, title: "Nobody has a recovery copy of the key", text: "If this server loses its key, nobody can update or delete your servers from here. Save a copy below." },
     { done: true, title: "Sign-ins end by themselves", text: `After ${idleMinutes} minutes without activity, and after ${sessionHours} hours in any case.` },
   ];
 }
@@ -103,6 +108,8 @@ export function People({ api, session, updating: { updates, refresh }, onBack }:
   const [reset, setReset] = useState<{ name: string; link: string } | null>(null);
   const [updatingTo, setUpdatingTo] = useState<string | null>(null);
   const [security, setSecurity] = useState<Security | null>(null);
+  const [key, setKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useState("");
   useFocusInvalid(errors);
   const load = useCallback(() => {
     if (owner) {
@@ -128,6 +135,20 @@ export function People({ api, session, updating: { updates, refresh }, onBack }:
     if (!result.ok) return result.fields && setErrors(result.fields);
     setLink({ email: email.trim(), link: result.value.link });
     setEmail("");
+    load();
+  };
+  const showKey = async () => {
+    const result = await runner.call("copyKey", () => admin.copyKey());
+    if (result?.ok) setKey(result.value.key);
+    load();
+  };
+  const confirmKey = async () => {
+    setErrors({});
+    const result = await runner.call("confirmKey", () => admin.confirmKey(savedKey), true);
+    if (!result) return;
+    if (!result.ok) return result.fields && setErrors(result.fields);
+    setKey(null);
+    setSavedKey("");
     load();
   };
   const update = async (commit: string) => {
@@ -227,6 +248,25 @@ export function People({ api, session, updating: { updates, refresh }, onBack }:
             ))}
           </ul>
           <LinkButton api={api} link="deployer-security" runner={runner}>Read what else to do</LinkButton>
+        </Panel>
+      )}
+      {owner && security && !security.keyApart && (
+        <Panel title="Recovery copy of the key">
+          <p>
+            This Deployer encrypts its saved cloud keys and the keys to your servers with a key of its own. If that key is lost, your sites keep running, but nobody can
+            update or delete them from here any more. Save a copy in your password manager.
+          </p>
+          {key === null ? (
+            <Button onClick={() => void showKey()} disabled={busy}>{security.keyCopied ? "Show the key again" : "Show the key"}</Button>
+          ) : (
+            <>
+              <p role="status">Whoever has this key and a backup of this server can change every server it manages. Don't send it to anyone.</p>
+              <dl className="copy-list"><CopyRow api={api} runner={runner} label="Key" value={key} /></dl>
+              <TextField label="Your saved copy" hint="Paste the key from where you saved it." secret autoComplete="off" value={savedKey} error={errors.key} onChange={setSavedKey} />
+              <Button onClick={() => void confirmKey()} disabled={busy || savedKey.trim() === ""}>Confirm the copy</Button>{" "}
+              <Button kind="link" onClick={() => { setKey(null); setSavedKey(""); setErrors({}); }}>Hide the key</Button>
+            </>
+          )}
         </Panel>
       )}
       {me.password && (

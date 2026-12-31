@@ -6,6 +6,7 @@ import { isNetwork, networkCheck } from "../../src/shared/networks";
 import { wordingFor } from "../../src/shared/wording";
 import { createActivityLog } from "../../src/web/activity";
 import { createBox, readKey } from "../../src/web/box";
+import { openKey } from "../../src/web/key";
 import { readConfig } from "../../src/web/config";
 import { clientAddress } from "../../src/web/front";
 import { codeAt, enrolmentUri, mintRecoveryCodes, mintSecret, plainCode, stepAt, stepOf } from "../../src/web/totp";
@@ -20,7 +21,7 @@ describe("the settings of a Deployer server", () => {
 
   it("needs little: the address, and everything else has a default", () => {
     expect(read({ DRAFTMESH_BIND: "0.0.0.0" })).toEqual({
-      bind: "0.0.0.0", port: 4400, publicOrigin: "https://deploy.example.com", trustedProxy: false, allowedNetworks: [], data: "/data", keyFile: null,
+      bind: "0.0.0.0", port: 4400, publicOrigin: "https://deploy.example.com", trustedProxy: false, allowedNetworks: [], data: "/data", keyFile: null, newKey: false,
       source: { repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main" }, auth: { kind: "builtin" },
       session: { hours: 12, idleMinutes: 60 }, resetSignIn: null, updates: null,
     });
@@ -100,6 +101,49 @@ describe("the key and what it encrypts", () => {
     writeFileSync(join(dir, "short"), "c2hvcnQ=\n");
     expect(() => readKey(join(dir, "short"), false)).toThrow(/32 random bytes/);
     expect(() => readKey(join(dir, "short"), false)).not.toThrow(/c2hvcnQ/);
+  });
+});
+
+describe("the key and the records it belongs to", () => {
+  const open = (over: { keyFile?: string; newKey?: boolean } = {}) => openKey({ data: dir, keyFile: null, newKey: false, ...over }, () => 0);
+
+  it("refuses another key, and says nothing of either", () => {
+    open();
+    const mine = readFileSync(join(dir, "secret.key"), "utf8");
+    const other = Buffer.alloc(32, 9).toString("base64");
+    writeFileSync(join(dir, "secret.key"), other);
+    expect(() => open()).toThrow(/not the one/);
+    expect(() => open()).not.toThrow(other);
+    expect(() => open({ keyFile: join(dir, "secret.key") })).toThrow(/not the one/);
+    writeFileSync(join(dir, "secret.key"), mine);
+    open();
+  });
+
+  it("starts with another key when it is told to, and then needs a new copy of it", () => {
+    const first = open().copy();
+    expect(first.ok && open().confirm(first.value.key).ok && open().copied()).toBe(true);
+    rmSync(join(dir, "secret.key"));
+    expect(() => open()).toThrow(/is missing/);
+    expect(open({ newKey: true }).copied()).toBe(false);
+    expect(open().copy()).not.toEqual(first);
+  });
+
+  it("goes on with the key of a server from before this check, and with a damaged check", () => {
+    writeFileSync(join(dir, "secret.key"), Buffer.alloc(32, 9).toString("base64"));
+    writeFileSync(join(dir, "meta.db"), "");
+    open();
+    writeFileSync(join(dir, "key-check.json"), "{");
+    expect(open().copied()).toBe(false);
+    rmSync(join(dir, "key-check.json"));
+    rmSync(join(dir, "secret.key"));
+    expect(() => open()).toThrow(/is missing/);
+  });
+
+  it("does not hand out a key that is kept apart", () => {
+    const keyFile = join(dir, "elsewhere");
+    writeFileSync(keyFile, Buffer.alloc(32, 9).toString("base64"));
+    const key = open({ keyFile });
+    expect([key.copy().ok, key.confirm(Buffer.alloc(32, 9).toString("base64")).ok]).toEqual([false, false]);
   });
 });
 

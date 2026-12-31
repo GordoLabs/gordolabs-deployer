@@ -4,12 +4,13 @@ import { basename, dirname, join } from "node:path";
 import type { SettingsInput } from "../shared/contract";
 import {
   DeployError,
-  type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type SecretBox,
+  type DeploymentFiles, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type KeyPair, type SecretBox,
 } from "../shared/internal";
 import { RELEASE_BRANCH, RELEASE_REPOSITORY } from "../shared/release";
 import { rename, writeAtomic } from "./files";
 import { rescueState } from "./rescue-state";
 import { generatePrivateKey, publicKeyLine } from "./ssh-key";
+import { openVault, SEALED, type Vault } from "./vault";
 
 /** Not carried into a deployment's frozen copy: someone's settings, state, provider downloads. */
 const SKIP = /^\.terraform|\.tfstate|^terraform\.tfvars(\.json)?$|\.auto\.tfvars|(^|_)override\.tf(\.json)?$/;
@@ -35,8 +36,8 @@ function copyTree(from: string, to: string): void {
  * Deployments as folders under `root`. File work is synchronous on purpose: the files are small, and
  * no two calls can then interleave between a read and its write.
  */
-export function createStore(opts: { root: string; templatesDir: string; locksDir: string; box: SecretBox }): DeploymentStore {
-  const { root, templatesDir, locksDir, box } = opts;
+export function createStore(opts: { root: string; templatesDir: string; locksDir: string; box: SecretBox; vault?: Vault }): DeploymentStore {
+  const { root, templatesDir, locksDir, box, vault = openVault } = opts;
   const session = new Map<string, DeploymentSecrets>();
 
   function folder(id: string): string {
@@ -121,6 +122,9 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       webCheck: saved.webCheck ?? false,
       removing: saved.removing ?? false,
       installFailed: saved.installFailed ?? false,
+      move: saved.move ?? null,
+      takeover: saved.takeover ?? null,
+      bootKey: saved.bootKey ?? null,
     };
   }
 
@@ -155,6 +159,34 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
     session.set(id, secret && !canSeal ? { ...others, [key]: secret } : others);
   }
 
+  const dropPlan = (dir: string): void => {
+    for (const name of ["plan.bin", `plan.bin${SEALED}`]) rmSync(join(dir, name), { force: true });
+  };
+
+  function keyAt(dir: string, name: string): KeyPair {
+    const privateKeyPath = join(dir, "ssh", name);
+    if (vault.read(privateKeyPath) === null) {
+      mkdirSync(dirname(privateKeyPath), { recursive: true, mode: 0o700 });
+      vault.write(privateKeyPath, generatePrivateKey());
+    }
+    const privateKey = vault.read(privateKeyPath)!;
+    return { privateKey, publicKey: publicKeyLine(privateKey), privateKeyPath };
+  }
+  const KEY = "id_ed25519";
+  const NEXT = "next_ed25519";
+
+  /** The files of a configuration, without what Terraform and the app add to it. */
+  function filesIn(dir: string, under = ""): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (const entry of readdirSync(join(dir, under), { withFileTypes: true })) {
+      const path = under ? `${under}/${entry.name}` : entry.name;
+      if (SKIP.test(entry.name) && entry.name !== ".terraform.lock.hcl") continue;
+      if (entry.isDirectory()) Object.assign(files, filesIn(dir, path));
+      else if (entry.isFile()) files[path] = readFileSync(join(dir, path), "utf8");
+    }
+    return files;
+  }
+
   return {
     folder,
 
@@ -181,9 +213,12 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       const dir = folder(record.id);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       chmodSync(dir, 0o700);
-      mkdirSync(join(dir, "state"), { recursive: true, mode: 0o700 });
-      recoverTemplates(record.id);
-      if (!existsSync(join(dir, "templates"))) installTemplates(record);
+      // Another Deployer has the rest of it: see strip().
+      if (record.move?.state !== "done") {
+        mkdirSync(join(dir, "state"), { recursive: true, mode: 0o700 });
+        recoverTemplates(record.id);
+        if (!existsSync(join(dir, "templates"))) installTemplates(record);
+      }
       // Settings may arrive as the renderer's SettingsInput, which has secrets beside the fields.
       const { clientSecret: _secret, secretAnswers: _answers, ...settings } = record.settings as SettingsInput;
       writeAtomic(join(dir, "record.json"), `${JSON.stringify({ ...record, settings }, null, 2)}\n`);
@@ -202,7 +237,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       if (record.hasResources) keepTemplates(record);
       installTemplates(record);
       // A plan made from the old templates must not be applied.
-      rmSync(join(folder(id), "plan.bin"), { force: true });
+      dropPlan(folder(id));
     },
 
     async settleTemplates(id) {
@@ -220,7 +255,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
         rename(templates, `${templates}.old`);
         rename(kept, templates);
         rmSync(`${templates}.old`, { recursive: true, force: true });
-        rmSync(join(folder(id), "plan.bin"), { force: true });
+        dropPlan(folder(id));
       }
     },
 
@@ -291,14 +326,59 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       return !session.get(id)?.dns?.[provider] && unseal(id).dns?.[provider] !== undefined;
     },
 
-    async keyPair(id) {
-      const privateKeyPath = join(folder(id), "ssh", "id_ed25519");
-      if (!existsSync(privateKeyPath)) {
-        mkdirSync(dirname(privateKeyPath), { recursive: true, mode: 0o700 });
-        writeAtomic(privateKeyPath, generatePrivateKey());
+    keyPair: async (id) => keyAt(folder(id), KEY),
+    nextKey: async (id) => keyAt(folder(id), NEXT),
+
+    async useNextKey(id) {
+      const ssh = join(folder(id), "ssh");
+      const next = vault.read(join(ssh, NEXT));
+      if (next === null) throw new Error("There is no next key");
+      // Written before the other copy goes: at no moment is there none.
+      vault.write(join(ssh, KEY), next);
+      for (const name of [NEXT, `${NEXT}${SEALED}`]) rmSync(join(ssh, name), { force: true });
+    },
+
+    async pack(id) {
+      const record = read(id);
+      if (!record) throw new Error("No such deployment");
+      rescueState(folder(id));
+      const state = vault.read(join(folder(id), "state", "terraform.tfstate"));
+      if (state === null) throw new Error("There is no Terraform state");
+      const all = Object.entries(filesIn(join(folder(id), "templates")));
+      return {
+        templates: Object.fromEntries(all.filter(([path]) => path.startsWith(`${record.target}/`) || path.startsWith("modules/"))),
+        state, privateKey: keyAt(folder(id), KEY).privateKey,
+      };
+    },
+
+    async unpack(record, { templates, state, privateKey }: DeploymentFiles) {
+      const dir = folder(record.id);
+      if (existsSync(dir)) throw new Error("There is such a deployment already");
+      // Not a name that list() takes for a deployment.
+      const partial = join(root, `.arriving-${record.id}`);
+      rmSync(partial, { recursive: true, force: true });
+      try {
+        for (const name of ["", "state", "ssh"]) mkdirSync(join(partial, name), { recursive: true, mode: 0o700 });
+        for (const [path, text] of Object.entries(templates)) {
+          if (path.split("/").some((part) => part === "" || part === "." || part === "..") || /[\\:\0]/.test(path)) throw new Error("Invalid path");
+          const file = join(partial, "templates", path);
+          mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+          writeFileSync(file, text, { mode: 0o600 });
+        }
+        vault.write(join(partial, "state", "terraform.tfstate"), state);
+        vault.write(join(partial, "ssh", KEY), privateKey);
+        writeAtomic(join(partial, "record.json"), `${JSON.stringify(record, null, 2)}\n`);
+        rename(partial, dir);
+      } catch (error) {
+        rmSync(partial, { recursive: true, force: true });
+        throw error;
       }
-      const privateKey = readFileSync(privateKeyPath, "utf8");
-      return { privateKey, publicKey: publicKeyLine(privateKey), privateKeyPath };
+    },
+
+    async strip(id) {
+      const dir = folder(id);
+      session.delete(id);
+      for (const name of readdirSync(dir)) if (name !== "record.json") await rm(join(dir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
   };
 }

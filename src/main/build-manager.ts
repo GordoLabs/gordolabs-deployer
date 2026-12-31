@@ -1,5 +1,6 @@
 // The manager with everything real behind it. The two editions differ only in what Host holds: the
 // Electron app (main.ts) and the server (../web/main.ts).
+import { existsSync, readdirSync } from "node:fs";
 import { resolve4, resolveNs } from "node:dns/promises";
 import { join } from "node:path";
 import { createDnsProviders } from "../dns";
@@ -9,6 +10,8 @@ import { createSource } from "../engine/source";
 import { createShelf } from "../engine/shelf";
 import { createStore } from "../engine/store";
 import { createTerraform } from "../engine/terraform";
+import { createVault, openVault } from "../engine/vault";
+import { createAskServer } from "../move/client";
 import type { SecretBox } from "../shared/internal";
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY, RELEASE_BRANCH, RELEASE_COMMIT, RELEASE_REPOSITORY } from "../shared/release";
 import { createWorkosSetup } from "../signin/workos";
@@ -19,6 +22,8 @@ import { createTargets, extraEnv, validateSettings } from "../targets";
 import { createManager, type Manager, type ManagerDeps } from "./manager";
 
 const LOOK_FOR_UPDATES_MS = 60 * 60_000;
+/** An update that does not work is undone within minutes, and the version before can't read what this one encrypts. */
+const TIDY_AFTER_MS = 10 * 60_000;
 
 export interface Host extends Pick<
   ManagerDeps,
@@ -41,9 +46,11 @@ export function buildManager(host: Host): Manager {
   const deployer = { repository: DEPLOYER_REPOSITORY, branch: DEPLOYER_BRANCH };
   const now = (): Date => new Date();
   const isStandard = !source || (source.repository === standard.repository && source.branch === standard.branch);
+  const root = join(data, "deployments");
+  const vault = host.edition === "server" ? createVault(box) : openVault;
   const manager = createManager({
     ...own,
-    store: createStore({ root: join(data, "deployments"), templatesDir, locksDir, box }),
+    store: createStore({ root, templatesDir, locksDir, box, vault }),
     source: createSource({
       path: join(data, "source.json"), box, fetchFn, now, standard,
       // The commit in the bundle is one of the public DraftMesh repository.
@@ -53,7 +60,7 @@ export function buildManager(host: Host): Manager {
       path: join(data, "deployer-source.json"), box, fetchFn, now, standard: deployer, defaults: { ...deployer, commit: "" }, name: "Deployer",
     }),
     shelf: createShelf({ dir: join(data, "products"), box, fetchFn, now }),
-    terraform: createTerraform({ toolsDir: join(data, "tools"), fetchFn }),
+    terraform: createTerraform({ toolsDir: join(data, "tools"), fetchFn, vault }),
     targets: createTargets(),
     dns: createDnsProviders(),
     workos: createWorkosSetup(),
@@ -64,6 +71,7 @@ export function buildManager(host: Host): Manager {
     extraEnv,
     resolve4,
     cloudflareRanges: () => fetchCloudflareRanges(),
+    askServer: createAskServer(fetchFn),
     canRemember: box.available,
     now,
   });
@@ -72,6 +80,11 @@ export function buildManager(host: Host): Manager {
     for (const { id } of await manager.products()) await manager.checkSource(id).catch(() => undefined);
   };
   void look();
+  setTimeout(() => {
+    for (const name of existsSync(root) ? readdirSync(root) : []) {
+      try { vault.tidy(join(root, name)); } catch { /* It stays readable, and the next start tries again. */ }
+    }
+  }, TIDY_AFTER_MS).unref();
   setInterval(() => void look(), LOOK_FOR_UPDATES_MS).unref();
   return manager;
 }

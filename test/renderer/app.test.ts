@@ -1845,10 +1845,27 @@ describe("on a Deployer server", () => {
     expect(screen.getByText(/Right password, wrong code/).closest("li")!.textContent).toContain("from 198.51.100.4");
   });
 
+  it("gives an owner a recovery copy of the key, and checks that it was saved", async () => {
+    const { server } = openServer();
+    await press("Administrators");
+    await screen.findByText("Nobody has a recovery copy of the key");
+    expect(document.body.textContent).not.toContain("example-key");
+    await press("Show the key");
+    await screen.findByText("example-key");
+    await user.type(screen.getByLabelText("Your saved copy"), "example");
+    await press("Confirm the copy");
+    await screen.findByText("This is not the key.");
+    await user.type(screen.getByLabelText("Your saved copy"), "-key");
+    await press("Confirm the copy");
+    await screen.findByText("An owner has a recovery copy of the key");
+    expect(document.body.textContent).not.toContain("example-key");
+    expect(server.calls.map(({ method }) => method)).toEqual(["copyKey", "confirmKey", "confirmKey"]);
+  });
+
   it("counts what is done, and says what it can't know", () => {
     const people = ["a", "b"].map((id) => ({ id, name: id, email: null, access: "owner" as const, password: false, secondStep: null }));
-    const checks = checksOf({ signIn: "oidc", networks: ["203.0.113.0/24"], address: null, proxyUnknown: true, keyApart: true, sessionHours: 12, idleMinutes: 60 }, people);
-    expect(checks.map(({ done }) => done)).toEqual([false, true, null, true, true, true]);
+    const checks = checksOf({ signIn: "oidc", networks: ["203.0.113.0/24"], address: null, proxyUnknown: true, keyApart: true, keyCopied: false, sessionHours: 12, idleMinutes: 60 }, people);
+    expect(checks.map(({ done }) => done)).toEqual([false, true, null, true, true, null, true]);
   });
 
   it("offers an owner a newer version of itself, and loads its pages when it runs", async () => {
@@ -1892,5 +1909,77 @@ describe("on a Deployer server", () => {
     render(createElement(Gate, { admin, signOut, children: () => "the app" }));
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("You are waiting for access");
     expect(document.body.textContent).not.toContain("the app");
+  });
+});
+
+describe("moving a deployment to a Deployer server", () => {
+  const CODE = "move1.example";
+
+  it("sends it with a code, waits, and then only leaves the list", async () => {
+    const api = await openView(preview("ready"));
+    await press("Move…");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Move" }).disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText("Move code"), "nonsense");
+    await press("Move");
+    await within(dialog).findByText("This is not a move code.");
+    await user.clear(within(dialog).getByLabelText("Move code"));
+    await user.type(within(dialog).getByLabelText("Move code"), CODE);
+    await press("Move");
+    await heading("Waiting to be accepted");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Change settings")).toBeNull();
+    await press("Check again");
+    await heading("docs.example.com has moved");
+    await press("Remove from list");
+    await waitFor(() => expect(called(api, "forget")).toEqual([["d1"]]));
+    expect(called(api, "moveTo").at(-1)).toEqual(["d1", CODE]);
+  });
+
+  it("can be taken back, and past a silent server only after a warning", async () => {
+    const api = await openView(preview("move-silent"));
+    await heading("It is not certain yet that it arrived");
+    await press("Manage it here again…");
+    expect((await screen.findByRole("dialog")).textContent).toContain("gone for good");
+    await press("Manage it here");
+    await heading("Your server is ready");
+    expect(called(api, "takeBack")).toEqual([["d1", true]]);
+  });
+
+  it("is not offered for a Deployer server, or on one", async () => {
+    await openView(preview("deployer-ready"));
+    expect(screen.queryByText("Move to a web Deployer")).toBeNull();
+    cleanup();
+    render(createElement(App, { api: createFakeApi({ tick: 5, edition: "server", deployments: [preview("ready")] }), server: createFakeServer() }));
+    await press(/^Open docs/);
+    await heading("Your server is ready");
+    expect(screen.queryByText("Move to a web Deployer")).toBeNull();
+  });
+
+  it("is accepted by an owner, who then replaces the key", async () => {
+    const server = createFakeServer();
+    const api = createFakeApi({ tick: 5, edition: "server", deployments: [{ ...preview("key-due"), credentials: "session" }] });
+    render(createElement(App, { api, server }));
+    await press("Move a deployment here");
+    await press("Create a code");
+    await screen.findByText(CODE);
+    await press("Accept wiki.example.com");
+    await press("Accept");
+    await heading("Your server is ready");
+    expect(server.calls).toEqual([{ method: "makeMoveCode", args: [] }, { method: "acceptMove", args: ["a1"] }]);
+    await press("Replace the key");
+    await waitFor(() => expect(screen.queryByText("Finish the move: give the server a new key")).toBeNull());
+    await heading("Your server is ready");
+    expect(called(api, "replaceKey")).toEqual([["d1"]]);
+  });
+
+  it("connects first when the cloud keys did not come along, and is nothing for other administrators", async () => {
+    const api = createFakeApi({ tick: 5, edition: "server", deployments: [preview("key-due")] });
+    render(createElement(App, { api, server: createFakeServer("admin") }));
+    expect(screen.queryByText("Move a deployment here")).toBeNull();
+    await press(/^Open /);
+    await press("Connect");
+    await heading("Connect your DigitalOcean account");
+    expect(called(api, "replaceKey")).toEqual([]);
   });
 });

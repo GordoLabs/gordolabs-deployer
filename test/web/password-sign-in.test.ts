@@ -244,7 +244,7 @@ describe("signing in to a Deployer server with a password", () => {
     const ada = await owner(origin);
     const bo = await invited(origin, ada);
     expect((await ada.post("admin/security")).value).toEqual({ ok: true, value: {
-      signIn: "builtin", networks: [], address: "127.0.0.1", proxyUnknown: false, keyApart: false, sessionHours: 12, idleMinutes: 60,
+      signIn: "builtin", networks: [], address: "127.0.0.1", proxyUnknown: false, keyApart: false, keyCopied: false, sessionHours: 12, idleMinutes: 60,
     } satisfies Security });
     expect((await bo.post("admin/security")).value).toMatchObject({ ok: false });
     expect((await ada.fetch("/")).headers.get("strict-transport-security")).toBeNull();

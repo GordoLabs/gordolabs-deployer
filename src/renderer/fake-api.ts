@@ -7,7 +7,7 @@ import type {
   Result, SavedKeys, SettingsInput, SourceView, Stage, TargetId, TargetOptions, UserError,
 } from "../shared/contract";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
-import type { Me, Updates } from "../shared/server-contract";
+import type { Arrival, Me, Updates } from "../shared/server-contract";
 import type { ServerSession } from "./screens/people";
 
 export interface FakeOptions {
@@ -176,7 +176,7 @@ const BLANK: DeploymentSettings = {
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
     id: "d1", environment: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
-    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false,
+    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false,
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
     canAbandon: false, canDiscard: false, diskFixed: false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
@@ -225,6 +225,10 @@ const DEPLOYER_SERVER: Partial<DeploymentView> = {
 };
 
 export const PREVIEWS: Record<string, () => DeploymentView[]> = {
+  "move-waiting": () => [fakeView({ ...created("session"), stage: "moved", move: { to: "https://deploy.example.com", state: "waiting", silent: false } })],
+  "move-silent": () => [fakeView({ ...created("session"), stage: "moved", move: { to: "https://deploy.example.com", state: "sending", silent: true } })],
+  moved: () => [fakeView({ ...created("missing"), stage: "moved", move: { to: "https://deploy.example.com", state: "done", silent: false } })],
+  "key-due": () => [fakeView({ ...created("missing"), stage: "ready", diskFixed: true, finishing: { ...finished, setupLinkReady: false }, keyDue: true })],
   "deployer-address": () => [fakeView({ product: "deployer", credentials: "session", accountLabel: "Example team" })],
   "deployer-review": () => [fakeView({ ...settled, ...DEPLOYER_SERVER, stage: "review", canDiscard: true, review: reviewFor("digitalocean", true) })],
   "deployer-finishing": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "finishing", diskFixed: true, finishing: finishing() })],
@@ -740,8 +744,31 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     },
     async forget(id, abandon) {
       const view = views.get(id);
-      if (view?.hasResources && !(abandon === true && view.canAbandon)) return fail("This deployment still has a server.", "Delete it first.");
+      if (view?.hasResources && view.move?.state !== "done" && !(abandon === true && view.canAbandon)) return fail("This deployment still has a server.", "Delete it first.");
       drop(id);
+      return done;
+    },
+    async moveTo(id, code) {
+      await pause();
+      if (!code.startsWith("move1.")) return fail("This is not a move code.", `Get one in the web Deployer under "Move a deployment here", and copy all of it.`);
+      patch(id, { stage: "moved", move: { to: "https://deploy.example.com", state: "waiting", silent: false } });
+      return done;
+    },
+    async checkMove(id) {
+      await pause();
+      patch(id, { credentials: "missing", move: { to: "https://deploy.example.com", state: "done", silent: false } });
+      return done;
+    },
+    async takeBack(id) {
+      await pause();
+      patch(id, { stage: "ready", move: null });
+      return done;
+    },
+    async replaceKey(id) {
+      if (views.get(id)?.credentials === "missing") return reconnect;
+      patch(id, { stage: "applying", problem: null, progress: steps(["Letting the Deployer reach the server", "Giving the server a new key", "Taking the old key off the server", "Turning off remote access"], 1) });
+      await pause();
+      patch(id, { stage: "ready", progress: [], keyDue: false, sshOpen: false });
       return done;
     },
     copyText: async () => {},
@@ -773,6 +800,8 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
     { id: "m3", name: "Cy Example", email: "cy@example.com", access: "waiting", password: true, secondStep: true },
   ];
   let invites = [{ id: "i1", email: "di@example.com", expiresAt: "2026-02-01T10:00:00.000Z" }];
+  let arrivals: Arrival[] = [{ id: "a1", domain: "wiki.example.com", product: "DraftMesh", target: "digitalocean", address: "203.0.113.50", at: "2026-01-15T10:00:00.000Z" }];
+  let keyCopied = false;
   const note = (method: string, ...args: unknown[]): void => void calls.push({ method, args });
   return {
     me, calls,
@@ -801,6 +830,21 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
         note("resetSignIn", id);
         return { ok: true, value: { link: "https://deploy.example.com/auth/reset?token=example" } };
       },
+      arrivals: async () => ({ ok: true, value: arrivals }),
+      async makeMoveCode() {
+        note("makeMoveCode");
+        return { ok: true, value: { code: "move1.example", until: "2026-01-15T10:15:00.000Z" } };
+      },
+      async acceptMove(id) {
+        note("acceptMove", id);
+        arrivals = arrivals.filter((a) => a.id !== id);
+        return { ok: true, value: { deployment: "d1" } };
+      },
+      async refuseMove(id) {
+        note("refuseMove", id);
+        arrivals = arrivals.filter((a) => a.id !== id);
+        return done;
+      },
       updates: async () => ({ ok: true, value: updates }),
       async checkUpdates() {
         note("checkUpdates");
@@ -812,8 +856,18 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
         return done;
       },
       security: async () => ({
-        ok: true, value: { signIn: "builtin", networks: [], address: "203.0.113.7", proxyUnknown: false, keyApart: false, sessionHours: 12, idleMinutes: 60 },
+        ok: true, value: { signIn: "builtin", networks: [], address: "203.0.113.7", proxyUnknown: false, keyApart: false, keyCopied, sessionHours: 12, idleMinutes: 60 },
       }),
+      async copyKey() {
+        note("copyKey");
+        return { ok: true, value: { key: "example-key" } };
+      },
+      async confirmKey(key) {
+        note("confirmKey", key);
+        if (key !== "example-key") return fail("This is not the key of this server.", "Copy it again.", { key: "This is not the key." });
+        keyCopied = true;
+        return done;
+      },
       activity: async () => [
         { at: "2026-01-15T10:25:00.000Z", who: "bo@example.com", action: "enterCode", about: null, ok: false, from: "198.51.100.4" },
         { at: "2026-01-15T10:20:00.000Z", who: "bo@example.com", action: "apply", about: "docs.example.com", ok: true },

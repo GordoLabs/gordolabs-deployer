@@ -5,6 +5,7 @@ import { hasSignInChoice, isClosed, isDeleted, liveDomain, TARGETS, whatOf } fro
 import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, StepLogs, TextField, useSay, type PageAction, type Runner } from "../ui";
 import { DnsConnect } from "./dns";
 import { CheckForUpdates, LastCheck, shortRepository } from "./source";
+import { KeyDue } from "./move";
 import { EnvironmentField } from "./start";
 
 interface Props {
@@ -19,7 +20,7 @@ export function Deploying({ runner, view }: Props) {
   const long = view.target === "server";
   return (
     <Page
-      title={runner.busy === "ssh" ? "Changing remote access" : runner.busy === "limit" ? "Opening the firewall" : "Deploying"} error={runner.error}
+      title={runner.busy === "key" ? "Giving the server a new key" : runner.busy === "ssh" ? "Changing remote access" : runner.busy === "limit" ? "Opening the firewall" : "Deploying"} error={runner.error}
       lead={say(`${long ? `Installing ${whatOf(view).name} can take up to 15 minutes.` : "This takes a few minutes."} You can keep using your computer, but keep this app open until it is done.`)}
     >
       <Progress steps={view.progress} activeHint={long ? "In progress. This can take up to 15 minutes." : undefined} />
@@ -411,7 +412,8 @@ function WebLimit({ runner, view, state, onLimit }: Pick<Props, "runner" | "view
   );
 }
 
-export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onDiscard, onAbandon, staging, onPromote }: Props & {
+export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey }: Props & {
+  onMove: () => void; onReplaceKey: () => void;
   staging: DeploymentView[]; onPromote: (from: string) => void;
   onChange: () => void; onDelete: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onDiscard: () => void;
   onAbandon: () => void; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
@@ -440,6 +442,7 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
         : <>{what.Name} is running at <b>https://{liveDomain(view)}</b>.</>}
       error={runner.error ?? view.problem} primary={linkReady ? setup : open} back={linkReady ? open : undefined}
     >
+      <KeyDue view={view} busy={busy} onReplace={onReplaceKey} />
       <ServerGone runner={runner} view={view} onAbandon={onAbandon} />
       {view.canDiscard && <Undeployed runner={runner} onDiscard={onDiscard} />}
       <OldRecords api={api} runner={runner} view={view} info={info} />
@@ -537,6 +540,15 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
           </div>
           {info?.edition !== "server" && <Button onClick={() => runner.quiet(api.revealFolder(view.id))}>Show the folder</Button>}
         </section>
+        {info?.edition === "app" && view.product !== "deployer" && (
+          <section>
+            <div>
+              <h2>Move to a web Deployer</h2>
+              <p>If you have set up a Deployer server, it can take this deployment over. It is then managed there, and not in this app any more.</p>
+            </div>
+            <Button onClick={onMove} disabled={busy}>Move…</Button>
+          </section>
+        )}
         <section>
           <div>
             <h2>Delete</h2>
