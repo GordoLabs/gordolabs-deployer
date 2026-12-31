@@ -589,7 +589,7 @@ describe("settings", () => {
     expect(screen.getByLabelText<HTMLInputElement>("API key").value).toBe("");
     expect(wording()).toContain("the app uses the key to add the addresses of docs.example.com to WorkOS");
     expect(screen.queryByLabelText("New people can")).toBeNull();
-    await user.click(screen.getByRole("button", { name: /^Read the WorkOS setup guide/ }));
+    await user.click(screen.getByRole("button", { name: /^Read the WorkOS docs/ }));
     expect(called(api, "openLink")).toEqual([["workos-guide"]]);
     expect(wording()).toContain("WorkOS shows a production key only once.");
     await user.type(screen.getByLabelText("Client ID"), "client_example");

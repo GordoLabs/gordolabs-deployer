@@ -1,6 +1,6 @@
 # Security policy
 
-Email **support@draftmesh.com** with "security" in the subject line. Do not open a public issue, pull request or
+Email **scott@gordolabs.com** with "security" in the subject line. Do not open a public issue, pull request or
 discussion for a vulnerability.
 
 Please include:
