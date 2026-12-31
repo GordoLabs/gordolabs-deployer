@@ -7,6 +7,7 @@ import { wordmark } from "../shared/brand";
 import type { FieldErrors, Result } from "../shared/contract";
 import type { Access, Grant, Me, People as PeopleView } from "../shared/server-contract";
 import type { Auth } from "./config";
+import type { PasswordSignIn } from "./password-sign-in";
 
 const roles: Record<InviteRole, string> = {
   editor: "an administrator (can deploy, update and delete servers)",
@@ -28,13 +29,20 @@ export const accessOf = ({ role, disabledAt }: Pick<MemberRecord, "role" | "disa
 
 export const mayDeploy = (member: MemberRecord): boolean => ["owner", "admin"].includes(accessOf(member));
 
-export const meOf = (member: MemberRecord): Me => ({ id: member.id, name: member.displayName, email: member.email, access: accessOf(member) });
+export const meOf = (member: MemberRecord, secondStep: boolean | null): Me => ({
+  id: member.id, name: member.displayName, email: member.email, access: accessOf(member), password: secondStep !== null, secondStep,
+});
+
+/** What the sign-in knows about a person's password and authenticator. Absent with an identity provider. */
+export type SignInOf = Pick<PasswordSignIn, "enrolled" | "resetLink">;
 
 export interface People {
+  me(member: MemberRecord): Promise<Me>;
   view(): Promise<PeopleView>;
   invite(email: string, by: string): Promise<Result<{ link: string }>>;
   cancelInvite(id: string): Promise<Result<null>>;
   setAccess(id: string, grant: Grant): Promise<Result<null>>;
+  resetSignIn(id: string, by: string): Promise<Result<{ link: string }>>;
   /** Signs a person out everywhere. */
   revoke(id: string, at: number): Promise<void>;
 }
@@ -45,6 +53,8 @@ const done: Result<null> = { ok: true, value: null };
 export function createPeople(opts: {
   meta: MetaStore;
   auth: Auth["kind"];
+  /** Asked late: the sign-in is made after this. */
+  signIn(): SignInOf | null;
   publicOrigin(): string;
   /** Their sessions have ended. */
   onRevoked(memberId: string): void;
@@ -53,13 +63,27 @@ export function createPeople(opts: {
   const { meta, now } = opts;
   const admin = createInstanceAdmin({ meta, publicOrigin: opts.publicOrigin, providerKind: opts.auth, now, onMemberSessionsRevoked: opts.onRevoked });
   const revoke = async (id: string, at: number): Promise<void> => void (await admin.revokeMemberCredentials(id, at));
+  const me = async (member: MemberRecord): Promise<Me> => meOf(member, (await opts.signIn()?.enrolled(member.id)) ?? null);
   return {
     revoke,
+    me,
+
+    async resetSignIn(id, by) {
+      const signIn = opts.signIn();
+      if (!signIn) return refused("There is no password to reset.", "People sign in at your identity provider. Reset it there.");
+      if (id === by) return refused("You can't reset your own sign-in.", "Choose Change password or authenticator, or ask another owner.");
+      const member = await meta.members.get(id);
+      if (!member || member.disabledAt !== null) return refused("This person has no access.", "Reload the page.");
+      // First out, then the link: what they had stops working even if nobody ever opens it.
+      await meta.members.update(id, { passwordHash: null });
+      await revoke(id, now());
+      return { ok: true, value: { link: await signIn.resetLink(id) } };
+    },
 
     async view() {
       const [members, invites] = await Promise.all([meta.members.list(), meta.invites.list()]);
       return {
-        people: members.map(meOf),
+        people: await Promise.all(members.map(me)),
         invites: invites
           .filter((i) => i.acceptedAt === null && i.revokedAt === null && i.expiresAt > now())
           .map((i) => ({ id: i.id, email: i.email ?? "", expiresAt: new Date(i.expiresAt).toISOString() })),

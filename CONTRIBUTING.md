@@ -25,7 +25,7 @@ Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 | `src/ssh/` | SSH, the checks on an existing server, and the steps after an apply. |
 | `src/renderer/` | The window (React), the same for both editions. `static/index.html` is its page in the app, `static/server.html` on a server. |
 | `src/auth/` | Sign-in for the server edition: accounts, sessions and invitations, in SQLite. It began as a copy of DraftMesh's (draftmesh_oss, commit 026f09e). A security fix in one probably belongs in the other. |
-| `src/web/` | The server edition: sign-in, administrators, HTTP and its settings. `src/shared/server-contract.ts` is what it adds to the contract. |
+| `src/web/` | The server edition: sign-in, administrators, HTTP and its settings. The second step (`password-sign-in.ts`) and the session limits (`session-limits.ts`) wrap `src/auth/` instead of changing it. `src/shared/server-contract.ts` is what it adds to the contract. |
 | `locks/` | The Terraform provider lock files shipped with the app, `<target>.terraform.lock.hcl`. |
 | `build.mjs`, `scripts/` | Bundling, starting and packaging. |
 | `electron-builder.yml`, `build-resources/` | The installers and their icons. |

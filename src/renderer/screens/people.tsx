@@ -1,8 +1,8 @@
 // Only on a Deployer server: who may use it, and what they did.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { DeployerApi } from "../../shared/contract";
-import type { Access, Activity, AdminApi, Me, People as PeopleView } from "../../shared/server-contract";
-import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, TextField, useFocusInvalid, useRunner } from "../ui";
+import type { Access, Activity, AdminApi, Me, People as PeopleView, Security } from "../../shared/server-contract";
+import { Button, CopyRow, Dialog, ErrorPanel, LinkButton, Page, Panel, TextField, useFocusInvalid, useRunner } from "../ui";
 
 export interface ServerSession {
   admin: AdminApi;
@@ -48,8 +48,40 @@ const ACTIONS: Record<string, string> = {
   connectDns: "Connected a DNS provider", connectDnsSaved: "Connected a DNS provider with a saved key", plan: "Checked the plan", apply: "Deployed", discardPlan: "Dropped changes", resume: "Tried again",
   updateDns: "Wrote the address record", openSetupLink: "Opened the setup link", renewSetupLink: "Got a new setup link", setSsh: "Changed remote access",
   setWebLimit: "Changed who can connect", upgrade: "Checked the plan of an update", promote: "Checked the plan of an update to what staging runs", setEnvironment: "Changed what a server is for", destroy: "Deleted", forget: "Removed from the list",
+  signIn: "Signed in", signInRecovery: "Signed in with a recovery code", enterCode: "Right password, wrong code", setUpAuthenticator: "Set up an authenticator",
+  changeSignIn: "Changed their own sign-in", resetSignIn: "Reset the sign-in of", finishReset: "Chose a new password", createOwner: "Created the owner account",
+  acceptInvite: "Accepted an invitation", directoryAdded: "Gave access to", directoryRemoved: "Took away the access of",
   invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
 };
+
+/** What an owner can still do to protect this server, the most useful first. */
+export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, sessionHours, idleMinutes }: Security, people: Me[]): { title: string; text: string; /** null: only the reader can know. */ done: boolean | null }[] {
+  const active = people.filter(({ access }) => access === "owner" || access === "admin");
+  const without = active.filter(({ secondStep }) => secondStep === false).map(({ email, name }) => email ?? name);
+  const owners = active.filter(({ access }) => access === "owner").length;
+  return [
+    ...(proxyUnknown ? [{
+      done: false, title: "The server does not know its proxy",
+      text: "It can't tell visitors apart, so it can't limit networks or slow down people who guess passwords. Set DRAFTMESH_TRUSTED_PROXY to true, and let only your proxy reach the server's port.",
+    }] : []),
+    networks.length > 0
+      ? { done: true, title: "Only certain networks can open it", text: networks.join(", ") }
+      : {
+        done: false, title: "Anyone can reach the sign-in page",
+        text: `Limit it to your office or VPN: change the networks where this server was set up.${address ? ` You are at ${address} now.` : ""}`,
+      },
+    signIn !== "builtin" ? { done: null, title: "Ask for a second step at your identity provider", text: "This server can't see whether your provider does that. Require it there for this application, best with passkeys or security keys." }
+      : without.length > 0 ? { done: false, title: "Some people have no authenticator yet", text: `They set one up at their next sign-in: ${without.join(", ")}.` }
+      : { done: true, title: "Everyone signs in with a second step", text: "A password alone lets nobody in." },
+    owners > 1
+      ? { done: true, title: `There are ${owners} owners`, text: "One can help when another can't sign in. Keep the number small." }
+      : { done: false, title: "You are the only owner", text: "Make a second person an owner, so that a lost phone does not lock everybody out." },
+    keyApart
+      ? { done: true, title: "The key is kept apart from the data", text: "A backup of the data alone does not reveal the saved cloud keys." }
+      : { done: false, title: "The key is kept beside the data", text: "Whoever gets a backup can read the saved cloud keys. Encrypt backups, or keep the key in your secret store." },
+    { done: true, title: "Sign-ins end by themselves", text: `After ${idleMinutes} minutes without activity, and after ${sessionHours} hours in any case.` },
+  ];
+}
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -64,9 +96,15 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [link, setLink] = useState<{ email: string; link: string } | null>(null);
   const [removing, setRemoving] = useState<Me | null>(null);
+  const [resetting, setResetting] = useState<Me | null>(null);
+  const [reset, setReset] = useState<{ name: string; link: string } | null>(null);
+  const [security, setSecurity] = useState<Security | null>(null);
   useFocusInvalid(errors);
   const load = useCallback(() => {
-    if (owner) quiet(admin.people().then(setFound));
+    if (owner) {
+      quiet(admin.people().then(setFound));
+      quiet(admin.security().then((result) => { if (result.ok) setSecurity(result.value); }));
+    }
     quiet(admin.activity().then(setActivity));
   }, [admin, owner, quiet]);
   useEffect(load, [load]);
@@ -87,6 +125,14 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
     setEmail("");
     load();
   };
+  const resetSignIn = async (person: Me) => {
+    setReset(null);
+    const result = await runner.call("reset", () => admin.resetSignIn(person.id));
+    if (!result?.ok) return;
+    setResetting(null);
+    setReset({ name: person.name, link: result.value.link });
+    load();
+  };
   return (
     <>
       <Page
@@ -100,7 +146,7 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
                 <div>
                   <h2>{person.name}{person.id === me.id && " (you)"}</h2>
                   {person.email && <p className="muted">{person.email}</p>}
-                  <p>{ACCESS_TEXT[person.access]}</p>
+                  <p>{ACCESS_TEXT[person.access]}{person.secondStep === false && person.access !== "off" && ". No authenticator yet"}</p>
                 </div>
                 {person.id !== me.id && (
                   <div className="button-stack">
@@ -112,6 +158,9 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
                     )}
                     {person.access === "owner" && (
                       <Button label={`Make ${person.name} an administrator only`} onClick={() => void act("access", () => admin.setAccess(person.id, "admin"))} disabled={busy}>Make administrator only</Button>
+                    )}
+                    {person.access !== "off" && person.password && (
+                      <Button label={`Reset the sign-in of ${person.name}`} onClick={() => { runner.setError(null); setResetting(person); }} disabled={busy}>Reset sign-in</Button>
                     )}
                     {person.access !== "off" && (
                       <Button kind="danger" label={`Take away the access of ${person.name}`} onClick={() => { runner.setError(null); setRemoving(person); }} disabled={busy}>Take away access</Button>
@@ -131,6 +180,12 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
             ))}
           </ul>
         )}
+        {reset && (
+          <Panel title={`Send this link to ${reset.name}`}>
+            <p role="status">With it they choose a new password. It works once, for 24 hours, and is not shown again. Whoever opens it can sign in as them, so send it in a way only they can read.</p>
+            <dl className="copy-list"><CopyRow api={api} runner={runner} label="Link" value={reset.link} /></dl>
+          </Panel>
+        )}
         {owner && (
           <Panel title="Invite an administrator">
             <TextField label="Email address" type="email" value={email} error={errors.email} onChange={setEmail} />
@@ -143,6 +198,26 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
           )}
         </Panel>
       )}
+      {owner && security && found && (
+        <Panel title="Protect this Deployer">
+          <p>Whoever gets in here can change every server it manages.</p>
+          <ul className="checks">
+            {checksOf(security, found.people).map(({ title, text, done }) => (
+              <li key={title}>
+                <span className={`badge ${done ? "" : "todo"}`}>{done ? "Done" : done === null ? "Check" : "To do"}</span>
+                <div><b>{title}</b><p className="muted">{text}</p></div>
+              </li>
+            ))}
+          </ul>
+          <LinkButton api={api} link="deployer-security" runner={runner}>Read what else to do</LinkButton>
+        </Panel>
+      )}
+      {me.password && (
+        <Panel title="Your own sign-in">
+          <p>Change your password, or move to a new phone. You need your current password and a code.</p>
+          <a className="button plain" href="/auth/password">Change password or authenticator</a>
+        </Panel>
+      )}
       <section>
         {owner && <h2>Activity</h2>}
         {activity === null ? <p className="muted">Loading…</p> : activity.length === 0 ? <p className="muted">Nothing has been changed yet.</p> : (
@@ -150,13 +225,25 @@ export function People({ api, session, onBack }: { api: DeployerApi; session: Se
             {activity.map((entry, i) => (
               <li key={`${entry.at}-${i}`}>
                 <span><b>{ACTIONS[entry.action] ?? entry.action}</b>{!entry.ok && " (did not work)"}{entry.about && <> {entry.about}</>}</span>
-                <span className="muted">{entry.who}, {when(entry.at)}</span>
+                <span className="muted">{entry.who}, {when(entry.at)}{entry.from && `, from ${entry.from}`}</span>
               </li>
             ))}
           </ul>
         )}
       </section>
     </Page>
+    {resetting && (
+      <Dialog title={`Reset the sign-in of ${resetting.name}?`} onClose={() => setResetting(null)}>
+        <form onSubmit={(e) => { e.preventDefault(); void resetSignIn(resetting); }}>
+          <p>Their password stops working and they are signed out right away. You get a link for them to choose a new password and set up an authenticator again. Make sure that it is really them who asked.</p>
+          {runner.error && <ErrorPanel error={runner.error} />}
+          <div className="dialog-actions">
+            <Button onClick={() => setResetting(null)}>Keep it</Button>
+            <button type="submit" className="button danger-solid" disabled={busy}>Reset sign-in</button>
+          </div>
+        </form>
+      </Dialog>
+    )}
     {/* Outside the page, which is a form: browsers do not report the submit of a form within a form. */}
     {removing && (
       <Dialog title={`Take away the access of ${removing.name}?`} onClose={() => setRemoving(null)}>

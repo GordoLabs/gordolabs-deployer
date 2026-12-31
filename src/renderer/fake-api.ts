@@ -759,11 +759,11 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
 /** The people of a pretend Deployer server, for the same two uses. */
 export function createFakeServer(access: Me["access"] = "owner"): ServerSession & { calls: { method: string; args: unknown[] }[] } {
   const calls: { method: string; args: unknown[] }[] = [];
-  const me: Me = { id: "m1", name: "Ada Example", email: "ada@example.com", access };
+  const me: Me = { id: "m1", name: "Ada Example", email: "ada@example.com", access, password: true, secondStep: true };
   let people: Me[] = [
     me,
-    { id: "m2", name: "Bo Example", email: "bo@example.com", access: "admin" },
-    { id: "m3", name: "Cy Example", email: "cy@example.com", access: "waiting" },
+    { id: "m2", name: "Bo Example", email: "bo@example.com", access: "admin", password: true, secondStep: false },
+    { id: "m3", name: "Cy Example", email: "cy@example.com", access: "waiting", password: true, secondStep: true },
   ];
   let invites = [{ id: "i1", email: "di@example.com", expiresAt: "2026-02-01T10:00:00.000Z" }];
   const note = (method: string, ...args: unknown[]): void => void calls.push({ method, args });
@@ -789,7 +789,15 @@ export function createFakeServer(access: Me["access"] = "owner"): ServerSession 
         people = people.map((p) => (p.id === id ? { ...p, access: grant } : p));
         return done;
       },
+      async resetSignIn(id) {
+        note("resetSignIn", id);
+        return { ok: true, value: { link: "https://deploy.example.com/auth/reset?token=example" } };
+      },
+      security: async () => ({
+        ok: true, value: { signIn: "builtin", networks: [], address: "203.0.113.7", proxyUnknown: false, keyApart: false, sessionHours: 12, idleMinutes: 60 },
+      }),
       activity: async () => [
+        { at: "2026-01-15T10:25:00.000Z", who: "bo@example.com", action: "enterCode", about: null, ok: false, from: "198.51.100.4" },
         { at: "2026-01-15T10:20:00.000Z", who: "bo@example.com", action: "apply", about: "docs.example.com", ok: true },
         { at: "2026-01-15T10:05:00.000Z", who: "ada@example.com", action: "setAccess", about: "bo@example.com: admin", ok: true },
         { at: "2026-01-15T10:00:00.000Z", who: "bo@example.com", action: "connect", about: "docs.example.com", ok: false },

@@ -16,6 +16,10 @@ export interface Me {
   name: string;
   email: string | null;
   access: Access;
+  /** Signs in with a password of this server, not at an identity provider. */
+  password: boolean;
+  /** Has set up an authenticator. null: the identity provider sees to that. */
+  secondStep: boolean | null;
 }
 
 export interface People {
@@ -32,6 +36,23 @@ export interface Activity {
   /** The address or the person it was about. */
   about: string | null;
   ok: boolean;
+  /** The address it was asked from. Absent for what the server did by itself, and in entries of older versions. */
+  from?: string;
+}
+
+/** What an owner needs to judge how well this server is protected. */
+export interface Security {
+  signIn: "builtin" | "oidc" | "workos";
+  /** Empty: every address can reach it. */
+  networks: string[];
+  /** Where the owner's own request came from. */
+  address: string | null;
+  /** A proxy passes requests on, and the server was not told to believe it. */
+  proxyUnknown: boolean;
+  /** The key for saved credentials is kept outside the data folder. */
+  keyApart: boolean;
+  sessionHours: number;
+  idleMinutes: number;
 }
 
 export interface AdminApi {
@@ -42,6 +63,9 @@ export interface AdminApi {
   invite(email: string): Promise<Result<{ link: string }>>;
   cancelInvite(id: string): Promise<Result<null>>;
   setAccess(id: string, grant: Grant): Promise<Result<null>>;
+  /** Ends a person's password, authenticator and sessions, and makes a link to choose new ones. It is shown once. */
+  resetSignIn(id: string): Promise<Result<{ link: string }>>;
+  security(): Promise<Result<Security>>;
   /** Newest first. */
   activity(): Promise<Activity[]>;
 }

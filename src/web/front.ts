@@ -11,9 +11,10 @@ import { fileAt, readAsset } from "../main/assets";
 import { CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
 import type { DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
-import { GRANTS, type AdminCall, type CallReply, type Grant, type ServerEvent } from "../shared/server-contract";
-import type { ActivityLog } from "./activity";
-import { mayDeploy, meOf, type People } from "./people";
+import { GRANTS, type AdminCall, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
+import { visitor, type ActivityLog } from "./activity";
+import { mayDeploy, type People } from "./people";
+import { unattended } from "./session-limits";
 import type { Uploads } from "./uploads";
 
 /** A key file of 64 KB, written as JSON, fits. */
@@ -25,7 +26,7 @@ const LINK_MS = 60_000;
 const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder"]);
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
-  "appInfo", "list", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity",
+  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security",
 ]);
 
 const HEADERS = {
@@ -51,6 +52,7 @@ export interface FrontOptions {
   assetsDir: string;
   publicOrigin(): string;
   allowedNetworks: string[];
+  security: Omit<Security, "address" | "proxyUnknown">;
   trustedProxy: boolean;
   /** Runs a call and collects the address it wants opened. */
   opening<T>(work: () => Promise<T>): Promise<{ value: T; url: string | null }>;
@@ -76,6 +78,12 @@ export function clientAddress(req: Pick<IncomingMessage, "socket" | "headers">, 
   if (!trustedProxy || peer === null || !isProxyPeerRange(peer)) return peer;
   return normalizeAddress([req.headers["x-forwarded-for"] ?? ""].flat().join(",").split(",").at(-1));
 }
+
+/** A proxy says whose request it passes on, and the settings do not name one. Every visitor then seems to come from the proxy. */
+export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers">, trustedProxy: boolean): boolean => {
+  const peer = normalizeAddress(req.socket.remoteAddress);
+  return !trustedProxy && peer !== null && isProxyPeerRange(peer) && req.headers["x-forwarded-for"] !== undefined;
+};
 
 export function createFront(opts: FrontOptions): Front {
   const { calls, provider, people, uploads, activity, log, now } = opts;
@@ -122,7 +130,7 @@ export function createFront(opts: FrontOptions): Front {
       return sendJson(req, res, 404, { error: "not_found" });
     }
     // Everyone signed in may ask who they are, to be told that they have to wait.
-    const who = kind === "admin" && name === "me" ? await provider.authenticate(req) : await deployer(req, res);
+    const who = kind === "admin" && name === "me" ? await unattended(() => provider.authenticate(req)) : await deployer(req, res);
     if (!who) {
       req.resume();
       if (!res.headersSent) sendJson(req, res, 401, { error: "signed_out" });
@@ -131,7 +139,7 @@ export function createFront(opts: FrontOptions): Front {
     const body = await readJsonObjectBody(req, BODY_LIMIT);
     if (!body.ok || !Array.isArray(body.value.args)) return sendJson(req, res, body.ok ? 400 : body.status, { error: "bad_request" });
     const { args } = body.value as { args: unknown[] };
-    const reply = kind === "call" ? await call(who, name, args) : await adminCall(who, name, args);
+    const reply = kind === "call" ? await call(who, name, args) : await adminCall(who, name, args, req);
     if (reply === null) return sendJson(req, res, 404, { error: "not_found" });
     sendJson(req, res, 200, reply);
   }
@@ -156,8 +164,8 @@ export function createFront(opts: FrontOptions): Front {
     return { value, open: `/open/${key}` };
   }
 
-  async function adminCall(who: AuthenticatedMember, name: string, [first, second]: unknown[]): Promise<CallReply | null> {
-    if (name === "me") return { value: meOf(who.member) };
+  async function adminCall(who: AuthenticatedMember, name: string, [first, second]: unknown[], req: IncomingMessage): Promise<CallReply | null> {
+    if (name === "me") return { value: await people.me(who.member) };
     if (name === "activity") return { value: activity.latest() };
     const run = async (about: string | null, work: () => Promise<unknown>): Promise<CallReply> => ({
       value: who.member.role === "owner" ? await record(who, name, about, work)
@@ -172,6 +180,10 @@ export function createFront(opts: FrontOptions): Front {
     };
     switch (name as AdminCall) {
       case "people": return run(null, () => people.view());
+      case "security": return run(null, async () => ({
+        ok: true, value: { ...opts.security, address: clientAddress(req, opts.trustedProxy), proxyUnknown: fromUnknownProxy(req, opts.trustedProxy) } satisfies Security,
+      }));
+      case "resetSignIn": return run(await known(), () => people.resetSignIn(id, who.member.id));
       case "invite": return run(id, () => people.invite(id, who.member.id));
       case "cancelInvite": return run(await known(), () => people.cancelInvite(id));
       case "setAccess":
@@ -189,12 +201,13 @@ export function createFront(opts: FrontOptions): Front {
   const write = (res: ServerResponse, event: ServerEvent): void => void res.write(`data: ${JSON.stringify(event)}\n\n`);
 
   async function events(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const who = await deployer(req, res);
+    // An open page is not somebody at work: without this, nobody would ever be signed out for being away.
+    const who = await unattended(() => deployer(req, res));
     if (!who) return;
     res.writeHead(200, { ...HEADERS, "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" });
     const timer = setInterval(() => {
       // Sessions run out, and access is taken away.
-      void provider.authenticate(req).then((still) => (still && mayDeploy(still.member) ? res.write(": here\n\n") : res.end()));
+      void unattended(() => provider.authenticate(req)).then((still) => (still && mayDeploy(still.member) ? res.write(": here\n\n") : res.end()));
     }, HEARTBEAT_MS);
     const listener = { res, who, timer };
     res.on("close", () => {
@@ -234,8 +247,18 @@ export function createFront(opts: FrontOptions): Front {
     res.end(req.method === "HEAD" ? undefined : asset.body);
   }
 
+  /** The pages of the sign-in. What they refuse is reported, without what was typed. */
+  async function signInPage(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    await provider.handleRoute(req, res);
+    const refused = pathname === "/auth/login" ? req.method === "POST" && [401, 429].includes(res.statusCode) : pathname === "/auth/callback" && res.statusCode >= 400;
+    if (refused) activity.report({ who: "unknown", action: "signIn", about: null, ok: false });
+  }
+
+  let warned = false;
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = opts.publicOrigin();
+    // No includeSubDomains: other names of the organization are not this server's to decide about.
+    if (origin.startsWith("https:")) res.setHeader("strict-transport-security", "max-age=31536000");
     const method = req.method ?? "GET";
     const looks = method === "GET" || method === "HEAD";
     if (!hostAllowed(req.headers.host, origin)) {
@@ -247,7 +270,12 @@ export function createFront(opts: FrontOptions): Front {
     if (looks && pathname === "/v1/health") return sendJson(req, res, 200, { ok: true });
 
     const address = clientAddress(req, opts.trustedProxy);
-    if (opts.allowedNetworks.length > 0 && (address === null || !inNetwork(address))) {
+    const hidden = opts.allowedNetworks.length > 0 && fromUnknownProxy(req, opts.trustedProxy);
+    if (hidden && !warned) {
+      warned = true;
+      log("Requests come through a proxy, so the allowed networks can't be checked and everyone is refused. Set DRAFTMESH_TRUSTED_PROXY to true if only your proxy can reach this port.");
+    }
+    if (opts.allowedNetworks.length > 0 && (hidden || address === null || !inNetwork(address))) {
       req.resume();
       return plain(res, 403, "This Deployer only opens from certain networks, and yours is not one of them. Connect to your organization's network, then try again.");
     }
@@ -255,7 +283,7 @@ export function createFront(opts: FrontOptions): Front {
       req.resume();
       return plain(res, 403, "Refused");
     }
-    if (provider.ownsRoute(method, pathname)) return provider.handleRoute(req, res);
+    if (provider.ownsRoute(method, pathname)) return signInPage(req, res, pathname);
     if (!looks) {
       if (pathname.startsWith("/api/")) return api(req, res, pathname.slice(5));
       req.resume();
@@ -269,7 +297,7 @@ export function createFront(opts: FrontOptions): Front {
   return {
     async handle(req, res) {
       try {
-        await route(req, res);
+        await visitor.run(clientAddress(req, opts.trustedProxy), () => route(req, res));
       } catch (error) {
         // Only the kind of error: its message can quote what somebody typed.
         log(`A request to ${(req.url ?? "").split("?")[0]!.replace(/^\/open\/.*/, "/open").slice(0, 100)} failed (${error instanceof Error ? error.name : "error"}).`);

@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DeployerApi, DeploymentView, DnsHost, SettingsInput } from "../../src/shared/contract";
 import { App } from "../../src/renderer/app";
-import { Gate } from "../../src/renderer/screens/people";
+import { checksOf, Gate } from "../../src/renderer/screens/people";
 import { createFakeApi, createFakeServer, FAKE_FINGERPRINT, fakeView, PREVIEWS, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
 
 // Many test files run at once, and the default second is short then.
@@ -1664,12 +1664,34 @@ describe("on a Deployer server", () => {
     await press("Create an invitation link");
     expect(await screen.findByText(/auth\/invite\?token=/)).toBeTruthy();
     await press("Cancel the invitation of di@example.com");
+    await press("Reset the sign-in of Cy Example");
+    expect(document.querySelector("form form")).toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset sign-in" }));
+    expect(await screen.findByText(/auth\/reset\?token=/)).toBeTruthy();
     await waitFor(() => expect(server.calls).toEqual([
       { method: "setAccess", args: ["m3", "admin"] }, { method: "setAccess", args: ["m2", "off"] },
       { method: "invite", args: ["ed@example.com"] }, { method: "cancelInvite", args: ["i1"] },
+      { method: "resetSignIn", args: ["m3"] },
     ]));
     await press("Sign out");
     expect(server.calls.at(-1)!.method).toBe("signOut");
+  });
+
+  it("tells an owner what is left to do to protect it", async () => {
+    openServer();
+    await press("Administrators");
+    const panel = (await screen.findByRole("heading", { name: "Protect this Deployer" })).closest("section")!;
+    expect(panel.textContent).toContain("Anyone can reach the sign-in page");
+    expect(panel.textContent).toContain("203.0.113.7");
+    expect(panel.textContent).toContain("at their next sign-in: bo@example.com.");
+    expect(panel.textContent).toContain("You are the only owner");
+    expect(screen.getByText(/Right password, wrong code/).closest("li")!.textContent).toContain("from 198.51.100.4");
+  });
+
+  it("counts what is done, and says what it can't know", () => {
+    const people = ["a", "b"].map((id) => ({ id, name: id, email: null, access: "owner" as const, password: false, secondStep: null }));
+    const checks = checksOf({ signIn: "oidc", networks: ["203.0.113.0/24"], address: null, proxyUnknown: true, keyApart: true, sessionHours: 12, idleMinutes: 60 }, people);
+    expect(checks.map(({ done }) => done)).toEqual([false, true, null, true, true, true]);
   });
 
   it("shows an administrator only what was done", async () => {
@@ -1677,7 +1699,7 @@ describe("on a Deployer server", () => {
     await press("Activity");
     await heading("Activity");
     expect(await screen.findByText(/Connected an account/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Invite|access/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Invite|access|Reset/ })).toBeNull();
   });
 
   it("keeps out who has to wait", async () => {

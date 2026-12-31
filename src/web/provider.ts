@@ -2,10 +2,15 @@
 // the organization at WorkOS.
 import type { AuthProvider, AuthProviderContext } from "../auth/provider";
 import { createBuiltinAuthProvider } from "../auth/providers/builtin";
+import type { SecretBox } from "../shared/internal";
+import type { ActivityLog } from "./activity";
 import type { Auth } from "./config";
+import { createPasswordSignIn, type PasswordSignIn } from "./password-sign-in";
 
 export interface Provider {
   provider: AuthProvider;
+  /** null: the identity provider sees to passwords and second steps. */
+  password: PasswordSignIn | null;
   /** Starts following the organization's people, where there is one. */
   follow(): void;
   close(): Promise<void>;
@@ -13,8 +18,12 @@ export interface Provider {
 
 export async function createProvider(
   auth: Auth, ctx: AuthProviderContext, trustedProxy: boolean, revoke: (memberId: string, at: number) => Promise<void>,
+  kept: { box: SecretBox; activity: ActivityLog },
 ): Promise<Provider> {
-  if (auth.kind === "builtin") return only(createBuiltinAuthProvider(ctx, { trustedProxy }));
+  if (auth.kind === "builtin") {
+    const password = createPasswordSignIn({ inner: createBuiltinAuthProvider(ctx, { trustedProxy }), ctx, trustedProxy, revoke, ...kept });
+    return { ...only(password.provider), password };
+  }
   const { createExternalAuthProvider } = await import("../auth/providers/external");
   if (auth.kind === "oidc") {
     const { createOidcUpstream } = await import("../auth/providers/oidc");
@@ -31,6 +40,7 @@ export async function createProvider(
   const provider = createExternalAuthProvider(ctx, upstream, { trustedProxy, requireVerifiedEmail: true, ...(directory ? { directory } : {}) });
   return {
     provider,
+    password: null,
     follow: () => directory?.start(),
     async close() {
       await directory?.stop();
@@ -39,4 +49,4 @@ export async function createProvider(
   };
 }
 
-const only = (provider: AuthProvider): Provider => ({ provider, follow: () => undefined, close: () => provider.close() });
+const only = (provider: AuthProvider): Provider => ({ provider, password: null, follow: () => undefined, close: () => provider.close() });

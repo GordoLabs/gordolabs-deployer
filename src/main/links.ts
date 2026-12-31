@@ -13,6 +13,7 @@ export const LINKS: Record<LinkId, string> = {
   "gcp-compute-api": "https://console.cloud.google.com/apis/library/compute.googleapis.com",
   "gcp-pricing": "https://cloud.google.com/products/compute/pricing",
   "deployment-guide": "https://github.com/GordoLabs/gordolabs-deployer/blob/main/docs/guide.md",
+  "deployer-security": "https://github.com/GordoLabs/gordolabs-deployer/blob/main/docs/guide.md#harden-it",
   "workos-keys": "https://dashboard.workos.com/api-keys",
   "workos-organizations": "https://dashboard.workos.com/organizations",
   "workos-guide": "https://github.com/GordoLabs/draftmesh_oss/blob/main/docs/workos.md",
