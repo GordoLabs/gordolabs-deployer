@@ -11,6 +11,7 @@ import {
 } from "../shared/internal";
 import { makeRedactor, terraformError, type Diagnostic } from "./diagnostics";
 import { rescueState } from "./rescue-state";
+import { openVault, SEALED, type Vault } from "./vault";
 
 const VERSION = "1.17.3";
 const SHA256: Record<string, string> = {
@@ -132,7 +133,10 @@ export function createTerraform(opts: {
   fetchFn?: typeof fetch;
   /** Used instead of the download, for tests. */
   binary?: string;
+  /** Has the state and the key in place while Terraform runs. */
+  vault?: Vault;
 }): Terraform {
+  const { within } = opts.vault ?? openVault;
   const platform = opts.platform ?? process.platform;
   const build = terraformPlatform(platform, opts.arch ?? process.arch);
   const exe = platform === "win32" ? "terraform.exe" : "terraform";
@@ -366,7 +370,9 @@ export function createTerraform(opts: {
   }
 
   const planFile = (folder: string): string => join(folder, PLAN);
-  const discard = (folder: string): Promise<void> => rm(planFile(folder), { force: true });
+  const discard = async (folder: string): Promise<void> => {
+    for (const path of [planFile(folder), planFile(folder) + SEALED]) await rm(path, { force: true });
+  };
   const varFile = (run: TerraformRun): string => `-var-file=${join(run.folder, SETTINGS)}`;
 
   async function readPlan(run: TerraformRun): Promise<ResourceChange[]> {
@@ -383,9 +389,7 @@ export function createTerraform(opts: {
     return resources.some((r) => isOwnResource(r) && (r.instances?.length ?? 0) > 0);
   }
 
-  return {
-    ensure,
-    discard,
+  const plain: Omit<Terraform, "ensure" | "discard"> = {
 
     async plan(run, onEvent) {
       const file = planFile(run.folder);
@@ -479,5 +483,13 @@ export function createTerraform(opts: {
       return Object.fromEntries(Object.entries(found).map(([name, { value }]) =>
         [name, typeof value === "string" ? value : JSON.stringify(value)]));
     },
+  };
+  return {
+    ensure,
+    discard,
+    plan: (run, onEvent) => within(run.folder, () => plain.plan(run, onEvent)),
+    apply: (run, onEvent) => within(run.folder, () => plain.apply(run, onEvent)),
+    destroy: (run, onEvent, beforeChange) => within(run.folder, () => plain.destroy(run, onEvent, beforeChange)),
+    outputs: (run) => within(run.folder, () => plain.outputs(run)),
   };
 }

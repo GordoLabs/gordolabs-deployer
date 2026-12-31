@@ -59,6 +59,7 @@ export function statusOf(view: DeploymentView): { text: string; tone: "good" | "
     case "ready": return { text: "Ready", tone: "good" };
     case "failed": return { text: view.removalFailed ? "Not fully deleted" : "Needs attention", tone: "bad" };
     case "removing": return { text: "Deleting", tone: "busy" };
+    case "moved": return view.move?.state === "done" ? { text: "Moved to the web Deployer", tone: "idle" } : { text: "Moving to the web Deployer", tone: "busy" };
   }
 }
 
@@ -85,11 +86,11 @@ export function Home({ api, runner, views, source, notice, onSource, onOpen, onN
               <div>
                 <h2>{name}{view.environment && <> <span className="badge">{ENVIRONMENT_NAMES[view.environment]}</span></>}</h2>
                 <p className="muted">{view.product === "deployer" ? "Deployer server, " : view.product !== "draftmesh" && `${view.about.name}, `}{TARGETS[view.target].name}</p>
-                <p className={`status ${status.tone}`}>{status.text}{canUpdate(view) && ", update available"}</p>
+                <p className={`status ${status.tone}`}>{status.text}{canUpdate(view) && ", update available"}{view.keyDue && ", key to replace"}</p>
                 {view.problem && <p className="deployment-problem"><b>{view.problem.title}</b> {view.problem.hint}</p>}
               </div>
               <div className="deployment-actions">
-                {(view.stage === "draft" || view.stage === "failed") && !view.hasResources && (
+                {(((view.stage === "draft" || view.stage === "failed") && !view.hasResources) || view.move?.state === "done") && (
                   <Button
                     kind="link" label={`Remove ${name} from the list`} disabled={runner.busy !== null}
                     onClick={() => void runner.call("forget", () => api.forget(view.id))}
@@ -103,7 +104,7 @@ export function Home({ api, runner, views, source, notice, onSource, onOpen, onN
           );
         })}
       </ul>
-      {views.some((view) => view.hasResources) && (
+      {views.some((view) => view.hasResources && !view.move) && (
         <Panel title="Updates">
           <LastCheck
             source={source}

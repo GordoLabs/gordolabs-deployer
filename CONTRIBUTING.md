@@ -26,6 +26,7 @@ Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 | `src/renderer/` | The window (React), the same for both editions. `static/index.html` is its page in the app, `static/server.html` on a server. |
 | `src/auth/` | Sign-in for the server edition: accounts, sessions and invitations, in SQLite. It began as a copy of another product's code, so a security fix may belong in both: see [AGENTS.md](AGENTS.md#traps). |
 | `src/web/` | The server edition: sign-in, administrators, HTTP and its settings. The second step (`password-sign-in.ts`) and the session limits (`session-limits.ts`) wrap `src/auth/` instead of changing it. `updates.ts` asks the machine for a newer version of the server; the machine's side is `self-update.sh` in `terraform/modules/bootstrap/files/`. `src/shared/server-contract.ts` is what it adds to the contract. |
+| `src/move/` | How a deployment moves from the app to a Deployer server: the code, the encryption, and the checks on what arrives. `src/web/moves.ts` is the server's side. |
 | `locks/` | The Terraform provider lock files shipped with the app, `<target>.terraform.lock.hcl`. |
 | `build.mjs`, `scripts/` | Bundling, starting and packaging. |
 | `electron-builder.yml`, `build-resources/` | The installers and their icons. |
@@ -41,6 +42,7 @@ Rules that hold everywhere:
 - Tests use fakes and temporary folders: no network, no Docker, no Terraform, no cloud account.
 - A name, path or setting of one product belongs in its settings file, not in the code. A page asks `view.about`, the main process `productOf(record)`.
 - A deployment keeps the settings file of the release it runs. It changes with an update only.
+- After any change under `terraform/` or `locks/`, run `node scripts/known-templates.mjs`. A Deployer server takes over only deployments whose templates are in the list it writes. A test fails when a file is missing there.
 - With no `product` variable, `terraform/` must render the same script as before, to the byte: another one replaces running servers.
 
 ## Run and test

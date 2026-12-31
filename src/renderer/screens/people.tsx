@@ -54,6 +54,7 @@ const ACTIONS: Record<string, string> = {
   signIn: "Signed in", signInRecovery: "Signed in with a recovery code", enterCode: "Right password, wrong code", setUpAuthenticator: "Set up an authenticator",
   changeSignIn: "Changed their own sign-in", resetSignIn: "Reset the sign-in of", finishReset: "Chose a new password", createOwner: "Created the owner account",
   acceptInvite: "Accepted an invitation", directoryAdded: "Gave access to", directoryRemoved: "Took away the access of",
+  receiveMove: "Received a deployment that waits for an owner:", cancelMove: "Took back a deployment that was waiting:", makeMoveCode: "Created a move code", acceptMove: "Accepted the deployment", refuseMove: "Refused the deployment", replaceKey: "Gave the server a new key",
   updateDeployer: "Started an update of this Deployer to", invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
 };
 
@@ -80,8 +81,8 @@ export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, se
       ? { done: true, title: `There are ${owners} owners`, text: "One can help when another can't sign in. Keep the number small." }
       : { done: false, title: "You are the only owner", text: "Make a second person an owner, so that a lost phone does not lock everybody out." },
     keyApart
-      ? { done: true, title: "The key is kept apart from the data", text: "A backup of the data alone does not reveal the saved cloud keys." }
-      : { done: false, title: "The key is kept beside the data", text: "Whoever gets a backup can read the saved cloud keys. Encrypt backups, or keep the key in your secret store." },
+      ? { done: true, title: "The key is kept apart from the data", text: "A backup of the data alone reveals neither the saved cloud keys nor the keys to your servers." }
+      : { done: false, title: "The key is kept beside the data", text: "Whoever gets a backup can read the saved cloud keys and the keys to your servers. Encrypt backups, or keep the key in your secret store." },
     { done: true, title: "Sign-ins end by themselves", text: `After ${idleMinutes} minutes without activity, and after ${sessionHours} hours in any case.` },
   ];
 }

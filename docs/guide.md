@@ -212,7 +212,7 @@ templates it was created with.
 - **Keep it private.** The state includes your sign-in secrets, such as an identity provider's client secret,
   and the SSH key opens the server.
 - **One computer owns a deployment.** Nothing is synchronized. Don't run copies of the folder on two
-  computers: each would undo what the other did.
+  computers: each would undo what the other did. A Deployer server can [take a deployment over](#move-a-deployment-from-the-app).
 - Provider credentials are held in memory while the app runs, unless you ask it to remember them. Then they
   are encrypted with the operating system's own store.
 - **One key can serve several servers.** The app offers a cloud or DNS key it already has when you set up another
@@ -332,6 +332,30 @@ How it works, and what it can't do:
   token. Let running deployments finish first. The app does not know what was updated in the browser, so it can offer a version that already runs.
 - **A container you run yourself** has no such service. Build the image again and replace the container, with the same data folder.
 
+### Move a deployment from the app
+
+A deployment that you set up with the desktop app can move to a Deployer server, one at a time. The site keeps running. It is a move and not a copy:
+from then on the server manages it, and the app can't.
+
+1. Update the app and the Deployer server to the newest version. If the deployment runs a product that you added yourself, add its repository on the server too.
+2. On the server, an owner opens **Move a deployment here** and creates a code. It works for one deployment, for 15 minutes.
+3. In the app, open the deployment, choose **Move to a web Deployer**, and paste the code. The app locks the deployment and sends it.
+4. On the server, the owner checks which deployment it is and accepts it. Until then, you can take it back in the app.
+5. Still on the server, open the deployment, connect your cloud account, and choose **Replace the key**. The server gets a new SSH key and
+   the old one is taken off it, so no copy of the old key opens it any more, not even one in a backup of your computer.
+
+- **What is sent:** the settings, the Terraform state and templates, the sign-in secrets, the token of a private repository, and the SSH key. It is encrypted on your computer for this one
+  server, so that nothing on the way can read it, a proxy that opens https included. **Keys for your cloud account and DNS provider are not sent.** Enter them again on the server.
+- **Only paste a code that you got from the server yourself, or from an owner you trust.** Whoever made the code gets your deployment.
+- **What the server checks:** it takes over only templates that this project has published, because Terraform runs what is in them. If it does not know the ones of
+  your deployment, update the Deployer server first.
+- **What stays in the app:** once the move is accepted, the app deletes its keys, state and secrets, and keeps an entry that says where the deployment went. You can remove that from the list.
+- **If the connection breaks,** the deployment stays locked in the app until the server has said clearly whether it has it. The app lets you manage it again without an answer, but do
+  that only when the server is gone for good. Two Deployers that manage the same server undo each other's work, and can delete it.
+- **The app needs to reach the server directly.** From outside its allowed networks it is refused, and an access proxy that asks people to sign in first stops it too. Move the
+  deployment from inside your network, or let requests to `/api/move/` through. They prove by themselves that they come from somebody with the code.
+- **The Deployer server's own deployment stays in the app,** so that you can still repair it from there. There is no way to move a deployment back to the app.
+
 ### Run the container inside your network
 
 Build the image from this repository or your copy of it, and run it on a machine that your administrators can reach:
@@ -362,7 +386,7 @@ providers), and to GitHub or your GitHub Enterprise server. It also needs outgoi
 | `DRAFTMESH_DEPLOYER_IDLE_MINUTES` | `60` | How long it lasts without activity: 5 to 1440 minutes. An open page alone is not activity. |
 | `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` | empty | The email address of someone who can't sign in any more. Each start prints a link that sets a new password. |
 | `DRAFTMESH_DEPLOYER_REPOSITORY`, `DRAFTMESH_DEPLOYER_BRANCH` | `draftmesh_oss`, `main` | Where DraftMesh comes from until somebody chooses another source in the Deployer. |
-| `DRAFTMESH_DEPLOYER_KEY_FILE` | `secret.key` in the data folder | A file with 32 random bytes in base64, which saved credentials are encrypted with. |
+| `DRAFTMESH_DEPLOYER_KEY_FILE` | `secret.key` in the data folder | A file with 32 random bytes in base64, which saved credentials, SSH keys and Terraform state are encrypted with. |
 | `DRAFTMESH_PORT` | `4400` | The port it listens on. |
 
 #### Sign-in settings
@@ -391,14 +415,16 @@ With WorkOS, also allow `https://deploy.example.com/auth/login?signed_out=1` as 
 
 Whoever controls this server controls every server in it.
 
-- **The data folder holds secrets.** Remembered cloud credentials and the repository token are encrypted. The SSH keys and the Terraform state are not,
-  and the state includes sign-in secrets. Restrict who can sign in to the machine, and encrypt its disk and its backups.
+- **The data folder holds secrets.** Remembered cloud credentials, sign-in secrets, repository tokens, SSH keys and the Terraform state are encrypted.
+  Keys and state are there unencrypted only while Terraform works on that deployment. Whoever has the key file as well can read all of it, and by default it is in the same folder. Restrict who can sign in to the machine, and encrypt its disk and its backups.
 - **Back up the data folder** (`/data`, or `/var/lib/draftmesh/data` on a server the app made). Without it, nothing can update or delete your deployments for you.
 - **Keep the key elsewhere** if you can: mount it from your secret store and name it in `DRAFTMESH_DEPLOYER_KEY_FILE`. Then a backup of
-  the data alone does not reveal the encrypted credentials. If you lose the key, connect the accounts again. The authenticators stop working too:
-  sign in with a recovery code, then set up a new one.
+  the data alone reveals none of this.
+- **Back up the key file too, apart from the data.** Without it, the SSH keys and the Terraform state can't be read, and nothing can update or delete your deployments for you. The
+  authenticators stop working as well: sign in with a recovery code, then set up a new one.
+- **A server from before SSH keys and state were encrypted** encrypts them ten minutes after it starts with the new version, or when it next works on a deployment. Versions before that can't read them, so don't go back to one.
 - **When an administrator leaves,** take their access away, which signs them out at once, and replace the cloud keys they knew.
-- **Deployments are not shared** between the app and a server, or moved from one to the other. Each one is managed where it was created.
+- **Deployments are not shared** between the app and a server. Each one is managed in one place, and can [move from the app to a server](#move-a-deployment-from-the-app) once.
 
 ### Harden it
 
@@ -417,7 +443,7 @@ ones that the Deployer can check itself.
 5. **Give it narrow cloud keys.** Use a separate cloud account or project for what it manages, and a key that can do only what the Deployer needs. Then a
    break-in ends there. Replace the keys regularly, and set a budget alert at the provider.
 6. **Watch it from outside.** Send the container's output to your log system. Alert on `"action":"signIn","ok":false` in numbers, on any
-   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite` and `destroy`. Turn on your
+   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
    cloud provider's own audit log too: whoever takes over this server can change its log, but not that one.
 7. **Protect the machine.** Nothing else should run on it. Limit who can sign in to it, encrypt its disk, and install updates of the system, the container
    and the Deployer soon after they appear.

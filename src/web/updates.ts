@@ -15,7 +15,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const PATIENCE_MS = 90_000;
 
 /** These start to change a server. An update would cut them short. */
-const CHANGES: ReadonlySet<CallName> = new Set(["apply", "resume", "destroy", "setSsh", "setWebLimit", "updateDns", "renewSetupLink"]);
+const CHANGES: ReadonlySet<CallName> = new Set(["apply", "resume", "destroy", "setSsh", "setWebLimit", "updateDns", "renewSetupLink", "replaceKey"]);
 
 export interface Updater {
   /** null: whoever set this server up also updates it. */

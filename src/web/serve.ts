@@ -13,6 +13,7 @@ import { createActivityLog } from "./activity";
 import { createBox, readKey } from "./box";
 import type { WebConfig } from "./config";
 import { createFront, type Front } from "./front";
+import { createMoves } from "./moves";
 import { createPeople, PRODUCT } from "./people";
 import { createProvider, type Provider } from "./provider";
 import { limitSessions } from "./session-limits";
@@ -95,8 +96,12 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     onRemoved: (id) => front?.removed(id),
   });
 
+  const moves = createMoves({
+    dir: join(config.data, "moves"), box, manager, publicOrigin, now,
+    onEvent: (action, about, ok) => activity.add({ who: "app", action, about, ok }),
+  });
   front = createFront({
-    calls: manager, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
+    calls: manager, moves, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
     security: {

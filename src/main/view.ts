@@ -33,6 +33,7 @@ export interface Planned {
   sshCidr: string;
   webLimit: string[];
   webSelf: string;
+  bootKey: string | null;
   dns: PlanReview["dns"];
   workos: PlanReview["workos"];
 }
@@ -61,6 +62,8 @@ export interface Runtime {
   limitable: boolean;
   /** The same, for the project tag on AWS. */
   taggable: boolean;
+  /** The Deployer server it goes to did not answer the last time. */
+  moveSilent: boolean;
   /** What this run of the app knows about the limit beyond the record. */
   web: Extract<WebLimitState, "changing" | "stuck" | "outdated" | "bypassed"> | null;
 }
@@ -145,6 +148,8 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
     ownsDnsRecord: record.hasResources && record.dnsRecords.some((own) => own.written && own.domain === record.settings.domain),
     dnsLeft: (hasDnsLeft(record) ? record.dnsRecords : oldRecords(record)).map(({ provider, domain }) => ({ provider, domain })),
     hasResources: record.hasResources,
+    move: record.move && { to: record.move.to, state: record.move.state, silent: rt.moveSilent },
+    keyDue: record.takeover?.keyDue ?? false,
     url: record.settings.domain ? `https://${record.settings.domain}` : "",
     progress: rt.progress,
     review: rt.review,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, UserError } from "../shared/contract";
 import { Rail } from "./rail";
 import { Connect } from "./screens/connect";
+import { Arrivals, HERE, MoveDialog, Moved } from "./screens/move";
 import { People, type ServerSession } from "./screens/people";
 import { hasUpdate, useUpdates } from "./screens/updates";
 import { Review } from "./screens/review";
@@ -15,7 +16,7 @@ import {
 } from "./steps";
 import { Edition, Page, useFocusInvalid, useRunner, type Runner } from "./ui";
 
-type Route = { at: "home" } | { at: "choose" } | { at: "new"; product: ProductId } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "open"; id: string };
+type Route = { at: "home" } | { at: "choose" } | { at: "new"; product: ProductId } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "arrivals" } | { at: "open"; id: string };
 
 interface AppProps {
   api: DeployerApi;
@@ -147,12 +148,13 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const links = [
     { label: "Products", onClick: () => go({ at: "products" }) },
     ...(hasUpdate(updating.updates) ? [{ label: "Update this Deployer", onClick: () => go({ at: "people" }) }] : []),
+    ...(server?.me.access === "owner" ? [{ label: HERE, onClick: () => go({ at: "arrivals" }) }] : []),
     ...(server ? [{ label: server.me.access === "owner" ? "Administrators" : "Activity", onClick: () => go({ at: "people" }) }] : []),
   ];
   const back = () => go({ at: "home" });
   const toProducts = () => go({ at: "products" });
   const page = route.at === "source" ? sources[route.product] : undefined;
-  const elsewhere = ["new", "choose", "products", "add", "source"].includes(route.at) || (route.at === "people" && server);
+  const elsewhere = ["new", "choose", "products", "add", "source"].includes(route.at) || ((route.at === "people" || route.at === "arrivals") && server);
   const onDeployer = server ? undefined : start("deployer");
   return (
     <Shell rail={<Rail target={null} current={null} view={null} canOpen={never} onOpen={noop} onHome={elsewhere ? back : null} links={links} who={who} version={version} />}>
@@ -176,6 +178,8 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
         />
       ) : route.at === "people" && server ? (
         <People key="people" api={api} session={server} updating={updating} onBack={back} />
+      ) : route.at === "arrivals" && server ? (
+        <Arrivals key="arrivals" api={api} admin={server.admin} onBack={back} onOpen={(id) => go({ at: "open", id })} />
       ) : home ? (
         <Home
           api={api} runner={runner} source={homeSource(views, sources)} onSource={setSource} notice={notice} onOpen={(id) => go({ at: "open", id })} onNew={startAny} onDeployer={onDeployer}
@@ -220,6 +224,7 @@ export function announcement(view: DeploymentView): string {
     case "removing": return view.progress.find((s) => s.state === "active")?.label ?? "";
     case "review": return "The plan is ready.";
     case "ready": return "Your server is ready.";
+    case "moved": return view.move?.state === "done" ? "The web Deployer has taken over." : "";
     case "finishing": {
       const { dns, install, site } = view.finishing ?? {};
       const parts = [
@@ -273,6 +278,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
   const [errors, setErrors] = useState<FieldErrors>({});
   const [deleting, setDeleting] = useState(false);
   const [abandoning, setAbandoning] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [connection, setConnection] = useState(0);
 
   // Once the app is at work, whatever screen was open is over.
@@ -442,9 +448,10 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
             {...shared} info={info} source={source} onSource={onSource} onChange={() => go({ step: "review" })} onDelete={askDelete} onAbandon={askAbandon}
             onSsh={(on) => void setSsh(on)} onLimit={(on) => void setLimit(on)} onUpgrade={() => void act("upgrade", () => api.upgrade(id))}
             staging={staging} onPromote={(from) => void act("promote", () => api.promote(id, from))}
-            onDiscard={() => void discard()}
+            onDiscard={() => void discard()} onMove={() => { setError(null); setMoving(true); }} onReplaceKey={() => void act("key", () => api.replaceKey(id))}
           />
         );
+      case "moved": return <Moved {...shared} />;
     }
   };
 
@@ -460,6 +467,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, onReplace,
     >
       <div className="screen" key={screen}>{content()}</div>
       {deleting && <DeleteDialog {...shared} onClose={() => setDeleting(false)} />}
+      {moving && stage === "ready" && <MoveDialog {...shared} onClose={() => setMoving(false)} />}
       {abandoning && <AbandonDialog {...shared} onClose={() => setAbandoning(false)} />}
     </Shell>
   );

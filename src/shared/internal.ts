@@ -137,6 +137,24 @@ export interface DeploymentRecord {
   hostKey: string | null;
   /** Outputs of the last apply. */
   outputs: { publicIp: string; url: string } | null;
+  /**
+   * On its way to a Deployer server, or there already ("done"). Saved before anything is sent, and nothing may change the deployment
+   * here from then on. `talk` lets the app ask the server about this one move, and opens nothing.
+   */
+  move: { state: "sending" | "waiting" | "done"; to: string; id: string; talk: string } | null;
+  /** It came from another Deployer, by the move with this id. */
+  takeover: {
+    id: string;
+    /** That Deployer had the SSH key, so the server gets a new one. */
+    keyDue: boolean;
+    /** The public half of the key that is being replaced, from just before the new one is used until the old one is off the server. */
+    retiring: string | null;
+  } | null;
+  /**
+   * The public key the machine was created with, when the app uses another one since. The provider makes a new machine when this
+   * changes, so the configuration keeps it until there is a new machine anyway.
+   */
+  bootKey: string | null;
 }
 
 export interface DeploymentSecrets {
@@ -200,6 +218,25 @@ export interface DeploymentStore {
   remembersDns(id: string, provider: DnsProviderId): Promise<boolean>;
   /** Created on first use. */
   keyPair(id: string): Promise<KeyPair>;
+  /** The key that is to replace keyPair(). The same one until useNextKey(). */
+  nextKey(id: string): Promise<KeyPair>;
+  /** Makes nextKey() the deployment's key. The old one is gone from here. */
+  useNextKey(id: string): Promise<void>;
+  /** What another Deployer needs to take the deployment over. */
+  pack(id: string): Promise<DeploymentFiles>;
+  /** Creates the folder of a deployment that comes from elsewhere: all of it or nothing. */
+  unpack(record: DeploymentRecord, files: DeploymentFiles): Promise<void>;
+  /** Deletes everything but the record: another Deployer has the rest. */
+  strip(id: string): Promise<void>;
+}
+
+export interface DeploymentFiles {
+  /** The frozen template copy, by its path in there. */
+  templates: Record<string, string>;
+  /** The Terraform state. */
+  state: string;
+  /** The SSH key, as KeyPair.privateKey. */
+  privateKey: string;
 }
 
 /** Electron's safeStorage, or a fake. */
@@ -379,6 +416,10 @@ export interface ServerOnboarding {
    * server again. Awaits `beforeChange` once signed in, before anything is stopped.
    */
   stopServer(target: SshTarget, product: Product, publicKey: string, beforeChange: () => Promise<void>): Promise<void>;
+  /** Lets `key` sign in as well, and makes sure that it can. Safe to repeat. */
+  addKey(target: SshTarget, key: KeyPair): Promise<void>;
+  /** Takes a public key off the server, whatever comment it has there. Throws DeployError when it is still there. Safe to repeat. */
+  dropKey(target: SshTarget, publicKey: string): Promise<void>;
 }
 
 export interface FinishUpdate {

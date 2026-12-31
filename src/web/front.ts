@@ -9,10 +9,13 @@ import type { AuthenticatedMember, AuthProvider } from "../auth/provider";
 import { isProxyPeerRange, normalizeAddress } from "../auth/client-rate-limit";
 import { fileAt, readAsset } from "../main/assets";
 import { CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
+import { PARCEL_LIMIT } from "../move/parcel";
+import { ASKS, MOVE_ID, type Ask } from "../move/seal";
 import type { DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
 import { GRANTS, type AdminCall, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
 import { visitor, type ActivityLog } from "./activity";
+import type { Moves } from "./moves";
 import { mayDeploy, type People } from "./people";
 import { unattended } from "./session-limits";
 import type { Updater } from "./updates";
@@ -20,14 +23,16 @@ import type { Uploads } from "./uploads";
 
 /** A key file of 64 KB, written as JSON, fits. */
 const BODY_LIMIT = 512 * 1024;
+/** A sealed parcel, as base64. */
+const SEND_LIMIT = Math.ceil(PARCEL_LIMIT * 4 / 3) + 4096;
 const HEARTBEAT_MS = 25_000;
 const LINK_MS = 60_000;
 
 /** These happen in the browser, or not at all. */
-const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder"]);
+const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder", "moveTo", "checkMove", "takeBack"]);
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
-  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates",
+  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals",
 ]);
 
 const HEADERS = {
@@ -50,6 +55,7 @@ export interface FrontOptions {
   people: People;
   uploads: Uploads;
   updater: Updater;
+  moves: Moves;
   activity: ActivityLog;
   assetsDir: string;
   publicOrigin(): string;
@@ -88,7 +94,7 @@ export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers"
 };
 
 export function createFront(opts: FrontOptions): Front {
-  const { calls, provider, people, uploads, updater, activity, log, now } = opts;
+  const { calls, provider, people, uploads, updater, moves, activity, log, now } = opts;
   const inNetwork = opts.allowedNetworks.length > 0 ? networkCheck(opts.allowedNetworks) : () => true;
   const listeners = new Set<{ res: ServerResponse; who: AuthenticatedMember; timer: NodeJS.Timeout }>();
   const links = new Map<string, { url: string; memberId: string; until: number }>();
@@ -190,6 +196,10 @@ export function createFront(opts: FrontOptions): Front {
       case "updates": return run(null, async () => ({ ok: true, value: updater.view() }));
       case "checkUpdates": return run(null, async () => updater.check());
       case "updateDeployer": return run(id.slice(0, 7), async () => updater.install(id));
+      case "arrivals": return run(null, async () => ({ ok: true, value: moves.arrivals() }));
+      case "makeMoveCode": return run(null, async () => moves.makeCode());
+      case "acceptMove": return run(moves.nameOf(id), () => moves.accept(id));
+      case "refuseMove": return run(moves.nameOf(id), () => moves.refuse(id));
       case "resetSignIn": return run(await known(), () => people.resetSignIn(id, who.member.id));
       case "invite": return run(id, () => people.invite(id, who.member.id));
       case "cancelInvite": return run(await known(), () => people.cancelInvite(id));
@@ -261,6 +271,31 @@ export function createFront(opts: FrontOptions): Front {
     if (refused) activity.report({ who: "unknown", action: "signIn", about: null, ok: false });
   }
 
+  const sending = new Set<string>();
+  /**
+   * The app sends a deployment, or asks how far it is. No session, no cookie and no page is involved: whoever has the code of
+   * a move can prove it, and it is good for nothing but that move.
+   */
+  async function move(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    const [id = "", ask = "", ...rest] = path.split("/");
+    const refuse = (status: number, answer: object): void => {
+      req.resume();
+      sendJson(req, res, status, answer);
+    };
+    if (rest.length > 0 || !MOVE_ID.test(id) || !(ASKS as readonly string[]).includes(ask)) return refuse(404, { error: "not_found" });
+    // Nobody can make this server read much for a move that it does not know.
+    if (!moves.knows(id)) return refuse(200, { answer: JSON.stringify({ state: "unknown" }) });
+    if (sending.has(id)) return refuse(409, { error: "busy" });
+    sending.add(id);
+    try {
+      const body = await readJsonObjectBody(req, ask === "send" ? SEND_LIMIT : 4096);
+      if (!body.ok) return sendJson(req, res, body.status, { error: "bad_request" });
+      sendJson(req, res, 200, await moves.ask(id, ask as Ask, body.value));
+    } finally {
+      sending.delete(id);
+    }
+  }
+
   let warned = false;
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = opts.publicOrigin();
@@ -286,6 +321,8 @@ export function createFront(opts: FrontOptions): Front {
       req.resume();
       return plain(res, 403, "This Deployer only opens from certain networks, and yours is not one of them. Connect to your organization's network, then try again.");
     }
+    // The app is no web page, so it names no origin.
+    if (method === "POST" && pathname.startsWith("/api/move/")) return move(req, res, pathname.slice(10));
     if (!looks && (method !== "POST" || !originAllowedForPost(req.headers.origin, origin))) {
       req.resume();
       return plain(res, 403, "Refused");

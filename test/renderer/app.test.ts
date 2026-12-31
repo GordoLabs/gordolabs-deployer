@@ -1852,3 +1852,75 @@ describe("on a Deployer server", () => {
     expect(document.body.textContent).not.toContain("the app");
   });
 });
+
+describe("moving a deployment to a Deployer server", () => {
+  const CODE = "move1.example";
+
+  it("sends it with a code, waits, and then only leaves the list", async () => {
+    const api = await openView(preview("ready"));
+    await press("Move…");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Move" }).disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText("Move code"), "nonsense");
+    await press("Move");
+    await within(dialog).findByText("This is not a move code.");
+    await user.clear(within(dialog).getByLabelText("Move code"));
+    await user.type(within(dialog).getByLabelText("Move code"), CODE);
+    await press("Move");
+    await heading("Waiting to be accepted");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Change settings")).toBeNull();
+    await press("Check again");
+    await heading("docs.example.com has moved");
+    await press("Remove from list");
+    await waitFor(() => expect(called(api, "forget")).toEqual([["d1"]]));
+    expect(called(api, "moveTo").at(-1)).toEqual(["d1", CODE]);
+  });
+
+  it("can be taken back, and past a silent server only after a warning", async () => {
+    const api = await openView(preview("move-silent"));
+    await heading("It is not certain yet that it arrived");
+    await press("Manage it here again…");
+    expect((await screen.findByRole("dialog")).textContent).toContain("gone for good");
+    await press("Manage it here");
+    await heading("Your server is ready");
+    expect(called(api, "takeBack")).toEqual([["d1", true]]);
+  });
+
+  it("is not offered for a Deployer server, or on one", async () => {
+    await openView(preview("deployer-ready"));
+    expect(screen.queryByText("Move to a web Deployer")).toBeNull();
+    cleanup();
+    render(createElement(App, { api: createFakeApi({ tick: 5, edition: "server", deployments: [preview("ready")] }), server: createFakeServer() }));
+    await press(/^Open docs/);
+    await heading("Your server is ready");
+    expect(screen.queryByText("Move to a web Deployer")).toBeNull();
+  });
+
+  it("is accepted by an owner, who then replaces the key", async () => {
+    const server = createFakeServer();
+    const api = createFakeApi({ tick: 5, edition: "server", deployments: [{ ...preview("key-due"), credentials: "session" }] });
+    render(createElement(App, { api, server }));
+    await press("Move a deployment here");
+    await press("Create a code");
+    await screen.findByText(CODE);
+    await press("Accept wiki.example.com");
+    await press("Accept");
+    await heading("Your server is ready");
+    expect(server.calls).toEqual([{ method: "makeMoveCode", args: [] }, { method: "acceptMove", args: ["a1"] }]);
+    await press("Replace the key");
+    await waitFor(() => expect(screen.queryByText("Finish the move: give the server a new key")).toBeNull());
+    await heading("Your server is ready");
+    expect(called(api, "replaceKey")).toEqual([["d1"]]);
+  });
+
+  it("connects first when the cloud keys did not come along, and is nothing for other administrators", async () => {
+    const api = createFakeApi({ tick: 5, edition: "server", deployments: [preview("key-due")] });
+    render(createElement(App, { api, server: createFakeServer("admin") }));
+    expect(screen.queryByText("Move a deployment here")).toBeNull();
+    await press(/^Open /);
+    await press("Connect");
+    await heading("Connect your DigitalOcean account");
+    expect(called(api, "replaceKey")).toEqual([]);
+  });
+});

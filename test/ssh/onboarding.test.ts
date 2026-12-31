@@ -209,3 +209,41 @@ test("a delete takes only the app's own key off the server", async () => {
     expect(await readdir(dir)).toEqual(["authorized_keys"]);
   }
 });
+
+test("a new key goes in and the old one goes out, whatever the provider wrote around it", async () => {
+  await boot();
+  const [old, next, theirs] = [newKey(), newKey(), newKey()];
+  const blob = old.publicKey.split(" ")[1]!;
+  const file = join(home, ".ssh/authorized_keys");
+  await mkdir(join(home, ".ssh"));
+  // As AWS writes it, once more by hand, and without a line break at the end.
+  await writeFile(file, `# keys\n${theirs.publicKey}\nssh-ed25519 ${blob} draftmesh-2026\nno-pty ssh-ed25519 ${blob}`);
+  server!.authorized.add(old.publicKey);
+  const target = { host: "127.0.0.1", port: server!.port, user: "root", hostKey: server!.fingerprint, auth: { privateKey: old.privateKey } };
+  const { addKey, dropKey } = createOnboarding();
+  // The server does not let the new one in: that must not pass for done.
+  await failure(addKey(target, { ...next, privateKeyPath: "" }));
+  server!.authorized.add(next.publicKey);
+  await addKey(target, { ...next, privateKeyPath: "" });
+  const both = await readFile(file, "utf8");
+  expect(both.split("\n").filter((line) => line === next.publicKey)).toHaveLength(1);
+
+  const now = { ...target, auth: { privateKey: next.privateKey } };
+  await dropKey(now, old.publicKey);
+  expect(await readFile(file, "utf8")).toBe(`# keys\n${theirs.publicKey}\n${next.publicKey}\n`);
+  await dropKey(now, old.publicKey);
+  expect(await readFile(file, "utf8")).toBe(`# keys\n${theirs.publicKey}\n${next.publicKey}\n`);
+  expect(await readdir(join(home, ".ssh"))).toEqual(["authorized_keys"]);
+});
+
+test("a list of keys that can't be changed safely is reported, and left as it is", async () => {
+  await boot();
+  const [old, next] = [newKey(), newKey()];
+  await mkdir(join(home, ".ssh"));
+  server!.authorized.add(next.publicKey);
+  const now = { host: "127.0.0.1", port: server!.port, user: "root", hostKey: server!.fingerprint, auth: { privateKey: next.privateKey } };
+  // The old key is the only one there: without it nobody gets in.
+  await writeFile(join(home, ".ssh/authorized_keys"), `${old.publicKey}\n`);
+  expect((await failure(createOnboarding().dropKey(now, old.publicKey))).title).toBe("The old key could not be taken off the server.");
+  expect(await readFile(join(home, ".ssh/authorized_keys"), "utf8")).toBe(`${old.publicKey}\n`);
+});

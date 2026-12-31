@@ -102,6 +102,30 @@ export const removeKey = (publicKey: string): string => sh([
   `cp -p "$f" "$t" && { grep -avxF ${quotedKey(publicKey)} "$f" > "$t"; [ "$(size "$t")" -eq "$want" ]; } && mv -f "$t" "$f" || rm -f "$t"`,
 ].join("; "));
 
+/**
+ * The same for a key whose line the app did not write itself: a provider puts its own comment there, and may write the key
+ * twice. So every line with the key in it goes, and nothing else may. Exits with 1 when the file still has it.
+ */
+export function dropKeyScript(publicKey: string): string {
+  quotedKey(publicKey);
+  const blob = quote(publicKey.trim().split(" ")[1]!);
+  return sh([
+    `umask 077`,
+    `export LC_ALL=C`,
+    `f="$HOME/.ssh/authorized_keys"`,
+    `size() { wc -c < "$1"; }`,
+    `[ -f "$f" ] || exit 0`,
+    `grep -aqF ${blob} "$f" || exit 0`,
+    `[ ! -L "$f" ] || exit 1`,
+    `[ "$(tr -d "\\000" < "$f" | wc -c)" -eq "$(size "$f")" ] || exit 1`,
+    // addKey() has ended the last line, and the new key is after the old one, so there are whole lines only.
+    `[ -z "$(tail -c 1 "$f")" ] || exit 1`,
+    `t=$(mktemp "$f.XXXXXX") || exit 1`,
+    `want=$(( $(size "$f") - $(grep -aF ${blob} "$f" | wc -c) ))`,
+    `cp -p "$f" "$t" && { grep -avF ${blob} "$f" > "$t"; [ "$want" -gt 0 ] && [ "$(size "$t")" -eq "$want" ]; } && mv -f "$t" "$f" || { rm -f "$t"; exit 1; }`,
+  ].join("; "));
+}
+
 async function installKey(exec: Exec, publicKey: string): Promise<void> {
   const key = quotedKey(publicKey);
   const { code, stderr } = await exec(sh([
@@ -151,6 +175,22 @@ export function createOnboarding(): ServerOnboarding {
         }, { cause: error });
       }
       return { kind: "connected", accountLabel: `${user}@${host}`, hostKey: acceptedFingerprint };
+    },
+
+    async addKey(target, key) {
+      await withConnection(target, (exec) => installKey(exec, key.publicKey));
+      await withConnection({ ...target, auth: { privateKey: key.privateKey } }, async () => undefined);
+    },
+
+    async dropKey(target, publicKey) {
+      const { code, stderr } = await withConnection(target, (exec) => exec(dropKeyScript(publicKey)));
+      if (code !== 0) {
+        throw new DeployError({
+          title: "The old key could not be taken off the server.",
+          hint: "The new key works already. Try again. If it keeps happening, the list of keys on the server can't be changed safely, for example because it is a link.",
+          detail: stderr.trim().slice(-2000),
+        });
+      }
     },
 
     async stopServer(target, product, publicKey, beforeChange) {

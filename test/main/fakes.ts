@@ -3,6 +3,7 @@ import type {
   AddressRecord, DeploymentRecord, DeploymentSecrets, DeploymentStore, DnsProvider, Finisher, FinishUpdate, PlannedChange, ProxyLead, ServerOnboarding, TargetAdapter,
   Shelf, Source, Terraform, TerraformRun,
 } from "../../src/shared/internal";
+import type { MoveAnswer } from "../../src/move/seal";
 import { createManager, type ManagerDeps } from "../../src/main/manager";
 import { parseProduct } from "../../src/products";
 import { DeployError } from "../../src/shared/internal";
@@ -41,7 +42,7 @@ export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
     version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
     releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
-    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, server: null, hostKey: "SHA256:old",
+    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
     outputs: { publicIp: "203.0.113.50", url: `https://${DOMAIN}` }, ...over,
   };
 }
@@ -57,6 +58,8 @@ export function gate(): { wait: Promise<void>; open(): void } {
   return { wait: new Promise((done) => (open = done)), open: () => open() };
 }
 
+export const NEXT_KEY = "ssh-ed25519 BBBB test";
+
 export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT, ...over }: Partial<ManagerDeps> & { releaseCommit?: string } = {}) {
   /** Everything with a side effect, in order. */
   const log: string[] = [];
@@ -67,6 +70,9 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
   const opened: string[] = [];
   const runs: TerraformRun[] = [];
   const state = {
+    key: "ssh-ed25519 AAAA test",
+    /** The answers of the web Deployer, in order. An error is no answer. */
+    answers: [] as (MoveAnswer | Error)[],
     account: { accountId: "id-acme", accountLabel: "Acme" },
     ip: "203.0.113.7",
     plan: NEW_MACHINE as PlannedChange[],
@@ -124,7 +130,12 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
       secrets.set(id, { ...now, dns: { ...now?.dns, [credentials.provider]: credentials } });
     },
     remembersDns: async () => false,
-    keyPair: async () => ({ privateKey: PRIVATE_KEY, publicKey: "ssh-ed25519 AAAA test", privateKeyPath: "/key" }),
+    keyPair: async () => ({ privateKey: PRIVATE_KEY, publicKey: state.key, privateKeyPath: "/key" }),
+    nextKey: async () => ({ privateKey: PRIVATE_KEY, publicKey: NEXT_KEY, privateKeyPath: "/next" }),
+    useNextKey: async () => void (log.push("use next key"), state.key = NEXT_KEY),
+    pack: async () => ({ templates: {}, state: "{}", privateKey: PRIVATE_KEY }),
+    unpack: async (r) => void (log.push("unpack"), saved.set(r.id, structuredClone(r))),
+    strip: async (id) => void (log.push("strip"), secrets.delete(id)),
   };
   const source: Source = {
     view: () => {
@@ -227,6 +238,8 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
       ? { kind: "connected", accountLabel: `${c.user}@${c.host}`, hostKey: c.acceptedFingerprint }
       : { kind: "confirmHostKey", fingerprint: "SHA256:shown" },
     stopServer: async (_target, _product, _key, beforeChange) => (await beforeChange(), void log.push("stop server")),
+    addKey: async (_target, key) => void log.push(`add ${key.publicKey}`),
+    dropKey: async (_target, key) => void log.push(`drop ${key}`),
   };
   const released: string[] = [];
   const deps: ManagerDeps = {
@@ -244,6 +257,12 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     validateSettings: () => state.fields,
     extraEnv: ({ settings: s }, secret): Record<string, string> => (s.signIn.kind === "oidc" ? { SECRET: secret ?? "none" } : {}),
     awsProfiles: async () => ["default"],
+    askServer: async (_move, ask) => {
+      log.push(`ask ${ask}`);
+      const answer = state.answers.shift() ?? new DeployError({ title: "No answer.", hint: "Try again." });
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
     picker: { pick: async () => ({ ref: "r", name: "key.json" }), read: async () => "{}", release: (ref) => void released.push(ref) },
     resolve4: async () => ["203.0.113.60"],
     cloudflareRanges: async () => state.ranges,
