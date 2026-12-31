@@ -28,7 +28,11 @@ log "downloading $repository at $ref"
     export GIT_CONFIG_VALUE_0
   fi
   umask 022
-  git init -q "$source_dir" &&
+  # GitHub offers two kinds of repository, and git only fetches into the same kind. The newer one has longer commit ids.
+  kind=()
+  head="$(git ls-remote "$repository" HEAD | cut -f 1)" || true
+  [ "${#head}" != 64 ] || kind=(--object-format=sha256)
+  git init -q ${kind[@]+"${kind[@]}"} "$source_dir" &&
     git -C "$source_dir" fetch -q --depth 1 "$repository" "$ref" &&
     git -C "$source_dir" checkout -q --force FETCH_HEAD &&
     git -C "$source_dir" clean -ffdxq

@@ -86,6 +86,14 @@ describe("another product than DraftMesh", () => {
     expect(rest).not.toMatch(/GIT_CONFIG|git-token/);
   });
 
+  it("downloads from a SHA-256 repository into one of the same kind", () => {
+    const download = install.split("git init")[0]!;
+    expect(download).toContain('git ls-remote "$repository" HEAD');
+    expect(download).toContain("--object-format=sha256");
+    // Older versions of Git do not know the option, so an ordinary repository goes without it.
+    expect(download).not.toContain("--object-format=sha1");
+  });
+
   it("keeps the secrets it generates on the data disk, for root only, and never replaces one", () => {
     expect(install).toContain('secrets="$DRAFTMESH_DATA_DIR/secrets.env"');
     expect(install).toContain('chmod 600 "$secrets"');

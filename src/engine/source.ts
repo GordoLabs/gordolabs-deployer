@@ -9,7 +9,8 @@ import { InvalidProduct, MANIFEST, readManifest, type Product } from "../product
 import { DeployError, type Release, type SecretBox, type Source } from "../shared/internal";
 import { writeAtomic } from "./files";
 
-const COMMIT = /^[0-9a-f]{40}$/;
+/** SHA-1, or SHA-256 in the newer kind of repository. */
+const COMMIT = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9](:\d{1,5})?$/;
 const PART = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 /** What Git allows, less what would need escaping. */

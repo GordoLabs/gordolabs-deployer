@@ -77,6 +77,17 @@ describe("the source", () => {
     expect(open({}, new Error("offline")).source.latest().commit).toBe(NEWEST);
   });
 
+  it("reads a SHA-256 repository, whose commit ids are longer", async () => {
+    const long = "c".repeat(64);
+    const { source } = open({}, { status: 200, body: { object: { sha: long } } });
+    await source.check();
+    expect(source.release().commit).toBe(long);
+    expect(open({}, new Error("offline")).source.latest().commit).toBe(long);
+    const { source: odd } = open({}, { status: 200, body: { object: { sha: "c".repeat(50) } } });
+    await odd.check();
+    expect(odd.view().problem?.title).toBe("github.com did not answer as GitHub does.");
+  });
+
   it("has nothing to install without a commit", () => {
     const { source } = open({ defaults: { ...PUBLIC, commit: "0".repeat(40) } });
     expect(source.latest().commit).toBeNull();
