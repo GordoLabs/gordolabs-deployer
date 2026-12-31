@@ -64,6 +64,9 @@ is created until you delete it. The app shows a monthly price when the provider 
 Where a choice or a detail needs explaining, a question such as **Which one should I choose?** or **Which token do I need?** is next to it.
 Open it to see the answer in place.
 
+You can look at other pages while the app deploys, finishes or deletes. **Deployment in progress** (or **Deletion in progress**) then stays at the
+left on every page: choose it to go back to the status page. If the work ends while you are elsewhere, it says so there until you have looked.
+
 While the app checks the plan, deploys, finishes or deletes, each step has a **Show logs** button. It opens the step's
 messages right below it, as they come in, and works on finished and failed steps too. Passwords, tokens, keys and setup links are
 taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.

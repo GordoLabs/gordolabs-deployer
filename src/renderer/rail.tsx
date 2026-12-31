@@ -1,12 +1,19 @@
 import { asImage, flask, wordmark } from "../shared/brand";
 import type { DeploymentView, TargetId } from "../shared/contract";
-import { isDeleted, STEP_LABELS, stepsFor, type StepId } from "./steps";
+import { isDeleted, liveDomain, STEP_LABELS, stepsFor, workOf, type StepId } from "./steps";
+import { StateMark } from "./ui";
 
 const WORDMARK = asImage(wordmark("dark"));
 const WATERMARK = asImage(flask("#1c1c1c"));
 
+/** The deployments the rail leads back to, from every page but their own status page. */
+export interface Work {
+  views: DeploymentView[];
+  onOpen: (id: string) => void;
+}
+
 /** The numbered steps down the left side: where you are, what is done, and the way back. */
-export function Rail({ target, current, view, failed, canOpen, onOpen, onHome, links = [], who, version }: {
+export function Rail({ target, current, view, failed, canOpen, onOpen, onHome, links = [], work, who, version }: {
   target: TargetId | null;
   /** null with a view: every step is done. */
   current: StepId | null;
@@ -17,6 +24,7 @@ export function Rail({ target, current, view, failed, canOpen, onOpen, onHome, l
   onHome: (() => void) | null;
   /** More places to go, outside any deployment. */
   links?: { label: string; onClick: () => void }[];
+  work?: Work;
   /** Who is signed in to a Deployer server. */
   who?: { name: string; onSignOut: () => void };
   version: string;
@@ -29,6 +37,17 @@ export function Rail({ target, current, view, failed, canOpen, onOpen, onHome, l
       <div className="brand"><img src={WORDMARK} width={188} height={52} alt="GordoLabs" /> <span>Deployer</span></div>
       {onHome && <button type="button" className="rail-home" onClick={onHome}>All deployments</button>}
       {links.map((link) => <button key={link.label} type="button" className="rail-home" onClick={link.onClick}>{link.label}</button>)}
+      <div className="rail-work" aria-live="polite">
+        {work?.views.map((v) => {
+          const about = workOf(v);
+          return about && (
+            <button key={v.id} type="button" onClick={() => work.onOpen(v.id)}>
+              <span aria-hidden="true"><StateMark state={about.state} /></span>
+              <span><b>{about.text}</b> <span className="rail-work-domain">{liveDomain(v)}</span></span>
+            </button>
+          );
+        })}
+      </div>
       {showSteps && (
         <nav aria-label="Steps">
           {view?.settings.domain && <p className="rail-domain">{view.settings.domain}</p>}
