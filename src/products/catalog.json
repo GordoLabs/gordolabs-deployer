@@ -12,5 +12,12 @@
     "summary": "Send documents for signature and keep the signed copies on your own server.",
     "repository": "https://github.com/GordoLabs/deployer-documenso",
     "branch": "main"
+  },
+  {
+    "id": "forgejo",
+    "name": "Forgejo",
+    "summary": "Keep your code on your own server and review changes together, much like on GitHub.",
+    "repository": "https://github.com/GordoLabs/deployer-forgejo",
+    "branch": "main"
   }
 ]
