@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,10 @@ import { ADDRESS, fakeDraftmesh } from "./fake";
 
 const PNG = Buffer.from("89504e470d0a1a0a01", "hex").toString("base64");
 const OTHER = Buffer.from("89504e470d0a1a0a02", "hex").toString("base64");
-const doc = (markdown: string): Documentation => ({ name: "deployments", markdown, pictures: [] });
+const doc = (markdown: string, details: Record<string, string> = {}): Documentation => ({
+  name: "deployments", pictures: [],
+  pages: [{ path: "deployments.md", markdown }, ...Object.entries(details).map(([name, text]) => ({ path: `deployments/${name}.md`, markdown: text }))],
+});
 const FIRST = "# Our deployments\n\nMade on Monday.\n\n| Who looks after it |  |\n\n## docs.example.com\n\n| Version | 1 |\n";
 const SECOND = FIRST.replace("Monday", "Friday").replace("| 1 |", "| 2 |");
 const title = (work: Promise<unknown>): Promise<string> => work.then(() => "worked", (error) => (error instanceof DeployError ? error.user.title : String(error)));
@@ -111,7 +114,7 @@ describe("saving", () => {
     await signIn();
     expect(await draftmesh.workspaces()).toEqual({ canCreate: true, workspaces: [] });
     const pictures = [{ name: "overview.png", png: PNG }, { name: "docs.png", png: PNG }];
-    expect(await draftmesh.save(doc(FIRST), pictures, { create: "Our deployments" })).toEqual({ workspace: "Our deployments", replaced: 0 });
+    expect(await draftmesh.save(doc(FIRST), pictures, { create: "Our deployments" })).toEqual({ workspace: "Our deployments", replaced: 0, kept: [] });
     expect(server.file("deployments.md")?.content).toBe(FIRST);
     expect(server.file("images/docs.png")?.content).toEqual(Buffer.from(PNG, "base64"));
     const note = '<!-- @draftmesh{"type":"comment","id":"c1"} -->';
@@ -119,7 +122,7 @@ describe("saving", () => {
     server.state.calls.length = 0;
     // Also after a restart.
     const again = make();
-    expect(await again.save(doc(SECOND), [{ name: "overview.png", png: OTHER }])).toEqual({ workspace: "Our deployments", replaced: 0 });
+    expect(await again.save(doc(SECOND), [{ name: "overview.png", png: OTHER }])).toEqual({ workspace: "Our deployments", replaced: 0, kept: [] });
     expect(server.file("deployments.md")?.content).toBe(SECOND.replace("after it |  |", "after it | Ada |").replace("| 2 |", `| 2${note} |`));
     expect(server.file("images/overview.png")?.content).toEqual(Buffer.from(OTHER, "base64"));
     expect(server.file("images/docs.png")).toBeUndefined();
@@ -200,6 +203,61 @@ describe("saving", () => {
     server.state.refresh.clear();
     expect(await title(draftmesh.workspaces())).toBe("You are signed out of DraftMesh.");
     expect(draftmesh.view().signedInAs).toBeNull();
+  });
+});
+
+describe("a page for each deployment", () => {
+  const DOCS = "# docs.example.com\n\nOne of [our deployments](../deployments.md).\n\n![A](../images/docs.png)\n\n| Version | 1 |\n\n## Backing up\n\nBack it up.\n";
+  const WIKI = DOCS.replaceAll("docs", "wiki");
+  const MAIN = "# Our deployments\n\nMade on Monday.\n\n| Who looks after it |  |\n\n## If it is lost\n\nDo this.\n";
+  const note = (id: string) => `<!-- @draftmesh{"type":"comment","id":"${id}"} -->`;
+  const docs = "deployments/docs.md", wiki = "deployments/wiki.md";
+
+  it("saves each around what people did in it, before the page that leads there", async () => {
+    const { it: draftmesh, signIn, server } = open();
+    await signIn();
+    const saved: string[] = [];
+    server.state.before = (tool, { path }) => { if (tool === "save_doc") saved.push(path); };
+    await draftmesh.save(doc(MAIN, { docs: DOCS, wiki: WIKI }), [], { create: "D" });
+    expect(saved).toEqual([docs, wiki, "deployments.md"]);
+    server.edit(docs, (text) => text.replace("Back it up.", `Back it up${note("a")}. Ada does.`));
+    saved.length = 0;
+    expect(await draftmesh.save(doc(MAIN, { docs: DOCS.replace("| 1 |", "| 2 |"), wiki: WIKI }), [])).toEqual({ workspace: "D", replaced: 0, kept: [] });
+    expect(saved).toEqual([docs]);
+    expect(server.file(docs)?.content).toBe(DOCS.replace("| 1 |", "| 2 |").replace("Back it up.", `Back it up${note("a")}. Ada does.`));
+  });
+
+  it("removes the page and the picture of a deployment that is gone, unless people wrote there", async () => {
+    const { it: draftmesh, signIn, server } = open();
+    await signIn();
+    const pictures = ["docs.png", "wiki.png"].map((name) => ({ name, png: PNG }));
+    await draftmesh.save(doc(MAIN, { docs: DOCS, wiki: WIKI }), pictures, { create: "D" });
+    server.edit(wiki, (text) => text.replace("Back", `${note("a")}Back`));
+    expect(await draftmesh.save(doc(MAIN), [])).toEqual({ workspace: "D", replaced: 0, kept: ["wiki"] });
+    expect([docs, "images/docs.png", wiki, "images/wiki.png"].map((path) => server.file(path) !== undefined)).toEqual([false, false, true, true]);
+    // From now on it is theirs.
+    expect(await draftmesh.save(doc(MAIN), [])).toMatchObject({ kept: [] });
+    expect(server.file(wiki)).toBeDefined();
+  });
+
+  it("takes the one document of an earlier version apart, with what people did in it", async () => {
+    const part = (name: string) => `## ${name}.example.com\n\n![A](images/${name}.png)\n\n| Version | 1 |\n\n### Backing up\n\nBack it up.\n\n`;
+    const old = MAIN.replace("## If", `${part("docs")}${part("gone")}${part("wiki")}## If`);
+    const { it: draftmesh, signIn, server, data, make } = open();
+    await signIn();
+    await draftmesh.save(doc(old), [], { create: "D" });
+    const file = join(data, "draftmesh.bin");
+    // As that version kept it.
+    const { pages, ...state } = JSON.parse(Buffer.from(readFileSync(file, "utf8"), "base64").toString());
+    writeFileSync(file, Buffer.from(JSON.stringify({ ...state, written: pages["deployments.md"] })).toString("base64"));
+    server.edit("deployments.md", (text) => text
+      .replace("after it |  |", "after it | Ada |").replace("## docs.example.com\n", `## docs${note("a")}.example.com\n\nThe important one.\n`)
+      .replace("## wiki.example.com\n", `## wiki.example.com\n${note("b")}\n`).replace("## gone.example.com\n", `## gone.example.com\n${note("c")}\n`).replace("Do this.", `Do${note("d")} this.`));
+    const next = MAIN.replace("Monday", "Friday");
+    expect(await make().save(doc(next, { docs: DOCS, wiki: WIKI }), [])).toMatchObject({ kept: [] });
+    expect(server.file(docs)?.content).toBe(DOCS.replace("# docs", `# docs${note("a")}`).replace("[our deployments](../deployments.md).\n", "[our deployments](../deployments.md).\n\nThe important one.\n"));
+    expect(server.file(wiki)?.content).toBe(WIKI.replace("# wiki.example.com\n", `# wiki.example.com\n${note("b")}\n`));
+    expect(server.file("deployments.md")?.content).toBe(`${next.replace("after it |  |", "after it | Ada |").replace("Do this.", `Do${note("d")} this.`)}\n${note("c")}\n`);
   });
 });
 

@@ -47,6 +47,21 @@ function takeOut(text: string): { lines: string[]; notes: Note[] } {
   return { lines, notes };
 }
 
+/**
+ * Takes the part under a heading out of a document that held everything, as the page it is now: `title` is the first line of that page.
+ * null: the document has no such part.
+ */
+export function takePart(document: string, title: string): { page: string; rest: string } | null {
+  const lines = document.split("\n");
+  const plain = lines.map((line) => line.replace(COMMENT, "").trimEnd());
+  const from = plain.indexOf(`#${title}`);
+  if (from === -1) return null;
+  const length = plain.slice(from + 1).findIndex((line) => line.startsWith("## "));
+  const to = length === -1 ? lines.length : from + 1 + length;
+  const page = lines.slice(from, to).map((line) => line.replace(/^##/, "#").replaceAll("](images/", "](../images/")).join("\n");
+  return { page: `${page.trimEnd()}\n`, rest: [...lines.slice(0, from), ...lines.slice(to)].join("\n") };
+}
+
 /** The longest run of lines that both have, as pairs of their numbers (Myers' way). */
 function common(a: string[], b: string[]): [number, number][] {
   const most = a.length + b.length;

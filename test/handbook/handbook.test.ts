@@ -35,61 +35,86 @@ const write = (records: DeploymentRecord[], over: Partial<HandbookInput> = {}) =
   deployments: records.map((r) => ({ record: r, stage: "ready", folder: `/Users/ada/Library/Application Support/DraftMesh Deployer/deployments/${r.id}` })), ...over,
 });
 
+/** All pages in one text. */
+const all = ({ pages }: ReturnType<typeof write>): string => pages.map(({ markdown }) => markdown).join("\n");
+
 /** Words from outside may only be text: no tag appears that the drawing has not made. */
 const onlyOurTags = (svg: string): boolean =>
   [...svg.matchAll(/<\/?([a-z]+)/gi)].every(([, tag]) => ["svg", "title", "defs", "marker", "path", "rect", "text", "polyline"].includes(tag!));
 
 describe("the documentation", () => {
   it("describes every deployment, each with its picture", () => {
-    const { name, markdown, pictures } = write([ISSUES, OWN, DOCS, DEPLOYER]);
+    const { name, pages, pictures } = write([ISSUES, OWN, DOCS, DEPLOYER]);
     expect(name).toBe("deployments-2026-12-31");
     expect(pictures.map((p) => p.name)).toEqual(["overview.png", "deploy.example.com.png", "docs.example.com.png", "issues.example.com.png", "wiki.example.com.png"]);
-    for (const picture of pictures) expect(markdown).toContain(`(images/${picture.name})`);
-    expect(markdown).toContain("[docs.example.com](#docsexamplecom)");
-    expect(markdown).toContain("## docs.example.com");
+    expect(pages.map(({ path }) => path)).toEqual(["deployments.md", ...["deploy", "docs", "issues", "wiki"].map((domain) => `deployments/${domain}.example.com.md`)]);
+    expect(pages[2]!.markdown).toMatch(/^# docs\.example\.com\n/);
+    // By product, so that the deployments of one stand together.
+    expect([...pages[0]!.markdown.matchAll(/^\| (.+?) \| \[(.+?)\]/gm)].map(([, product, domain]) => `${product}: ${domain}`)).toEqual(["DraftMesh: docs.example.com", "DraftMesh: wiki.example.com", "Example Tracker: issues.example.com", "The Deployer: deploy.example.com"]);
+  });
+
+  it("leads from the main page to every other one and back, and to each picture", () => {
+    const { pages, pictures } = write([ISSUES, OWN, DOCS, DEPLOYER, { ...DOCS, id: "docs-2" }]);
+    const there = new Set([...pages.map(({ path }) => path), ...pictures.map(({ name }) => `images/${name}`)]);
+    const reached = new Set<string>();
+    for (const { path, markdown } of pages) {
+      const targets = [...markdown.matchAll(/\]\((?!https:)([^)]+)\)/g)].map(([, to]) => new URL(to!, `https://docs.example.com/${path}`).pathname.slice(1));
+      for (const target of targets) expect(there).toContain(target);
+      if (path !== "deployments.md") expect(targets).toContain("deployments.md");
+      targets.forEach((target) => reached.add(target));
+    }
+    expect(reached).toEqual(there);
+  });
+
+  it("changes the page of a deployment only when the deployment does", () => {
+    const [first, later] = ["2026-12-31", "2027-01-05"].map((day) => write([DOCS, ISSUES], { now: new Date(day) }).pages);
+    expect(later!.slice(1)).toEqual(first!.slice(1));
+    expect(later![0]).not.toEqual(first![0]);
   });
 
   it("says where each one is, and how to get in and back it up", () => {
-    const docs = write([DOCS]).markdown;
+    const docs = all(write([DOCS]));
     expect(docs).toContain('KEY="$HOME/Library/Application Support/DraftMesh Deployer/deployments/docs/ssh/id_ed25519"');
     expect(docs).toContain('ssh -i "$KEY" root@203.0.113.50\n');
     expect(docs).toContain("| Data disk (volume) | `draftmesh-data` |");
     expect(docs).toContain("80 and 443: only Cloudflare; 22: closed");
     expect(docs).toContain("Example ID, issuer `https://id.example.com`, client ID `client-1`");
-    const issues = write([ISSUES]).markdown;
+    const issues = all(write([ISSUES]));
     expect(issues).toContain("'sudo tar --numeric-owner --exclude=./lost+found -C /var/lib/deployer/tracker -cz .' > issues.example.com-backup.tar.gz");
     expect(issues).toContain("home?region=eu-west-1#Volumes:");
     expect(issues).toContain("/opt/deployer/tracker logs --tail 100 api");
-    const own = write([OWN]).markdown;
+    const own = all(write([OWN]));
     expect(own).toContain('ssh -i "$KEY" -p 2222 ada@server.example.com');
     expect(own).not.toMatch(/snapshot/i);
-    expect(write([DEPLOYER]).markdown).toContain("This backup opens other servers");
+    expect(all(write([DEPLOYER]))).toContain("This backup opens other servers");
   });
 
   it("fits where the Deployer runs", () => {
-    const server = write([DOCS], { edition: "server", home: "", platform: "linux", deployments: [{ record: DOCS, stage: "ready", folder: "/data/deployments/docs" }] }).markdown;
+    const server = all(write([DOCS], { edition: "server", home: "", platform: "linux", deployments: [{ record: DOCS, stage: "ready", folder: "/data/deployments/docs" }] }));
     expect(server).toContain("in `/data/deployments` inside its container");
     expect(server).toContain("recovery copy of that key");
     expect(server).not.toContain("$KEY");
     expect(server).not.toContain("Allow this computer");
-    const windows = write([DOCS], { platform: "win32", home: "C:\\Users\\ada", deployments: [{ record: DOCS, stage: "ready", folder: "C:\\Users\\ada\\AppData\\Roaming\\DraftMesh Deployer\\deployments\\docs" }] }).markdown;
+    const windows = all(write([DOCS], { platform: "win32", home: "C:\\Users\\ada", deployments: [{ record: DOCS, stage: "ready", folder: "C:\\Users\\ada\\AppData\\Roaming\\DraftMesh Deployer\\deployments\\docs" }] }));
     expect(windows).toContain('KEY="$HOME/AppData/Roaming/DraftMesh Deployer/deployments/docs/ssh/id_ed25519"');
     expect(windows).toContain("Git Bash");
   });
 
   it("keeps two deployments with one address apart", () => {
-    const { markdown, pictures } = write([DOCS, { ...DOCS, id: "docs-2" }]);
+    const { pages, pictures } = write([DOCS, { ...DOCS, id: "docs-2" }]);
     expect(pictures.map((p) => p.name)).toEqual(["overview.png", "docs.example.com.png", "docs.example.com-2.png"]);
-    expect(markdown).toContain("(#docsexamplecom-2)");
+    expect(pages[0]!.markdown).toContain("(deployments/docs.example.com-2.md)");
   });
 
   it("lets nobody else's words become links, markup or commands", () => {
     const evil = "x](https://evil.example.com) <img src=x> | `a` \n# Title";
     const definition = { ...TRACKER, name: evil, summary: evil };
-    const { markdown, pictures } = write([
+    const written = write([
       { ...ISSUES, definition, accountLabel: evil, settings: { ...ISSUES.settings, project: { id: "", name: evil } } },
       { ...OWN, server: { host: "host;reboot", port: 22, user: "a'b" } },
     ]);
+    const { pictures } = written;
+    const markdown = all(written);
     // Between backticks nothing is markup.
     const live = markdown.replace(/(?<!\\)`[^`\n]*`/g, "");
     expect(live).toContain("evil");
@@ -124,11 +149,11 @@ describe("asking the manager for it", () => {
     s.secrets.set("issues", { answers: { password: secret.answer } });
     const result = await s.manager.documentation();
     if (!result.ok) throw new Error(result.error.title);
-    const all = JSON.stringify(result.value);
-    for (const value of [...Object.values(secret), TOKEN, DNS_TOKEN, PRIVATE_KEY, "talk-key-value", "answer@example.com", "AKIAEXAMPLEUSER"]) expect(all).not.toContain(value);
-    expect(all).not.toContain("draft.example.com");
-    expect(result.value.markdown).toContain("since they moved: moved.example.com at https://deploy.example.com");
-    expect(result.value.markdown).toContain("It describes 2 deployments");
+    const everything = JSON.stringify(result.value);
+    for (const value of [...Object.values(secret), TOKEN, DNS_TOKEN, PRIVATE_KEY, "talk-key-value", "answer@example.com", "AKIAEXAMPLEUSER"]) expect(everything).not.toContain(value);
+    expect(everything).not.toContain("draft.example.com");
+    expect(result.value.pages[0]!.markdown).toContain("since they moved: moved.example.com at https://deploy.example.com");
+    expect(result.value.pages[0]!.markdown).toContain("It describes 2 deployments");
   });
 
   it("refuses while there is nothing to describe", async () => {
@@ -137,10 +162,10 @@ describe("asking the manager for it", () => {
 });
 
 describe("the file people save", () => {
-  it("is a folder with the Markdown and the pictures that it shows", async () => {
+  it("is a folder with the pages and the pictures that they show", async () => {
     const written = write([DOCS]);
     const files = unzipSync(await packDocumentation(written, async ({ name }) => new TextEncoder().encode(name)));
-    expect(Object.keys(files)).toEqual(["deployments-2026-12-31/deployments.md", "deployments-2026-12-31/images/overview.png", "deployments-2026-12-31/images/docs.example.com.png"]);
-    expect(strFromU8(files["deployments-2026-12-31/deployments.md"]!)).toBe(written.markdown);
+    expect(Object.keys(files)).toEqual(["deployments-2026-12-31/deployments.md", "deployments-2026-12-31/deployments/docs.example.com.md", "deployments-2026-12-31/images/overview.png", "deployments-2026-12-31/images/docs.example.com.png"]);
+    expect(strFromU8(files["deployments-2026-12-31/deployments.md"]!)).toBe(written.pages[0]!.markdown);
   });
 });

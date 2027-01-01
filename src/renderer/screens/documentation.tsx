@@ -29,7 +29,8 @@ export function Documentation({ api, onBack, save = saveDocumentation, draw }: {
       <SaveToDraftmesh api={api} runner={runner} written={written} draw={draw} />
       <Panel title="What is in it">
         <ul className="plain-list">
-          <li>What runs where, with a picture for each server</li>
+          <li>A main page: what runs where, and what is true of all your servers</li>
+          <li>A page for each deployment, with a picture of how it is set up</li>
           <li>Where everything is at the provider and on the server</li>
           <li>How to get into a server, also without the Deployer's key</li>
           <li>How to back up the data, and how to restore it</li>
@@ -42,7 +43,7 @@ export function Documentation({ api, onBack, save = saveDocumentation, draw }: {
       {!written && runner.busy === "write" && <p className="loading" role="status">Writing…</p>}
       {overview && <img className="documentation-picture" src={asImage(overview.svg)} width={overview.width} height={overview.height} alt="Preview of the first picture: who manages the deployments, and where each one runs" />}
       <Help question="What is in the file I save, and where can I read it?">
-        <p>A zip file. Unpack it: the folder holds one Markdown file, <b>deployments.md</b>, and its pictures. Keep them together.</p>
+        <p>A zip file. Unpack it: start with <b>deployments.md</b>, which leads to a page for each deployment. Keep everything in the folder together, or the links and pictures stop working.</p>
         <p>Add the folder to a repository on GitHub or GitLab, or to any wiki or editor that shows Markdown with pictures.</p>
       </Help>
       <Help question="When do I make it again?">

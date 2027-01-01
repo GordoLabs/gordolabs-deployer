@@ -780,7 +780,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     documentation: async () => ({
       ok: true,
       value: {
-        name: "deployments-2026-01-15", markdown: "# Our deployments\n",
+        name: "deployments-2026-01-15", pages: [{ path: "deployments.md", markdown: "# Our deployments\n" }],
         pictures: [{ name: "overview.png", ...drawOverview("App on one computer", [{ title: "DigitalOcean: Example team", servers: [...views.values()].map((view) => ({ title: view.settings.domain, line: `${view.about.name}, ${IP}` })) }]) }],
       },
     }),
@@ -795,7 +795,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     saveToDraftmesh: async (_pictures, place) => {
       const again = draftmesh.savedAt !== null;
       draftmesh = { ...draftmesh, savedAt: new Date().toISOString(), workspace: draftmesh.workspace ?? (place && "create" in place ? place.create : "Team") };
-      return { ok: true, value: { workspace: draftmesh.workspace!, replaced: again ? 1 : 0 } };
+      return { ok: true, value: { workspace: draftmesh.workspace!, replaced: again ? 1 : 0, kept: again ? ["old.example.com"] : [] } };
     },
     openDraftmesh: async () => done,
     disconnectDraftmesh: async () => {
