@@ -38,7 +38,8 @@ is created until you delete it. The app shows a monthly price when the provider 
 
 ### The steps on screen
 
-1. **Where.** Pick one of the four. You can also say what the server is for; see
+1. **Where.** Pick one of the four. Here you can also choose
+   [another repository or branch](#another-repository-or-branch-for-one-server), such as your own fork, and say what the server is for; see
    [Dev, staging and production](#dev-staging-and-production).
 2. **Connect.** Paste the token or key, or pick the file. The app checks it with the provider. For a server
    you have, it shows the server's fingerprint, asks you to confirm it, and then installs a key of its own so
@@ -293,8 +294,12 @@ updates come when you bring your copy up to date.
 
 ### Another repository or branch for one server
 
-A server that runs can follow a source of its own, such as a release branch that gets security fixes but no new features, while
-others stay on `main`. On its page, under **Repository and branch**, choose **Change repository or branch**:
+One server can follow a source of its own, such as your fork of the product, or a release branch that gets security fixes but no new
+features, while others stay on `main`. This works for every product. New commits there show up as updates of that server.
+
+**When you set a server up,** choose **Another repository or branch** on the first page. Until you deploy, you can go back there and change it.
+
+**When it runs,** on its page, under **Repository and branch**, choose **Change repository or branch**:
 
 1. Take a backup.
 2. Enter the repository and the branch. For a private repository, enter an access token too, unless one is saved for it.

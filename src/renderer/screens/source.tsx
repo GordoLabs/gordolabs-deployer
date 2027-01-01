@@ -37,7 +37,7 @@ export function LastCheck({ source, found }: { source: SourceView | null; found:
 }
 
 /** The three fields that say where a product is. */
-function SourceFields({ name, repository, branch, token, source, errors, onRepository, onBranch, onToken }: {
+export function SourceFields({ name, repository, branch, token, source, errors, onRepository, onBranch, onToken }: {
   name: string; repository: string; branch: string; token: string | undefined; source: SourceView | null; errors: FieldErrors;
   onRepository: (value: string) => void; onBranch: (value: string) => void; onToken: (value: string | undefined) => void;
 }) {

@@ -578,7 +578,8 @@ export interface DeployerApi {
   /** Forgets that DraftMesh and the sign-ins to it. What was saved there stays. */
   disconnectDraftmesh(): Promise<Result<null>>;
 
-  create(target: TargetId, product?: ProductId, environment?: Environment): Promise<Result<DeploymentView>>;
+  /** `source`: a repository or branch for this deployment alone. */
+  create(target: TargetId, product?: ProductId, environment?: Environment, source?: SourceInput): Promise<Result<DeploymentView>>;
   /** Changes the label at once. Nothing on the server changes. */
   setEnvironment(id: string, environment: Environment | null): Promise<Result<null>>;
   pickFile(purpose: "gcp-key" | "ssh-key"): Promise<PickedFile | null>;
@@ -630,6 +631,7 @@ export interface DeployerApi {
   /**
    * As upgrade(), to the newest commit of another repository or branch, where its updates come from once that is deployed. "common":
    * back to the source of the product. A commit without everything the server runs now is refused with the field OLDER_FIELD, unless `older`.
+   * For a deployment that does not exist yet, it only saves the choice.
    */
   switchSource(id: string, input: SourceInput | "common", older?: boolean): Promise<Result<null>>;
   /** Deletes everything, documents included. `confirmDomain` must equal the domain. */

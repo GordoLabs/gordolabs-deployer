@@ -21,7 +21,7 @@ import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type {
   AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
-  Result, SavedKeys, SettingsInput, SourceView, TargetId, UserError,
+  Result, SavedKeys, SettingsInput, SourceInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
 import { ANSWER_FIELD, answerField, DNS_NAMES, EMAIL_PASSWORD, OLDER_FIELD } from "../shared/contract";
 import { CLOUDFLARE_IPV4 } from "../dns/cloudflare-ranges";
@@ -307,7 +307,7 @@ export function createManager(deps: ManagerDeps): Manager {
     rt.hasClientSecret = Boolean(oidcClientSecret);
     rt.answered = Object.keys(answers ?? {});
     rt.dnsConnected = Object.keys(dns ?? {}) as DnsProviderId[];
-    if (rt.record.move?.state !== "done" && rt.record.hasResources) await sourceFor(rt).catch(() => undefined);
+    if (rt.record.move?.state !== "done") await sourceFor(rt).catch(() => undefined);
     await readTemplates(rt);
   }
 
@@ -1572,6 +1572,58 @@ export function createManager(deps: ManagerDeps): Manager {
   })();
   loaded.catch(() => undefined);
 
+  /** Begins as `now`, so that a token can stay and another product is refused, and ends where `input` says. Saved nowhere yet. */
+  async function sourceAt(now: Source, product: ProductId, input: SourceInput): Promise<Source> {
+    const { token: state } = now.view();
+    const source = deps.openSource({
+      ...now.latest(), commit: now.latest().commit ?? "", needsToken: state !== "none", name: sourceName(product), ...(state === "saved" ? { token: now.release().token } : {}),
+    });
+    await source.save(input);
+    return source;
+  }
+
+  /** For a deployment that does not exist yet: there is nothing to plan, and no data that has to fit. */
+  const chooseSource = (id: string, input: SourceInput | "common"): Promise<Result<null>> => run(id, async (rt, submitted) => {
+    if (input !== "common" && input.token) submitted.push(input.token);
+    const { record } = rt;
+    const own = input === "common" ? null : await sourceAt(await sourceFor(rt), record.product, input);
+    const { repository, branch, commit, definition } = (own ?? sourceOf(record.product)).latest();
+    const token = own?.release().token;
+    await store.setGitToken(id, token ?? "");
+    await save(rt, { repository, branch, releaseCommit: commit ?? "", definition: definition ?? record.definition, privateRepository: token !== undefined, ownSource: own !== null });
+    rt.own = own;
+    await afterEdit(rt);
+    return null;
+  });
+
+  const switchRunning = (id: string, input: SourceInput | "common", older: boolean): Promise<Result<null>> => start(id, async (rt) => {
+    notRemoving(rt);
+    const { record } = rt;
+    if (!record.applied) throw refuse("This server is not set up yet.", "Finish the deployment first.");
+    if ((rt.pending?.settings ?? record.settings).image.kind !== "release") throw refuse("This server runs an image that you chose.", "Choose the standard release in the settings first.");
+    const now = await sourceFor(rt);
+    let source: Source;
+    if (input === "common") {
+      source = sourceOf(record.product);
+    } else {
+      source = await sourceAt(now, record.product, input);
+    }
+    const release = source.release();
+    const own = input !== "common";
+    // A new token alone is worth a deployment: the server has a copy of it.
+    if (own === record.ownSource && !(own && input.token) && release.repository === record.repository && release.branch === record.branch && release.commit === record.releaseCommit) {
+      throw refuse("This server runs the newest version from there already.", "There is nothing to change.");
+    }
+    // The data stays on the server, and a product converts it forward only.
+    const ahead = release.commit === record.releaseCommit || await source.isAhead(release, record.releaseCommit);
+    if (ahead !== true && !older) {
+      throw new InvalidSource({
+        [OLDER_FIELD]: ahead === false ? "This branch does not have everything that the server runs now." : "The app could not find out whether this branch has everything that the server runs now.",
+      }, { title: "The data on the server may not fit this version.", hint: "Nothing was changed. Read the warning, then decide." });
+    }
+    await moveTo(rt, release, { from: own ? source : null, older: ahead !== true });
+  }, planJob, input === "common" || !input.token ? [] : [input.token]);
+
   async function forgetEntry(rt: Entry): Promise<void> {
     const { id } = rt.record;
     rt.watch?.abort.abort();
@@ -1666,11 +1718,14 @@ export function createManager(deps: ManagerDeps): Manager {
     finishDraftmesh: (person, answer) => deps.draftmesh.finish(person, answer),
     revoked: (person) => deps.draftmesh.forget(person),
 
-    async create(target, product = DRAFTMESH.id, environment) {
+    async create(target, product = DRAFTMESH.id, environment, input) {
       try {
         await loaded;
+        // Read first: when that fails, nothing is added.
+        const own = input ? await sourceAt(sourceOf(product), product, input) : null;
+        const token = own?.release().token;
         const taken = new Set([...entries.values()].filter((e) => e.record.target === target).map((e) => viewOf(e).settings.name));
-        const newest = sourceOf(product).latest();
+        const newest = (own ?? sourceOf(product)).latest();
         const definition = newest.definition ?? null;
         const { signIn } = productOf({ product, definition });
         // The provider's console shows it, and 40 characters is the most every provider takes.
@@ -1697,8 +1752,8 @@ export function createManager(deps: ManagerDeps): Manager {
           releaseCommit: newest.commit ?? "",
           repository: newest.repository,
           branch: newest.branch,
-          ownSource: false,
-          privateRepository: false,
+          ownSource: own !== null,
+          privateRepository: token !== undefined,
           hasResources: false,
           applied: false,
           everApplied: false,
@@ -1722,10 +1777,12 @@ export function createManager(deps: ManagerDeps): Manager {
           bootKey: null,
         };
         const rt = entryFor(record);
+        rt.own = own;
         // Listed first, so that two quick calls do not pick the same name.
         entries.set(record.id, rt);
         try {
           await store.save(record);
+          if (token) await store.setGitToken(record.id, token);
         } catch (error) {
           entries.delete(record.id);
           throw error;
@@ -1733,7 +1790,7 @@ export function createManager(deps: ManagerDeps): Manager {
         emit(rt);
         return { ok: true, value: viewOf(rt) };
       } catch (error) {
-        return failed(null, error);
+        return failed(null, error, input?.token ? [input.token] : []);
       }
     },
 
@@ -2054,38 +2111,11 @@ export function createManager(deps: ManagerDeps): Manager {
       await moveTo(rt, release, record.ownSource || own ? { from: own } : {});
     }, planJob),
 
-    switchSource: (id, input, older = false) => start(id, async (rt) => {
-      notRemoving(rt);
-      const { record } = rt;
-      if (!record.applied) throw refuse("This server is not set up yet.", "Finish the deployment first.");
-      if ((rt.pending?.settings ?? record.settings).image.kind !== "release") throw refuse("This server runs an image that you chose.", "Choose the standard release in the settings first.");
-      const now = await sourceFor(rt);
-      let source: Source;
-      if (input === "common") {
-        source = sourceOf(record.product);
-      } else {
-        const { token: state } = now.view();
-        // Not saved anywhere yet. It begins as the source of now, so that a token can stay, and another product is refused.
-        source = deps.openSource({
-          ...now.latest(), commit: now.latest().commit ?? "", needsToken: state !== "none", name: sourceName(record.product), ...(state === "saved" ? { token: now.release().token } : {}),
-        });
-        await source.save(input);
-      }
-      const release = source.release();
-      const own = input !== "common";
-      // A new token alone is worth a deployment: the server has a copy of it.
-      if (own === record.ownSource && !(own && input.token) && release.repository === record.repository && release.branch === record.branch && release.commit === record.releaseCommit) {
-        throw refuse("This server runs the newest version from there already.", "There is nothing to change.");
-      }
-      // The data stays on the server, and a product converts it forward only.
-      const ahead = release.commit === record.releaseCommit || await source.isAhead(release, record.releaseCommit);
-      if (ahead !== true && !older) {
-        throw new InvalidSource({
-          [OLDER_FIELD]: ahead === false ? "This branch does not have everything that the server runs now." : "The app could not find out whether this branch has everything that the server runs now.",
-        }, { title: "The data on the server may not fit this version.", hint: "Nothing was changed. Read the warning, then decide." });
-      }
-      await moveTo(rt, release, { from: own ? source : null, older: ahead !== true });
-    }, planJob, input === "common" || !input.token ? [] : [input.token]),
+    switchSource: async (id, input, older = false) => {
+      await loaded;
+      const { record: found } = entries.get(id) ?? {};
+      return found && !found.hasResources && found.dnsRecords.length === 0 ? chooseSource(id, input) : switchRunning(id, input, older);
+    },
 
     setEnvironment: (id, environment) => run(id, async (rt) => {
       await save(rt, { environment });

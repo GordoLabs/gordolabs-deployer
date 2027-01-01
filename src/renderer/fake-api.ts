@@ -4,7 +4,7 @@ import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
 import { answerField, OLDER_FIELD } from "../shared/contract";
 import type {
   AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
-  Result, SavedKeys, SettingsInput, SourceView, Stage, TargetId, TargetOptions, UserError,
+  Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, UserError,
 } from "../shared/contract";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
@@ -425,6 +425,13 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
   const reconnect = fail("The app is not connected to your account.", "Connect again, then retry.");
   const during = (id: string, stage: Stage) => views.get(id)?.stage === stage;
 
+  const unreadable = ({ repository, branch }: SourceInput) => {
+    if (branch.includes("missing")) return fail(`There is no branch "${branch}" in this repository, or it is private.`, "Check both names.");
+    return repository.includes("/") ? null : fail("The repository could not be saved.", "Correct the marked fields.", { repository: "Enter owner/name." });
+  };
+  const ownOf = (common: SourceView, { repository, branch, token }: SourceInput): SourceView =>
+    ({ ...common, repository, branch, isDefault: false, token: token ? "saved" : "none", commit: STAGED, checkedAt: new Date().toISOString(), problem: null });
+
   async function runPlan(id: string) {
     for (let i = 0; i < planLabels.length; i++) {
       patch(id, { stage: "planning", progress: planSteps(i), error: null, problem: null, review: null, finishing: null });
@@ -583,8 +590,13 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       removed.add(listener);
       return () => void removed.delete(listener);
     },
-    async create(target, product = "draftmesh", environment) {
-      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null });
+    async create(target, product = "draftmesh", environment, input) {
+      const common = product === "draftmesh" ? source : addedSource(product);
+      if (input) await pause();
+      const problem = input && unreadable(input);
+      if (problem) return problem;
+      const { repository, branch } = input ?? common;
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, repository, branch, ownSource: input ? ownOf(common, input) : null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },
@@ -751,18 +763,22 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     async switchSource(id, input, older = false) {
       const view = views.get(id);
       if (!view) return gone;
-      if (view.credentials === "missing") return reconnect;
       await pause();
       const common = view.product === "draftmesh" ? source : addedSource(view.product);
       const { repository, branch } = input === "common" ? common : input;
-      if (branch.includes("missing")) return fail(`There is no branch "${branch}" in this repository, or it is private.`, "Check both names.");
-      if (!repository.includes("/")) return fail("The repository could not be saved.", "Correct the marked fields.", { repository: "Enter owner/name." });
+      const problem = unreadable({ repository, branch });
+      if (problem) return problem;
+      if (!view.hasResources) {
+        patch(id, { repository, branch, ownSource: input === "common" ? null : ownOf(common, input) });
+        return done;
+      }
+      if (view.credentials === "missing") return reconnect;
       const back = branch.startsWith("old");
       if (back && !older) return fail("The data on the server may not fit this version.", "Read the warning, then decide.", { [OLDER_FIELD]: "This branch does not have everything that the server runs now." });
       const releaseCommit = input === "common" ? common.commit! : STAGED;
       switches.set(id, {
         repository, branch, releaseCommit, older: back,
-        ownSource: input === "common" ? null : { ...common, repository, branch, isDefault: false, token: input.token ? "saved" : "none", commit: releaseCommit, checkedAt: new Date().toISOString(), problem: null },
+        ownSource: input === "common" ? null : ownOf(common, input),
       });
       void runPlan(id);
       return done;

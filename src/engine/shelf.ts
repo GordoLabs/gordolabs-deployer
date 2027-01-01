@@ -30,7 +30,7 @@ export function createShelf({ dir, ...opts }: Pick<SourceOptions, "box" | "fetch
       const product = productAt(source)!;
       if (added.has(product.id)) {
         rmSync(path, { force: true });
-        throw new DeployError({ title: `${product.name} is here already.`, hint: "To use another repository or branch for it, change its source." });
+        throw new DeployError({ title: `${product.name} is here already.`, hint: "To use another repository or branch for it, change its source. For one server only, choose it when you set that server up." });
       }
       added.set(product.id, { path, source });
       return product;

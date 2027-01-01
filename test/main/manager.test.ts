@@ -813,6 +813,66 @@ describe("another repository or branch for one server", () => {
   });
 });
 
+describe("another repository or branch for a new server", () => {
+  const FORK = "https://github.example.com/team/draftmesh";
+  const FORK_TOKEN = "fake-repository-token";
+  const fork = { repository: FORK, branch: "stable", token: FORK_TOKEN };
+  const start = () => {
+    const s = setup();
+    Object.assign(s.state, { branches: { [`${FORK} stable`]: NEWER }, wants: FORK_TOKEN });
+    return s;
+  };
+
+  it("is where it is built from and gets its updates from, whatever the product does", async () => {
+    const s = start();
+    const id = await draft(s);
+    expect((await s.manager.switchSource(id, fork)).ok).toBe(true);
+    expect(s.runs).toEqual([]);
+    expect(await s.view(id)).toMatchObject({ repository: FORK, branch: "stable", ownSource: { repository: FORK, token: "saved" } });
+    // Both move on before the first deployment.
+    const first = "c".repeat(40);
+    s.state.branches[`${FORK} stable`] = first;
+    s.state.source.found = "e".repeat(40);
+    await s.manager.checkSource();
+    await deploy(s, id);
+    expect(s.saved.get(id)).toMatchObject({ repository: FORK, releaseCommit: first, privateRepository: true, ownSource: true, ready: true });
+    expect((await s.view(id)).upgradeAvailable).toBe(false);
+    s.state.branches[`${FORK} stable`] = "d".repeat(40);
+    await s.manager.checkSource();
+    expect((await s.view(id)).upgradeAvailable).toBe(true);
+  });
+
+  it("can be chosen from the start, and keeps its token secret", async () => {
+    const s = start();
+    const created = await s.manager.create("digitalocean", "draftmesh", "staging", fork);
+    expect(created.ok && created.value).toMatchObject({ repository: FORK, branch: "stable", environment: "staging", ownSource: { repository: FORK, token: "saved" } });
+    const { id } = (created as { value: { id: string } }).value;
+    expect(s.saved.get(id)).toMatchObject({ releaseCommit: NEWER, ownSource: true, privateRepository: true });
+    expect(s.secrets.get(id)!.gitToken).toBe(FORK_TOKEN);
+    expect(JSON.stringify([created, s.views, [...s.saved.values()]])).not.toContain(FORK_TOKEN);
+  });
+
+  it("adds nothing when it can't be read", async () => {
+    const s = start();
+    expect(problem(await s.manager.create("aws", "draftmesh", undefined, { ...fork, branch: "gone" }))).toContain('no branch "gone"');
+    expect(await s.manager.create("aws", "draftmesh", undefined, { repository: "nonsense", branch: "main" })).toMatchObject({ ok: false, fields: { repository: expect.any(String) } });
+    expect(await s.manager.list()).toEqual([]);
+    expect([...s.saved.keys(), ...s.secrets.keys()]).toEqual([]);
+  });
+
+  it("can go back to the product's until it is deployed, which forgets the token", async () => {
+    const s = start();
+    const created = await s.manager.create("digitalocean", "draftmesh", undefined, fork);
+    const { id } = (created as { value: { id: string } }).value;
+    expect(problem(await s.manager.switchSource(id, { ...fork, branch: "gone" }))).toContain('no branch "gone"');
+    expect(await s.view(id)).toMatchObject({ branch: "stable" });
+    expect((await s.manager.switchSource(id, "common")).ok).toBe(true);
+    expect(await s.view(id)).toMatchObject({ repository: REPOSITORY, branch: "main", ownSource: null });
+    expect(s.saved.get(id)).toMatchObject({ releaseCommit: COMMIT, ownSource: false, privateRepository: false });
+    expect(s.secrets.get(id)?.gitToken || "").toBe("");
+  });
+});
+
 describe("a Deployer as a deployment", () => {
   it("has a name of its own, and goes the same way", async () => {
     const s = setup();

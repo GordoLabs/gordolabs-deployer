@@ -178,6 +178,7 @@ function Summary({ view, options, onEdit, disabled }: {
       <h2>Your choices</h2>
       <dl className="summary">
         {row("Where", "where", TARGETS[target].name, !view.hasResources)}
+        {s.image.kind === "release" && row("Repository and branch", "where", <>{shortRepository(view.repository)}<br /><span className="muted">Branch {view.branch}{view.ownSource && ", for this server only"}</span></>, !view.hasResources)}
         {row(target === "server" ? "Server" : "Account", "connect", view.credentials === "missing" ? "Not connected" : view.accountLabel ?? "Connected")}
         {row("Address", "address", <>{s.domain}<br /><span className="muted">{s.dnsHost ? `The app writes the address record at ${DNS_NAMES[s.dnsHost.provider]}${s.dnsHost.provider !== "cloudflare" ? "" : s.dnsHost.proxied ? `, with the proxy on${view.canLimitWeb && s.onlyCloudflare ? ", and only Cloudflare can connect" : ""}` : ", with the proxy off"}` : s.dnsZone ? "The app creates the address record" : "You add the address record"}</span></>)}
         {target !== "server" && row("Server", "server", (

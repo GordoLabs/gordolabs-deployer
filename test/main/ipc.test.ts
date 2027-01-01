@@ -17,7 +17,8 @@ const SERVER = { target: "server", host: "a.example.com", port: 22, user: "root"
 describe("arguments", () => {
   it.each<[CallName, unknown[]]>([
     ["appInfo", []],
-    ["create", ["gcp", "deployer", "staging"]],
+    ["create", ["gcp", "deployer", "staging", undefined]],
+    ["create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", token: "t" }]],
     ["setEnvironment", ["d1", "production"]],
     ["setEnvironment", ["d1", null]],
     ["promote", ["d1", "d2"]],
@@ -73,11 +74,12 @@ describe("arguments", () => {
     expect(parseArguments("options", [ID])).toEqual([ID, undefined]);
     expect(parseArguments("options", [ID, undefined])).toEqual([ID, undefined]);
     expect(parseArguments("forget", [ID])).toEqual([ID, undefined]);
-    expect(parseArguments("create", ["aws"])).toEqual(["aws", undefined, undefined]);
+    expect(parseArguments("create", ["aws"])).toEqual(["aws", undefined, undefined, undefined]);
   });
 
   it.each<[string, CallName, unknown[]]>([
     ["an unknown target", "create", ["azure"]],
+    ["a source with more in it", "create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", path: "/etc" }]],
     ["a path as a product", "create", ["aws", "../wiki"]],
     ["an unknown mail service", "saveSettings", [ID, { ...input(), email: { kind: "pigeon", from: "a@example.com" } }]],
     ["an answer that is not text", "saveSettings", [ID, { ...input(), answers: { email: 1 } }]],
