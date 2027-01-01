@@ -48,6 +48,12 @@ it("takes over what a store packs, and nothing that Terraform left there", () =>
   expect(Object.keys(read.files.templates).filter((path) => path.includes(".terraform/") || path.startsWith("aws/"))).toEqual([]);
 });
 
+it("keeps a source of its own, and takes an app that does not know of one", () => {
+  expect(readParcel(changed((p) => { p.record.ownSource = true; })).record.ownSource).toBe(true);
+  expect(readParcel(changed((p) => { delete p.record.ownSource; })).record.ownSource).toBe(false);
+  refused(changed((p) => { p.record.ownSource = "yes"; }));
+});
+
 it.each(TARGET_IDS)("packs a configuration for %s that is known", async (target) => {
   const own = record({ target, ...(target === "server" ? { server: { host: "203.0.113.50", port: 22, user: "root" } } : {}) });
   const store = await deployed(join(dir, target), own);

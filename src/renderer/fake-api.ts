@@ -1,9 +1,9 @@
 // An in-memory DeployerApi for tests and for looking at the screens in a browser (?preview=1). It
 // keeps the contract's rules: stages move on their own, and calls are refused in the wrong stage.
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
-import { answerField } from "../shared/contract";
+import { answerField, OLDER_FIELD } from "../shared/contract";
 import type {
-  AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, ProgressStep,
+  AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
   Result, SavedKeys, SettingsInput, SourceView, Stage, TargetId, TargetOptions, UserError,
 } from "../shared/contract";
 import { drawOverview } from "../handbook/drawing";
@@ -183,7 +183,7 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
     canAbandon: false, canDiscard: false, diskFixed: false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
-    releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, upgradeAvailable: false, ...change,
+    releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
 
@@ -345,6 +345,7 @@ function reviewFor(target: TargetId, replaces: boolean): DeploymentView["review"
     dns: null,
     workos: null,
     project: null,
+    source: null,
   };
 }
 
@@ -393,6 +394,8 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
   let { applyError, destroyError, dnsError, gone: missing } = options;
   /** Deployments whose site has been up: what a dropped plan goes back to. */
   const sound = new Set([...views.values()].filter((v) => v.stage === "ready").map((v) => v.id));
+  /** Another source, until its plan is carried out or dropped. */
+  const switches = new Map<string, Pick<DeploymentView, "repository" | "branch" | "releaseCommit" | "ownSource"> & { older: boolean }>();
   /** What the last finished apply deployed: what dropped edits go back to. */
   const deployed = new Map([...views.values()].filter((v) => v.diskFixed).map((v) => [v.id, { settings: v.settings, hasClientSecret: v.hasClientSecret }]));
 
@@ -434,7 +437,12 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     const dns = dnsHost && !view.ownsDnsRecord ? { provider: dnsHost.provider, domain, replaces: null, proxied: dnsHost.proxied, proxyOnly: false } : null;
     const wanted = view.settings.project;
     const project = wanted && view.target === "digitalocean" ? { name: wanted.name, create: wanted.id === "" } : null;
-    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project } });
+    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project, source: sourceChange(view) } });
+  }
+
+  function sourceChange({ id, repository, branch, releaseCommit }: DeploymentView): PlanReview["source"] {
+    const next = switches.get(id);
+    return next ? { from: { repository, branch, commit: releaseCommit }, to: { repository: next.repository, branch: next.branch, commit: next.releaseCommit }, older: next.older } : null;
   }
 
   async function runFinish(id: string) {
@@ -490,7 +498,9 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     const view = views.get(id);
     if (!view) return;
     deployed.set(id, { settings: view.settings, hasClientSecret: view.hasClientSecret });
-    patch(id, { diskFixed: target !== "server" });
+    const { older: _older, ...switched } = switches.get(id) ?? { older: false };
+    switches.delete(id);
+    patch(id, { diskFixed: target !== "server", ...switched });
     await runFinish(id);
   }
 
@@ -673,6 +683,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     },
     async discardPlan(id) {
       if (!views.get(id)?.canDiscard) return wrongStage;
+      switches.delete(id);
       patch(id, { ...deployed.get(id), canDiscard: false });
       if (!during(id, "finishing")) settle(id);
       return done;
@@ -733,6 +744,26 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     async promote(id, from) {
       if (views.get(id)?.credentials === "missing") return reconnect;
       patch(id, { releaseCommit: views.get(from)!.releaseCommit });
+      void runPlan(id);
+      return done;
+    },
+    /** A branch called "old..." is older than every server. */
+    async switchSource(id, input, older = false) {
+      const view = views.get(id);
+      if (!view) return gone;
+      if (view.credentials === "missing") return reconnect;
+      await pause();
+      const common = view.product === "draftmesh" ? source : addedSource(view.product);
+      const { repository, branch } = input === "common" ? common : input;
+      if (branch.includes("missing")) return fail(`There is no branch "${branch}" in this repository, or it is private.`, "Check both names.");
+      if (!repository.includes("/")) return fail("The repository could not be saved.", "Correct the marked fields.", { repository: "Enter owner/name." });
+      const back = branch.startsWith("old");
+      if (back && !older) return fail("The data on the server may not fit this version.", "Read the warning, then decide.", { [OLDER_FIELD]: "This branch does not have everything that the server runs now." });
+      const releaseCommit = input === "common" ? common.commit! : STAGED;
+      switches.set(id, {
+        repository, branch, releaseCommit, older: back,
+        ownSource: input === "common" ? null : { ...common, repository, branch, isDefault: false, token: input.token ? "saved" : "none", commit: releaseCommit, checkedAt: new Date().toISOString(), problem: null },
+      });
       void runPlan(id);
       return done;
     },

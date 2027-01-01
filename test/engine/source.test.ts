@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -40,6 +40,26 @@ const failure = async (work: Promise<unknown>): Promise<string> => {
   const error = await work.then(() => null, (e: unknown) => e) as DeployError | null;
   return error ? `${error.user.title} ${error.user.hint}` : "";
 };
+
+describe("the source of one deployment", () => {
+  it("is kept nowhere, and uses the token it began with for its own repository only", async () => {
+    const { source, requests } = open({ path: null, standard: null, settings: "the page of the server", defaults: { repository: "https://github.com/acme/app", branch: "stable", commit: BUNDLED, token: TOKEN, needsToken: true } });
+    expect(source.view()).toMatchObject({ token: "saved", commit: BUNDLED, isDefault: false });
+    await source.save({ repository: "acme/app", branch: "next" });
+    expect(source.release()).toMatchObject({ branch: "next", commit: NEWEST, token: TOKEN });
+    await source.save({ repository: "acme/other", branch: "next" });
+    expect(requests.map(({ authorization }) => authorization)).toEqual([`Bearer ${TOKEN}`, null]);
+    expect(source.release().token).toBeUndefined();
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("says where its token is entered again", async () => {
+    const { source, requests } = open({ path: null, standard: null, settings: "the page of the server", defaults: { ...PUBLIC, commit: BUNDLED, needsToken: true } });
+    await source.check();
+    expect(source.view()).toMatchObject({ token: "missing", problem: { hint: "Open the page of the server and enter it again." } });
+    expect(requests).toEqual([]);
+  });
+});
 
 describe("parseRepository", () => {
   it.each([

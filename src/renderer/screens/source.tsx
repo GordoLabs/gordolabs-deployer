@@ -1,8 +1,9 @@
 // What can be deployed, and where new servers and updates of it come from.
 import { useState } from "react";
-import type { DeployerApi, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SourceInput, SourceView } from "../../shared/contract";
+import { OLDER_FIELD, type DeployerApi, type DeploymentView, type FieldErrors, type ListedProduct, type ProductId, type ProductInfo, type Result, type SourceInput, type SourceView, type UserError } from "../../shared/contract";
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY, RELEASE_BRANCH, RELEASE_REPOSITORY } from "../../shared/release";
-import { Button, Checkbox, ErrorPanel, Help, Page, Panel, TextField, useFocusInvalid, useRunner, type Runner } from "../ui";
+import { whatOf } from "../steps";
+import { Button, Checkbox, Dialog, ErrorPanel, Help, Page, Panel, TextField, useFocusInvalid, useRunner, type Runner } from "../ui";
 
 /** What comes with the Deployer has a public repository to go back to. */
 const PUBLIC: Readonly<Record<ProductId, { name: string; repository: string; branch: string }>> = {
@@ -125,6 +126,83 @@ export function Source({ api, name, source, onSource, onBack }: {
         </Button>
       )}
     </Page>
+  );
+}
+
+/** Another repository or branch for one running server. Goes outside the page, which is a form. */
+export function SwitchDialog({ api, runner, view, source, onRefused, onClose }: {
+  api: DeployerApi; runner: Runner; view: DeploymentView;
+  /** Where its updates come from now. */
+  source: SourceView;
+  /** Something else than these fields is missing: a question or a setting that is new in that version. */
+  onRefused: (fields: FieldErrors, error: UserError) => void; onClose: () => void;
+}) {
+  const [repository, setRepository] = useState(source.repository);
+  const [branch, setBranch] = useState(source.branch);
+  const [token, setToken] = useState<string | undefined>(undefined);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [older, setOlder] = useState(false);
+  /** What the warning is about: "common", or the fields above. */
+  const [asked, setAsked] = useState<"common" | "fields">("fields");
+  useFocusInvalid(errors);
+  const what = whatOf(view);
+  const busy = runner.busy !== null;
+  const warning = errors[OLDER_FIELD];
+  /** Another place needs another yes. */
+  const edit = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setOlder(false);
+    setErrors({});
+  };
+  const check = async (kind: "common" | "fields", agreed: boolean) => {
+    if (busy) return;
+    setAsked(kind);
+    setErrors({});
+    if (!agreed) setOlder(false);
+    const result = await runner.call("switch", () => api.switchSource(view.id, kind === "common" ? "common" : { repository, branch, token }, agreed), true);
+    if (!result) return;
+    if (result.ok) return onClose();
+    const fields = result.fields ?? {};
+    const own = Object.keys(fields).every((field) => ["repository", "branch", "token", OLDER_FIELD].includes(field));
+    if (!own) return onRefused(fields, result.error);
+    setErrors(fields);
+    // The warning says it all.
+    runner.setError(fields[OLDER_FIELD] ? null : result.error);
+  };
+  return (
+    <Dialog title="Change the repository or branch" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!warning || older) void check(warning ? asked : "fields", older); }}>
+        <p>
+          This server is deployed again with the newest version from there, and its updates come from there afterwards. {what.holds} stay.
+          Other servers don't change. You see the plan before anything happens. Take a backup first.
+        </p>
+        <SourceFields
+          name={what.name} repository={repository} branch={branch} token={token} source={source} errors={errors}
+          onRepository={edit(setRepository)} onBranch={edit(setBranch)} onToken={edit(setToken)}
+        />
+        {warning && (
+          <div role="alert">
+            <Panel tone="warn" title="This may be a step back">
+              <p>
+                {warning} {what.Name} brings its data up to date when a newer version starts, and an older one may not be able to read it any more.
+                The Deployer can't convert it back. It is safest to wait until the branch has caught up, or to try this on another server first.
+              </p>
+              <Checkbox label="I have a backup. Check the plan anyway." checked={older} onChange={setOlder} />
+            </Panel>
+          </div>
+        )}
+        {view.ownSource && (
+          <p>
+            <Button kind="link" onClick={() => void check("common", false)} disabled={busy}>Use the same source as other {what.name} servers again</Button>
+          </p>
+        )}
+        {runner.error && <ErrorPanel error={runner.error} />}
+        <div className="dialog-actions">
+          <Button onClick={onClose}>Cancel</Button>
+          <button type="submit" className="button primary" disabled={busy || (warning !== undefined && !older)}>{runner.busy === "switch" ? "Checking the repository…" : "Check the plan"}</button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

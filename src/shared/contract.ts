@@ -224,6 +224,9 @@ export interface SettingsInput extends DeploymentSettings {
   secretAnswers?: Record<string, string>;
 }
 
+/** Among the FieldErrors of switchSource(): the version may not read the data, so it needs a yes. */
+export const OLDER_FIELD = "older";
+
 /** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailEndpoint" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom") to message. */
 export type FieldErrors = Record<string, string>;
 
@@ -303,6 +306,16 @@ export interface PlanReview {
   workos: { add: WorkosAddress[]; byHand: WorkosAddress[] } | null;
   /** The project the app moves the server to. `create`: it makes the project first. Null when there is nothing to move. */
   project: { name: string; create: boolean } | null;
+  /**
+   * The code comes from another repository or branch than now. `older`: the new version lacks something that the server runs now, or
+   * nobody could say, and the user went on all the same. Null when it stays.
+   */
+  source: { from: CodeVersion; to: CodeVersion; older: boolean } | null;
+}
+export interface CodeVersion {
+  repository: string;
+  branch: string;
+  commit: string;
 }
 
 /** `ai`: where AI tools connect, which WorkOS calls a resource indicator. */
@@ -426,6 +439,10 @@ export interface DeploymentView {
   releaseCommit: string;
   /** The repository that commit is from, such as "https://github.com/GordoLabs/draftmesh_oss". */
   repository: string;
+  /** The branch it was the newest commit of. */
+  branch: string;
+  /** Where its updates come from, when that is its own choice. null: from the source of the product. */
+  ownSource: SourceView | null;
   /** The source (SourceView) has another commit than the deployment runs. */
   upgradeAvailable: boolean;
 }
@@ -545,7 +562,7 @@ export interface DeployerApi {
   source(product?: ProductId): Promise<SourceView>;
   /** Changes it, once the branch could be read there. Running servers follow with their next update. */
   saveSource(input: SourceInput, product?: ProductId): Promise<Result<SourceView>>;
-  /** Looks for a newer commit now. */
+  /** Looks for a newer commit now, also for the deployments of this product that have a source of their own. */
   checkSource(product?: ProductId): Promise<SourceView>;
 
   /** Written afresh from the records. Refused while there is nothing to describe. */
@@ -610,6 +627,11 @@ export interface DeployerApi {
   upgrade(id: string): Promise<Result<null>>;
   /** As upgrade(), to the version the staging server `from` runs. For a production server of the same product. */
   promote(id: string, from: string): Promise<Result<null>>;
+  /**
+   * As upgrade(), to the newest commit of another repository or branch, where its updates come from once that is deployed. "common":
+   * back to the source of the product. A commit without everything the server runs now is refused with the field OLDER_FIELD, unless `older`.
+   */
+  switchSource(id: string, input: SourceInput | "common", older?: boolean): Promise<Result<null>>;
   /** Deletes everything, documents included. `confirmDomain` must equal the domain. */
   destroy(id: string, confirmDomain: string): Promise<Result<null>>;
   /**

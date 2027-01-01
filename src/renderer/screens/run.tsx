@@ -412,10 +412,10 @@ function WebLimit({ runner, view, state, onLimit }: Pick<Props, "runner" | "view
   );
 }
 
-export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey }: Props & {
+export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey }: Props & {
   onMove: () => void; onReplaceKey: () => void;
   staging: DeploymentView[]; onPromote: (from: string) => void;
-  onChange: () => void; onDelete: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onDiscard: () => void;
+  onChange: () => void; onDelete: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onSwitch: () => void; onDiscard: () => void;
   onAbandon: () => void; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
 }) {
   const say = useSay();
@@ -433,6 +433,8 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
   };
   const canRenew = !cloud || view.sshOpen;
   const bypassed = view.webLimit === "bypassed";
+  // Somebody chose another source for the product since, and this server has not been updated.
+  const elsewhere = source && (source.repository.toLowerCase() !== view.repository.toLowerCase() || source.branch !== view.branch);
   const limit = view.webLimit && <WebLimit runner={runner} view={view} state={view.webLimit} onLimit={onLimit} />;
   return (
     <Page
@@ -483,6 +485,19 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
           </div>
           {view.settings.image.kind === "release" && <CheckForUpdates api={api} runner={runner} products={[view.product]} onSource={onSource} disabled={busy} />}
         </section>
+        {view.settings.image.kind === "release" && source && (
+          <section>
+            <div>
+              <h2>Repository and branch</h2>
+              <p>
+                This server runs version {view.releaseCommit.slice(0, 7)} from <b>{shortRepository(view.repository)}</b>, branch <b>{view.branch}</b>.
+                {elsewhere ? <> Updates come from {shortRepository(source.repository)}, branch {source.branch}.</>
+                  : view.ownSource ? " Its updates come from there too, whatever you choose for other servers." : " Its updates come from there too."}
+              </p>
+            </div>
+            <Button onClick={onSwitch} disabled={busy}>Change repository or branch…</Button>
+          </section>
+        )}
         {view.product !== "deployer" && (
           <section>
             <EnvironmentField value={view.environment} disabled={busy} onChange={(environment) => void runner.call("label", () => api.setEnvironment(view.id, environment))} />

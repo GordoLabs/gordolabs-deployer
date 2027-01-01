@@ -10,7 +10,7 @@ import { hasUpdate, useUpdates } from "./screens/updates";
 import { Review } from "./screens/review";
 import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Removing } from "./screens/run";
 import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "./screens/settings";
-import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source } from "./screens/source";
+import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source, SwitchDialog } from "./screens/source";
 import { ChooseProduct, Home, Welcome, Where } from "./screens/start";
 import {
   firstIncomplete, isBefore, isUnderWay, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, whatOf, withClientSecret,
@@ -134,7 +134,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   if (open) {
     return (
       <Deployment
-        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
+        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
         onReplace={(target, environment) => create(target, open.product, environment, open.id)} replacing={runner} staging={stagingOf(open, views)}
       />
     );
@@ -218,7 +218,9 @@ function useWork(views: ReadonlyMap<string, DeploymentView> | null) {
 
 /** The one to tell about when a page speaks for all: a problem first, then the look that is longest ago. */
 function homeSource(views: ReadonlyMap<string, DeploymentView>, sources: Readonly<Record<ProductId, SourceView>>): SourceView | null {
-  const used = [...new Set([...views.values()].map((view) => view.product))].flatMap((product) => sources[product] ?? []);
+  const all = [...views.values()];
+  const common = [...new Set(all.filter((view) => !view.ownSource).map((view) => view.product))].flatMap((product) => sources[product] ?? []);
+  const used = [...common, ...all.flatMap((view) => view.ownSource ?? [])];
   return used.find((source) => source.problem) ?? used.sort((a, b) => (a.checkedAt ?? "").localeCompare(b.checkedAt ?? ""))[0] ?? null;
 }
 
@@ -303,6 +305,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, work, onSe
   const [deleting, setDeleting] = useState(false);
   const [abandoning, setAbandoning] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [connection, setConnection] = useState(0);
 
   // Once the app is at work, whatever screen was open is over.
@@ -314,6 +317,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, work, onSe
     setErrors({});
     setDeleting(false);
     setAbandoning(false);
+    setSwitching(false);
     setError(null);
   }, [working, setError]);
 
@@ -477,6 +481,7 @@ function Deployment({ api, view, info, source, onSource, who, onHome, work, onSe
           <Manage
             {...shared} info={info} source={source} onSource={onSource} onChange={() => go({ step: "review" })} onDelete={askDelete} onAbandon={askAbandon}
             onSsh={(on) => void setSsh(on)} onLimit={(on) => void setLimit(on)} onUpgrade={() => void act("upgrade", () => api.upgrade(id))}
+            onSwitch={() => (connected ? (setError(null), setSwitching(true)) : connectFirst(null))}
             staging={staging} onPromote={(from) => void act("promote", () => api.promote(id, from))}
             onDiscard={() => void discard()} onMove={() => { setError(null); setMoving(true); }} onReplaceKey={() => void act("key", () => api.replaceKey(id))}
           />
@@ -498,6 +503,12 @@ function Deployment({ api, view, info, source, onSource, who, onHome, work, onSe
       <div className="screen" key={screen}>{content()}</div>
       {deleting && <DeleteDialog {...shared} onClose={() => setDeleting(false)} />}
       {moving && stage === "ready" && <MoveDialog {...shared} onClose={() => setMoving(false)} />}
+      {switching && stage === "ready" && source && (
+        <SwitchDialog
+          {...shared} source={source} onClose={() => { setError(null); setSwitching(false); }}
+          onRefused={(fields, error) => { setSwitching(false); setError(error); showErrors(fields, error, null); }}
+        />
+      )}
       {abandoning && <AbandonDialog {...shared} onClose={() => setAbandoning(false)} />}
     </Shell>
   );

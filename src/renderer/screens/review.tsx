@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { DNS_NAMES, type DeployerApi, type DeploymentView, type PlanReview, type TargetOptions } from "../../shared/contract";
 import { hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
+import { shortRepository } from "./source";
 import { Button, CopyRow, Help, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
 
 export function Review({ api, runner, view, options, back, onEdit, onPlan, onDeploy }: {
@@ -103,6 +104,15 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
             ? `The app replaces the server with a new one. ${whatOf(view).holds} move to it.`
             : `The site is unavailable for a few minutes. ${whatOf(view).holds} stay.`}</p>
           {view.product === "deployer" && <p>Do this only while the Deployer there is not changing a server.</p>}
+        </Panel>
+      )}
+      {review.source && (
+        <Panel tone={review.source.older ? "warn" : "note"} title="The code comes from another place">
+          <p>
+            Now: {shortRepository(review.source.from.repository)}, branch {review.source.from.branch}, version {review.source.from.commit.slice(0, 7)}.<br />
+            Then: <b>{shortRepository(review.source.to.repository)}</b>, branch <b>{review.source.to.branch}</b>, version {review.source.to.commit.slice(0, 7)}. Updates come from there afterwards.
+          </p>
+          {review.source.older && <p>The new version may lack changes that the server runs now, and may not be able to read its data. Deploy only if you have a backup.</p>}
         </Panel>
       )}
       <div className="plan">

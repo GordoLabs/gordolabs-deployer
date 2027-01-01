@@ -1778,6 +1778,62 @@ describe("dev, staging and production", () => {
   });
 });
 
+describe("another repository or branch for a server", () => {
+  const ready = { ...preview("ready"), upgradeAvailable: false };
+  const branch = async (name: string) => {
+    const field = await screen.findByRole("textbox", { name: "Branch" });
+    await user.clear(field);
+    await user.type(field, name);
+  };
+
+  it("plans it, shows both places in the plan, and follows the new one", async () => {
+    const api = await openView(ready);
+    await press("Change repository or branch…");
+    await screen.findByRole("heading", { name: "Change the repository or branch" });
+    expect(wording()).not.toMatch(BANNED);
+    await branch("release/1.x");
+    await press("Check the plan");
+    await heading("Check the plan");
+    expect(called(api, "switchSource")).toEqual([[ready.id, { repository: ready.repository, branch: "release/1.x", token: undefined }, false]]);
+    await screen.findByText("The code comes from another place");
+    await press("Deploy");
+    await screen.findByText(/Its updates come from there too, whatever you choose for other servers/, undefined, { timeout: 5000 });
+    await press("Change repository or branch…");
+    await press("Use the same source as other DraftMesh servers again");
+    await waitFor(() => expect(called(api, "switchSource").at(-1)).toEqual([ready.id, "common", false]));
+  });
+
+  it("wants a yes for an older branch, and a new one after another change", async () => {
+    const api = await openView(ready);
+    await press("Change repository or branch…");
+    await branch("old");
+    await press("Check the plan");
+    await screen.findByText("This may be a step back");
+    expect((button("Check the plan") as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("checkbox", { name: /I have a backup/ }));
+    await branch("older");
+    expect(screen.queryByText("This may be a step back")).toBeNull();
+    await press("Check the plan");
+    await user.click(await screen.findByRole("checkbox", { name: /I have a backup/ }));
+    await press("Check the plan");
+    await heading("Check the plan");
+    expect(called(api, "switchSource").map((args) => args[2])).toEqual([false, false, true]);
+    await screen.findByText(/may not be able to read its data/);
+  });
+
+  it("marks a wrong field, and is not there for an image of one's own", async () => {
+    await openView(ready);
+    await press("Change repository or branch…");
+    await branch("missing");
+    await press("Check the plan");
+    await screen.findAllByText(/There is no branch "missing"/);
+    cleanup();
+    await openView({ ...ready, settings: { ...ready.settings, image: { kind: "custom", image: "example.com/a:1" } } });
+    await heading("Your server is ready");
+    expect(screen.queryByRole("button", { name: /Change repository/ })).toBeNull();
+  });
+});
+
 describe("checking for updates", () => {
   const NEWER = "b".repeat(40);
   const current = { ...preview("ready"), upgradeAvailable: false };

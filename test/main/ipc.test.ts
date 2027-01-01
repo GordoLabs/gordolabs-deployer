@@ -21,6 +21,8 @@ describe("arguments", () => {
     ["setEnvironment", ["d1", "production"]],
     ["setEnvironment", ["d1", null]],
     ["promote", ["d1", "d2"]],
+    ["switchSource", ["d1", "common", undefined]],
+    ["switchSource", ["d1", { repository: "team/draftmesh", branch: "release/1.x" }, true]],
     ["saveSource", [{ repository: "team/draftmesh", branch: "main", token: "" }, undefined]],
     ["saveSource", [{ repository: "team/tracker", branch: "main" }, "tracker"]],
     ["addProduct", [{ repository: "team/tracker", branch: "main" }]],

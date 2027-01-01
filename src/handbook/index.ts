@@ -125,7 +125,7 @@ function page(entry: Entry, { heading, file }: { heading: string; file: string }
     ] as [string, string][] : []),
     ["Internet address", code(addressOf(entry))],
     ["DNS", dnsText(record)],
-    ["Version", release ? `Commit [${record.releaseCommit.slice(0, 7)}](${record.repository}/commit/${record.releaseCommit}) of the branch ${code(record.branch)} in <${record.repository}>${record.privateRepository ? ", a private repository" : ""}${isDeployer ? ". An owner can have updated it in the browser since: its **Administrators** page shows what runs" : ""}` : `Container image ${code(image.image)}`],
+    ["Version", release ? `Commit [${record.releaseCommit.slice(0, 7)}](${record.repository}/commit/${record.releaseCommit}) of the branch ${code(record.branch)} in <${record.repository}>${record.privateRepository ? ", a private repository" : ""}${record.ownSource ? ". This server has a source of its own: its updates come from there" : ""}${isDeployer ? ". An owner can have updated it in the browser since: its **Administrators** page shows what runs" : ""}` : `Container image ${code(image.image)}`],
     ["Sign-in", signIn.kind === "builtin" ? "In the product itself" : signIn.kind === "oidc"
       ? `${text(provider!)}, issuer ${code(signIn.issuer)}, client ID ${code(signIn.clientId)}`
       : `${text(signIn.name.trim() || "WorkOS")}, at WorkOS, client ID ${code(signIn.clientId)}${signIn.organizationId ? `, organization ${code(signIn.organizationId)}` : ""}`],
