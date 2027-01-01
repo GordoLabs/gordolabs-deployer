@@ -156,7 +156,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   ],
   openDraftmesh: [],
   disconnectDraftmesh: [],
-  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS))],
+  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS)), optional(sourceInput)],
   setEnvironment: [id, any(none, oneOf(...ENVIRONMENTS))],
   pickFile: [oneOf("gcp-key", "ssh-key")],
   awsProfiles: [],

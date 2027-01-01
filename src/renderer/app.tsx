@@ -11,7 +11,7 @@ import { Review } from "./screens/review";
 import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Removing } from "./screens/run";
 import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "./screens/settings";
 import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source, SwitchDialog } from "./screens/source";
-import { ChooseProduct, Home, Welcome, Where } from "./screens/start";
+import { ChooseProduct, Home, Welcome, Where, type FirstChoices } from "./screens/start";
 import {
   firstIncomplete, isBefore, isUnderWay, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, whatOf, withClientSecret,
   type ConfigStep, type StepId, type Visit,
@@ -97,14 +97,17 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }, [api, setSource]);
   useEffect(() => { quiet(loadProducts()); }, [loadProducts, quiet, at, attempt]);
 
-  const create = async (target: TargetId, product: ProductId, environment: Environment | null, replaces?: string) => {
-    const result = await runner.call("create", () => (environment ? api.create(target, product, environment) : api.create(target, product)));
-    if (!result?.ok) return;
+  const create = async ({ target, environment, source }: FirstChoices, product: ProductId, replaces?: string): Promise<FieldErrors> => {
+    const result = await runner.call("create", () => (
+      source && source !== "common" ? api.create(target, product, environment ?? undefined, source) : environment ? api.create(target, product, environment) : api.create(target, product)
+    ));
+    if (!result?.ok) return result?.fields ?? {};
     const view = result.value;
     setViews((all) => (all?.has(view.id) ? all : new Map(all).set(view.id, view)));
     go({ at: "open", id: view.id });
     // The old draft holds nothing; if it can't be removed it simply stays in the list.
     if (replaces) void api.forget(replaces).catch(() => {});
+    return {};
   };
 
   const version = info?.version ?? "";
@@ -134,8 +137,8 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   if (open) {
     return (
       <Deployment
-        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
-        onReplace={(target, environment) => create(target, open.product, environment, open.id)} replacing={runner} staging={stagingOf(open, views)}
+        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} common={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
+        onReplace={(choices) => create(choices, open.product, open.id)} replacing={runner} staging={stagingOf(open, views)}
       />
     );
   }
@@ -145,7 +148,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     return (
       <Shell rail={<Rail target={null} current="where" view={null} canOpen={never} onOpen={noop} onHome={home ? () => go({ at: "home" }) : null} work={work} who={who} version={version} />}>
         <Where
-          runner={runner} product={chosen} initial="digitalocean" onChoose={(target, environment) => void create(target, chosen.id, environment)}
+          runner={runner} product={chosen} initial="digitalocean" common={sources[chosen.id] ?? null} onChoose={(choices) => create(choices, chosen.id)}
           back={{ label: "Back", onClick: () => go({ at: "home" }) }}
         />
       </Shell>
@@ -291,10 +294,10 @@ function useOptions(api: DeployerApi, id: string, wanted: boolean, region: strin
   return { value, current, loading: need && state.error === null, error: need ? state.error : null, retry: () => setAttempt((n) => n + 1) };
 }
 
-function Deployment({ api, view, info, source, onSource, who, onHome, work, onSeen, onReplace, replacing, staging }: {
-  api: DeployerApi; view: DeploymentView; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
+function Deployment({ api, view, info, source, common, onSource, who, onHome, work, onSeen, onReplace, replacing, staging }: {
+  api: DeployerApi; view: DeploymentView; info: AppInfo | null; source: SourceView | null; common: SourceView | null; onSource: (source: SourceView) => void;
   who?: { name: string; onSignOut: () => void }; onHome: () => void; work: Work; onSeen: (id: string) => void;
-  onReplace: (target: TargetId, environment: Environment | null) => Promise<void>; replacing: Runner; staging: DeploymentView[];
+  onReplace: (choices: FirstChoices) => Promise<FieldErrors>; replacing: Runner; staging: DeploymentView[];
 }) {
   const { id, target, stage } = view;
   const runner = useRunner();
@@ -393,8 +396,14 @@ function Deployment({ api, view, info, source, onSource, who, onHome, work, onSe
     else showErrors(result.fields, result.error);
   };
 
-  const relabel = async (environment: Environment | null) => {
+  /** The place stays, so the draft does too. */
+  const rechoose = async ({ environment, source: next }: FirstChoices): Promise<FieldErrors> => {
+    if (next && !(next === "common" && !view.ownSource)) {
+      const result = await replacing.call("switch", () => api.switchSource(id, next));
+      if (!result?.ok) return result?.fields ?? {};
+    }
     if (environment === view.environment || (await replacing.call("label", () => api.setEnvironment(id, environment)))?.ok) leave("where");
+    return {};
   };
 
   const plan = () => act("plan", () => api.plan(id), screen === "failed" ? null : { step: "review" });
@@ -447,7 +456,10 @@ function Deployment({ api, view, info, source, onSource, who, onHome, work, onSe
         return (
           <Where
             runner={replacing} product={view.about} initial={target} environment={view.environment} back={previous("where")}
-            onChoose={(chosen, environment) => (chosen === target ? void relabel(environment) : void onReplace(chosen, environment))}
+            common={common} own={view.ownSource}
+            onChoose={(choices) => (choices.target === target ? rechoose(choices)
+              // The choice from before goes with it.
+              : onReplace({ ...choices, source: choices.source ?? (view.ownSource ? { repository: view.ownSource.repository, branch: view.ownSource.branch } : "common") }))}
           />
         );
       case "connect": return <Connect {...shared} info={info} back={previous("connect")} onDone={() => { setConnection((n) => n + 1); leave("connect"); }} />;

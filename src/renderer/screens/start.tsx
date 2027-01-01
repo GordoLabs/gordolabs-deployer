@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type ProductId, type ProductInfo, type SourceView, type TargetId } from "../../shared/contract";
+import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type FieldErrors, type ProductId, type ProductInfo, type SourceInput, type SourceView, type TargetId } from "../../shared/contract";
 import { nameWhat, TARGETS } from "../steps";
-import { Button, Help, LinkButton, Page, Panel, RadioCards, SelectField, type PageAction, type Runner } from "../ui";
-import { AddHere, CheckForUpdates, LastCheck, type Offer } from "./source";
+import { Button, Help, LinkButton, Page, Panel, RadioCards, SelectField, useFocusInvalid, type PageAction, type Runner } from "../ui";
+import { AddHere, CheckForUpdates, LastCheck, shortRepository, SourceFields, type Offer } from "./source";
 
 /** The way to a Deployer that is not on one person's computer. */
 const DeployerOffer = ({ onStart }: { onStart: () => void }) => (
@@ -148,11 +148,37 @@ export function EnvironmentField({ value, onChange, disabled }: { value: Environ
   );
 }
 
-export function Where({ runner, product, initial, environment: before = null, back, onChoose }: {
-  runner: Runner; product: ProductInfo; initial: TargetId; environment?: Environment | null; back?: PageAction; onChoose: (target: TargetId, environment: Environment | null) => void;
+/** What the first page of a deployment asks. `source`: "common" follows the product; undefined leaves a choice from before as it is. */
+export interface FirstChoices {
+  target: TargetId;
+  environment: Environment | null;
+  source: SourceInput | "common" | undefined;
+}
+
+export function Where({ runner, product, initial, environment: before = null, common, own = null, back, onChoose }: {
+  runner: Runner; product: ProductInfo; initial: TargetId; environment?: Environment | null; back?: PageAction;
+  /** Where the product comes from, and where this deployment does when that was chosen before. */
+  common: SourceView | null; own?: SourceView | null;
+  /** Resolves with the fields that are wrong. */
+  onChoose: (choices: FirstChoices) => Promise<FieldErrors>;
 }) {
+  const [follows, setFollows] = useState<"common" | "own">(own ? "own" : "common");
+  const [repository, setRepository] = useState((own ?? common)?.repository ?? "");
+  const [branch, setBranch] = useState((own ?? common)?.branch ?? "");
+  const [token, setToken] = useState<string | undefined>(undefined);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  useFocusInvalid(errors);
+  const name = nameWhat(product).name;
   const [environment, setEnvironment] = useState(before);
   const [target, setTarget] = useState<TargetId>(initial);
+  const from = own ?? common;
+  // At another place it is another deployment, which does not get the token of this one.
+  const known = from && own && target !== initial ? { ...from, token: "none" as const } : from;
+  const choose = async () => {
+    setErrors({});
+    const same = own !== null && target === initial && repository === own.repository && branch === own.branch && token === undefined;
+    setErrors(await onChoose({ target, environment, source: follows === "common" ? "common" : same ? undefined : { repository, branch, token } }));
+  };
   return (
     <Page
       title={`Where should ${nameWhat(product).name} run?`}
@@ -160,7 +186,7 @@ export function Where({ runner, product, initial, environment: before = null, ba
         ? "It gets a server of its own, with its own address. It can then deploy to any of these places."
         : "You can't move a deployment later, but you can set up another one."}
       error={runner.error} back={back}
-      primary={{ label: "Continue", onClick: () => onChoose(target, environment), disabled: runner.busy !== null }}
+      primary={{ label: runner.busy === "create" || runner.busy === "switch" ? "Getting it ready…" : "Continue", onClick: () => void choose(), disabled: runner.busy !== null }}
     >
       <RadioCards
         legend={`Where ${nameWhat(product).name} runs`} hideLegend value={target} onChange={setTarget}
@@ -177,6 +203,21 @@ export function Where({ runner, product, initial, environment: before = null, ba
         <p><b>You already run a Linux server:</b> Use it if the internet can reach it and no other website runs on it. You look after its updates and its firewall yourself.</p>
         <p>In a cloud, the app creates the server, its disk and its firewall for you, and can delete them again.</p>
       </Help>
+      {common && (
+        <RadioCards
+          legend="Repository and branch" dense value={follows} onChange={(next) => { setFollows(next); setErrors({}); }}
+          choices={[
+            { value: "common", title: `${shortRepository(common.repository)}, branch ${common.branch}`, text: `Where ${name} comes from in this Deployer.` },
+            { value: "own", title: "Another repository or branch", text: "Such as your own fork, or a release branch. Only this server uses it, and gets its updates from there." },
+          ]}
+        />
+      )}
+      {common && follows === "own" && (
+        <SourceFields
+          name={name} repository={repository} branch={branch} token={token} source={known} errors={errors}
+          onRepository={setRepository} onBranch={setBranch} onToken={setToken}
+        />
+      )}
       {product.id !== "deployer" && <EnvironmentField value={environment} onChange={setEnvironment} />}
     </Page>
   );

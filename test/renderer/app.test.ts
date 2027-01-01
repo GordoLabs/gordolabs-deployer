@@ -1778,6 +1778,48 @@ describe("dev, staging and production", () => {
   });
 });
 
+describe("another repository or branch for a new server", () => {
+  const fill = async (label: string, text: string) => {
+    const field = await screen.findByRole("textbox", { name: label });
+    await user.clear(field);
+    await user.type(field, text);
+  };
+
+  it("is chosen on the first page, for any product, and can be changed until it is deployed", async () => {
+    const api = open({ products: [TRACKER] });
+    await press("Get started");
+    await user.click(await screen.findByRole("radio", { name: "Example Tracker" }));
+    await press("Continue");
+    await user.click(await screen.findByRole("radio", { name: /Another repository or branch/ }));
+    expect(wording()).not.toMatch(BANNED);
+    await fill("Repository", "team/fork");
+    await fill("Branch", "missing");
+    await press("Continue");
+    await screen.findByText(/There is no branch "missing"/);
+    await fill("Branch", "stable");
+    await press("Continue");
+    await heading("Connect your DigitalOcean account");
+    const fork = { repository: "team/fork", branch: "stable", token: undefined };
+    expect(called(api, "create").at(-1)).toEqual(["digitalocean", TRACKER.id, undefined, fork]);
+    await press("Back");
+    expect((await screen.findByRole<HTMLInputElement>("radio", { name: /Another repository or branch/ })).checked).toBe(true);
+    // Nothing changed, nothing to do.
+    await press("Continue");
+    await heading("Connect your DigitalOcean account");
+    expect(called(api, "switchSource")).toEqual([]);
+    await press("Back");
+    await fill("Branch", "next");
+    await press("Continue");
+    await heading("Connect your DigitalOcean account");
+    expect(called(api, "switchSource")[0]!.slice(1)).toEqual([{ ...fork, branch: "next" }]);
+    // At another place it is a new draft, with the same choice.
+    await press("Back");
+    await user.click(await screen.findByRole("radio", { name: /Amazon|AWS/ }));
+    await press("Continue");
+    await waitFor(() => expect(called(api, "create").at(-1)).toEqual(["aws", TRACKER.id, undefined, { ...fork, branch: "next" }]));
+  });
+});
+
 describe("another repository or branch for a server", () => {
   const ready = { ...preview("ready"), upgradeAvailable: false };
   const branch = async (name: string) => {
