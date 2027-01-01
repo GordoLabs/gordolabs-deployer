@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LINK_IDS } from "../../src/shared/contract";
 import { assetPath, serveAsset } from "../../src/main/assets";
-import { CALL_NAMES, dispatch, isTrustedSender, parseArguments, type CallName, type Calls } from "../../src/main/ipc";
+import { argumentsFromJson, CALL_NAMES, dispatch, isTrustedSender, parseArguments, type CallName, type Calls } from "../../src/main/ipc";
 import { LINKS } from "../../src/main/links";
 import { createPicker } from "../../src/main/picker";
 import { createResourceSteps, duration, resourceType } from "../../src/main/progress";
@@ -59,6 +59,14 @@ describe("arguments", () => {
     ["openLink", ["do-token"]],
   ])("accepts %s", (name, args) => {
     expect(parseArguments(name, args)).toEqual(args);
+  });
+
+  it("tells an argument that was left out from one that is null, after JSON", () => {
+    expect(argumentsFromJson("setEnvironment", ["d1", null])).toEqual(["d1", null]);
+    expect(argumentsFromJson("create", ["aws", null, "dev"])).toEqual(["aws", undefined, "dev"]);
+    // Still refused: too many, and none where one is needed.
+    expect(() => parseArguments("plan", argumentsFromJson("plan", ["d1", null]))).toThrow();
+    expect(() => parseArguments("plan", argumentsFromJson("plan", [null]))).toThrow();
   });
 
   it("treats a missing optional argument as undefined", () => {

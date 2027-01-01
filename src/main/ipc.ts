@@ -205,6 +205,18 @@ export function parseArguments<K extends CallName>(name: K, args: unknown[]): Pa
   return checks.map((check, i) => check(args[i])) as Parameters<Calls[K]>;
 }
 
+const takesNull = (check: Check<unknown>): boolean => {
+  try {
+    return check(null) === null;
+  } catch {
+    return false;
+  }
+};
+
+/** JSON has no undefined: an argument that was left out arrives as null. It stays null where null is a value of its own. */
+export const argumentsFromJson = (name: CallName, args: unknown[]): unknown[] =>
+  args.map((arg, i) => (arg === null && !takesNull(ARGUMENTS[name][i] ?? invalid) ? undefined : arg));
+
 /** Runs one call from the renderer. A value that does not fit is an error the wizard can show. */
 export async function dispatch(calls: Calls, name: CallName, args: unknown[]): Promise<unknown> {
   let parsed: unknown[];
