@@ -483,6 +483,35 @@ export interface Documentation {
   pictures: { name: string; svg: string; width: number; height: number }[];
 }
 
+/** The DraftMesh that the documentation is kept in. */
+export interface DraftmeshView {
+  /** null: none yet. */
+  address: string | null;
+  /** The name of the workspace. null: the next save needs a place. */
+  workspace: string | null;
+  savedAt: string | null;
+  /** The name of the account there. null: whoever asks has to sign in first. */
+  signedInAs: string | null;
+  /** A sign-in is open in the browser. */
+  waiting: boolean;
+  /** Why the last sign-in did not work. */
+  problem: UserError | null;
+}
+export interface DraftmeshWorkspaces {
+  /** An older DraftMesh does not let apps create workspaces, and some people may not. */
+  canCreate: boolean;
+  workspaces: { id: string; name: string }[];
+}
+/** A new workspace with this name, or one that is there. */
+export type DraftmeshPlace = { create: string } | { id: string };
+/** One of the pictures of Documentation, drawn: a PNG as base64. */
+export interface DraftmeshPicture { name: string; png: string }
+export interface DraftmeshSaved {
+  workspace: string;
+  /** In how many places a change that people made there gave way to how things are now. */
+  replaced: number;
+}
+
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
@@ -518,6 +547,16 @@ export interface DeployerApi {
 
   /** Written afresh from the records. Refused while there is nothing to describe. */
   documentation(): Promise<Result<Documentation>>;
+  /** Where the documentation is kept in DraftMesh, for whoever asks. */
+  draftmesh(): Promise<DraftmeshView>;
+  /** Opens the sign-in of the DraftMesh at this address in the browser; follow draftmesh(). */
+  connectDraftmesh(address: string): Promise<Result<null>>;
+  draftmeshWorkspaces(): Promise<Result<DraftmeshWorkspaces>>;
+  /** Writes the documentation afresh, and saves it there with these pictures of it. `place` is needed the first time only. */
+  saveToDraftmesh(pictures: DraftmeshPicture[], place?: DraftmeshPlace): Promise<Result<DraftmeshSaved>>;
+  openDraftmesh(): Promise<Result<null>>;
+  /** Forgets that DraftMesh and the sign-ins to it. What was saved there stays. */
+  disconnectDraftmesh(): Promise<Result<null>>;
 
   create(target: TargetId, product?: ProductId, environment?: Environment): Promise<Result<DeploymentView>>;
   /** Changes the label at once. Nothing on the server changes. */

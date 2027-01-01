@@ -264,6 +264,11 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
       return answer;
     },
     picker: { pick: async () => ({ ref: "r", name: "key.json" }), read: async () => "{}", release: (ref) => void released.push(ref) },
+    draftmesh: {
+      view: () => ({ address: null, workspace: null, savedAt: null, signedInAs: null, waiting: false, problem: null }),
+      connect: async () => undefined, finish: async () => ({ ok: false, title: "", message: "", address: null }), workspaces: async () => ({ canCreate: true, workspaces: [] }),
+      save: async () => ({ workspace: "Our deployments", replaced: 0 }), open: async () => undefined, disconnect: () => undefined, forget: () => undefined, close: () => undefined,
+    },
     resolve4: async () => ["203.0.113.60"],
     cloudflareRanges: async () => state.ranges,
     edition: "app",

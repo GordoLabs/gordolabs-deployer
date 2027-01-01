@@ -1557,3 +1557,26 @@ describe("email", () => {
     expect((await s.view()).answered).toEqual(["password"]);
   });
 });
+
+describe("saving the documentation to DraftMesh", () => {
+  const png = "iVBORw0KGgoAAAA";
+  it("writes the document itself, and takes only pictures of it", async () => {
+    const save = vi.fn(async () => ({ workspace: "Our deployments", replaced: 0 }));
+    const s = setup([record()]);
+    s.deps.draftmesh.save = save;
+    const written = await s.manager.documentation();
+    if (!written.ok) throw new Error("not written");
+    const pictures = written.value.pictures.map(({ name }) => ({ name, png }));
+    expect(await s.manager.saveToDraftmesh(pictures.slice(1))).toMatchObject({ ok: false, error: { title: "Your deployments have changed meanwhile." } });
+    await expect(s.manager.saveToDraftmesh(pictures.map(({ name }) => ({ name, png: "PHN2Zz4" })))).rejects.toThrow("Invalid picture");
+    expect(save).not.toHaveBeenCalled();
+    expect((await s.manager.saveToDraftmesh(pictures, { create: "D" })).ok).toBe(true);
+    expect(save).toHaveBeenCalledWith(written.value, pictures, { create: "D" });
+  });
+
+  it("explains what went wrong there", async () => {
+    const s = setup([record()]);
+    s.deps.draftmesh.workspaces = async () => { throw boom("This DraftMesh did not answer."); };
+    expect(problem(await s.manager.draftmeshWorkspaces())).toBe("This DraftMesh did not answer. Try again.");
+  });
+});

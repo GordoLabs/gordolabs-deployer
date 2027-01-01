@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createDnsProviders } from "../dns";
 import { fetchCloudflareRanges } from "../dns/cloudflare-ranges";
 import { detectDns } from "../dns/detect";
+import { createDraftmesh, type DraftmeshOptions } from "../draftmesh";
 import { createSource } from "../engine/source";
 import { createShelf } from "../engine/shelf";
 import { createStore } from "../engine/store";
@@ -36,12 +37,14 @@ export interface Host extends Pick<
   box: SecretBox;
   /** For downloads and GitHub: Electron's honours the proxy settings of the computer. */
   fetchFn: typeof fetch;
+  /** On a server: who asks, and where a browser comes back to after the sign-in to a DraftMesh. */
+  draftmesh?: Pick<DraftmeshOptions, "person" | "callback">;
   /** Where DraftMesh comes from until an admin says otherwise. The public repository when left out. */
   source?: { repository: string; branch: string };
 }
 
 export function buildManager(host: Host): Manager {
-  const { data, templatesDir, locksDir, box, fetchFn, source, ...own } = host;
+  const { data, templatesDir, locksDir, box, fetchFn, source, draftmesh = { person: () => "app", callback: null }, ...own } = host;
   const standard = { repository: RELEASE_REPOSITORY, branch: RELEASE_BRANCH };
   const deployer = { repository: DEPLOYER_REPOSITORY, branch: DEPLOYER_BRANCH };
   const now = (): Date => new Date();
@@ -72,6 +75,7 @@ export function buildManager(host: Host): Manager {
     resolve4,
     cloudflareRanges: () => fetchCloudflareRanges(),
     askServer: createAskServer(fetchFn),
+    draftmesh: createDraftmesh({ ...draftmesh, data, box, fetchFn, now: Date.now, openExternal: host.openExternal }),
     canRemember: box.available,
     now,
   });

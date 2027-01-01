@@ -12,7 +12,7 @@ import type { Manager } from "../main/manager";
 import { createActivityLog } from "./activity";
 import { createApps } from "./apps";
 import type { WebConfig } from "./config";
-import { createFront, type Front } from "./front";
+import { createFront, DRAFTMESH_CALLBACK, type Front } from "./front";
 import { openKey } from "./key";
 import { createMoves } from "./moves";
 import { createPeople, PRODUCT } from "./people";
@@ -32,7 +32,7 @@ const SIGN_IN_ACTIONS: Record<string, string> = {
 };
 const nameOf = (member: { email: string | null; displayName: string } | null): string => member?.email ?? member?.displayName ?? "unknown";
 
-export type ManagerParts = Pick<Host, "edition" | "data" | "box" | "source" | "awsProfiles" | "picker" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved">;
+export type ManagerParts = Pick<Host, "edition" | "data" | "box" | "source" | "awsProfiles" | "picker" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved" | "draftmesh">;
 
 export interface ServeOptions {
   buildManager(parts: ManagerParts): Manager;
@@ -70,16 +70,16 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
   let front: Front | null = null;
 
   let signIn: Provider | null = null;
-  const people = createPeople({ meta, auth: config.auth.kind, signIn: () => signIn?.password ?? null, publicOrigin, onRevoked: (memberId) => front?.drop({ memberId }), now });
+  const people = createPeople({ meta, auth: config.auth.kind, signIn: () => signIn?.password ?? null, publicOrigin, onRevoked: (memberId) => { front?.drop({ memberId }); manager.revoked(memberId); }, now });
   const made = signIn = await createProvider(config.auth, {
     meta, publicOrigin, log, now, product: PRODUCT,
     installId: await meta.install.id(),
     onSessionRevoked: (sessionId) => front?.drop({ sessionId }),
   }, config.trustedProxy, people.revoke, { box, activity });
 
-  const opened = new AsyncLocalStorage<{ url: string | null }>();
+  const opened = new AsyncLocalStorage<{ memberId: string; url: string | null }>();
   const uploads = createUploads(now);
-  const manager = buildManager({
+  const manager: Manager = buildManager({
     edition: "server",
     data: config.data,
     box,
@@ -90,6 +90,14 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     openExternal: async (url) => {
       const request = opened.getStore();
       if (request) request.url = url;
+    },
+    draftmesh: {
+      person() {
+        const request = opened.getStore();
+        if (!request) throw new Error("Nobody asks");
+        return request.memberId;
+      },
+      callback: () => `${publicOrigin().replace(/\/+$/, "")}${DRAFTMESH_CALLBACK}`,
     },
     // The browser sees to these.
     copyText: () => undefined,
@@ -111,8 +119,9 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
       signIn: config.auth.kind, networks: config.allowedNetworks,
       sessionHours: config.session.hours, idleMinutes: config.session.idleMinutes,
     },
-    async opening(work) {
-      const request = { url: null as string | null };
+    finishDraftmesh: (memberId, answer) => manager.finishDraftmesh(memberId, answer),
+    async opening(memberId, work) {
+      const request = { memberId, url: null as string | null };
       return { value: await opened.run(request, work), url: request.url };
     },
   });

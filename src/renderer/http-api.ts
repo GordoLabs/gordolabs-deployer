@@ -34,10 +34,10 @@ export function createHttpApi(): ServerApi {
   const admin = (name: AdminCall) => async (...args: unknown[]) => (await post(`admin/${name}`, args)).value;
 
   /** Opens a tab right away, because a browser allows that only in answer to a click. */
-  const opening = (name: CallName) => async (id: string): Promise<Result<null>> => {
+  const opening = (name: CallName) => async (...args: string[]): Promise<Result<null>> => {
     const tab = window.open("", "_blank");
     try {
-      const reply = await post(`call/${name}`, [id]);
+      const reply = await post(`call/${name}`, args);
       if (!reply.open) tab?.close();
       else if (tab) {
         tab.opener = null;
@@ -99,6 +99,8 @@ export function createHttpApi(): ServerApi {
       },
       openSite: opening("openSite"),
       openSetupLink: opening("openSetupLink"),
+      connectDraftmesh: opening("connectDraftmesh"),
+      openDraftmesh: opening("openDraftmesh"),
       openLink: async (link) => void window.open(LINKS[link], "_blank", "noopener"),
       copyText: (text) => navigator.clipboard.writeText(text),
       pickFile: async (purpose) => {

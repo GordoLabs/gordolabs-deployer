@@ -20,7 +20,7 @@ import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
+  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
   Result, SavedKeys, SettingsInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
 import { ANSWER_FIELD, answerField, DNS_NAMES, EMAIL_PASSWORD } from "../shared/contract";
@@ -31,6 +31,7 @@ import { nextStep, removeOwn, sameName } from "../dns/record";
 import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
+import type { Draftmesh } from "../draftmesh";
 import { isDocumented, writeHandbook } from "../handbook";
 import type { AskServer } from "../move/client";
 import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
@@ -52,6 +53,9 @@ import {
   type Runtime,
 } from "./view";
 
+/** How every PNG begins, as base64. */
+const PNG = "iVBORw0KGgo";
+
 export interface ManagerDeps {
   store: DeploymentStore;
   /** Where DraftMesh comes from. */
@@ -72,6 +76,8 @@ export interface ManagerDeps {
   awsProfiles(): Promise<string[]>;
   /** Speaks to the Deployer server that a deployment moves to. */
   askServer: AskServer;
+  /** Where the documentation is kept, when somebody wants that. */
+  draftmesh: Draftmesh;
   picker: Picker;
   resolve4(host: string): Promise<string[]>;
   /** The IPv4 ranges Cloudflare connects from, as it publishes them now; null when they can't be had. */
@@ -99,6 +105,10 @@ export interface Manager extends Calls {
   receive(parcel: Parcel, moveId: string): Promise<void>;
   /** A deployment came with this move. */
   received(moveId: string): Promise<boolean>;
+  /** Comes back from a sign-in to DraftMesh, on a server. */
+  finishDraftmesh: Draftmesh["finish"];
+  /** Somebody may not use this Deployer any more. */
+  revoked(person: string): void;
   /** Resolves when nothing runs for this deployment any more (for tests). */
   idle(id: string): Promise<void>;
 }
@@ -449,6 +459,23 @@ export function createManager(deps: ManagerDeps): Manager {
     error: await toUserError(rt, error, submitted),
     ...(error instanceof InvalidSettings || error instanceof InvalidSource ? { fields: error.fields } : {}),
   });
+
+  async function handbook(): Promise<Result<Documentation>> {
+    await loaded;
+    if (![...entries.values()].some(({ record }) => isDocumented(record))) {
+      return { ok: false, error: { title: "There is nothing to document yet.", hint: "Deploy something first, then come back." } };
+    }
+    const deployments = [...entries.values()].map(({ record, stage }) => ({ record, stage, folder: store.folder(record.id) }));
+    return { ok: true, value: writeHandbook({ now: deps.now(), edition: deps.edition, version: deps.version, platform: deps.platform, home: deps.edition === "app" ? homedir() : "", deployments }) };
+  }
+
+  async function withDraftmesh<T>(work: () => Promise<T>): Promise<Result<T>> {
+    try {
+      return { ok: true, value: await work() };
+    } catch (error) {
+      return failed(null, error);
+    }
+  }
 
   /**
    * An operation the caller waits for. `submitted` collects secrets the store does not have yet;
@@ -1582,14 +1609,26 @@ export function createManager(deps: ManagerDeps): Manager {
       return [...entries.values()].map((rt) => viewOf(rt));
     },
 
-    async documentation() {
-      await loaded;
-      if (![...entries.values()].some(({ record }) => isDocumented(record))) {
-        return { ok: false, error: { title: "There is nothing to document yet.", hint: "Deploy something first, then come back." } };
+    documentation: handbook,
+
+    draftmesh: async () => deps.draftmesh.view(),
+    connectDraftmesh: (address) => withDraftmesh(async () => { await deps.draftmesh.connect(address); return null; }),
+    draftmeshWorkspaces: () => withDraftmesh(() => deps.draftmesh.workspaces()),
+    openDraftmesh: () => withDraftmesh(async () => { await deps.draftmesh.open(); return null; }),
+    disconnectDraftmesh: () => withDraftmesh(async () => { deps.draftmesh.disconnect(); return null; }),
+    async saveToDraftmesh(pictures, place) {
+      const written = await handbook();
+      if (!written.ok) return written;
+      const given = new Set(pictures.map(({ name }) => name));
+      // A deployment came or went while the page was open.
+      if (given.size !== pictures.length || given.size !== written.value.pictures.length || written.value.pictures.some(({ name }) => !given.has(name))) {
+        return { ok: false, error: { title: "Your deployments have changed meanwhile.", hint: "Go back, open this page again, then save." } };
       }
-      const deployments = [...entries.values()].map(({ record, stage }) => ({ record, stage, folder: store.folder(record.id) }));
-      return { ok: true, value: writeHandbook({ now: deps.now(), edition: deps.edition, version: deps.version, platform: deps.platform, home: deps.edition === "app" ? homedir() : "", deployments }) };
+      if (pictures.some(({ png }) => !png.startsWith(PNG))) throw new Error("Invalid picture");
+      return withDraftmesh(() => deps.draftmesh.save(written.value, pictures, place));
     },
+    finishDraftmesh: (person, answer) => deps.draftmesh.finish(person, answer),
+    revoked: (person) => deps.draftmesh.forget(person),
 
     async create(target, product = DRAFTMESH.id, environment) {
       try {
@@ -2157,6 +2196,7 @@ export function createManager(deps: ManagerDeps): Manager {
 
     async shutdown() {
       closing = true;
+      deps.draftmesh.close();
       for (const { soon, poll } of entries.values()) for (const timer of [soon, poll]) if (timer) clearTimeout(timer);
       await Promise.all([...entries.values()].map(async (rt) => {
         rt.abort?.abort();

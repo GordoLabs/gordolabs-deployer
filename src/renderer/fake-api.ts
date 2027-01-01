@@ -3,7 +3,7 @@
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
 import { answerField } from "../shared/contract";
 import type {
-  AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, FieldErrors, Finishing, LinkId, ProgressStep,
+  AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, ProgressStep,
   Result, SavedKeys, SettingsInput, SourceView, Stage, TargetId, TargetOptions, UserError,
 } from "../shared/contract";
 import { drawOverview } from "../handbook/drawing";
@@ -12,6 +12,8 @@ import type { AiTools, Arrival, Me, Updates } from "../shared/server-contract";
 import type { ServerSession } from "./screens/people";
 
 export interface FakeOptions {
+  /** The DraftMesh does not let apps create workspaces. */
+  oldDraftmesh?: boolean;
   edition?: AppInfo["edition"];
   source?: Partial<SourceView>;
   /** Products that were added before. */
@@ -371,7 +373,10 @@ export const PREVIEW_KEYS: Record<string, SavedKeys> = {
   "address-dns": { offers: [{ from: "d2", account: null, usedBy: ["wiki.example.com"] }], sharedWith: [] },
 };
 
+const NO_DRAFTMESH: DraftmeshView = { address: null, workspace: null, savedAt: null, signedInAs: null, waiting: false, problem: null };
+
 export function createFakeApi(options: FakeOptions = {}): FakeApi {
+  let draftmesh = NO_DRAFTMESH;
   const tick = options.tick ?? 900;
   const views = new Map((options.deployments ?? []).map((v) => [v.id, v]));
   const changed = new Set<(view: DeploymentView) => void>();
@@ -779,6 +784,24 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
         pictures: [{ name: "overview.png", ...drawOverview("App on one computer", [{ title: "DigitalOcean: Example team", servers: [...views.values()].map((view) => ({ title: view.settings.domain, line: `${view.about.name}, ${IP}` })) }]) }],
       },
     }),
+    draftmesh: async () => ({ ...draftmesh }),
+    connectDraftmesh: async (address) => {
+      const typed = address.trim().replace(/^https:\/\//, "");
+      if (!typed.includes(".")) return { ok: false, error: { title: "This is not the address of a DraftMesh.", hint: "Enter the address you open DraftMesh at in your browser. It starts with https://." } };
+      draftmesh = { ...draftmesh, address: `https://${typed}`, signedInAs: "Ada Lovelace" };
+      return done;
+    },
+    draftmeshWorkspaces: async () => ({ ok: true, value: { canCreate: !options.oldDraftmesh, workspaces: [{ id: "team", name: "Team" }] } }),
+    saveToDraftmesh: async (_pictures, place) => {
+      const again = draftmesh.savedAt !== null;
+      draftmesh = { ...draftmesh, savedAt: new Date().toISOString(), workspace: draftmesh.workspace ?? (place && "create" in place ? place.create : "Team") };
+      return { ok: true, value: { workspace: draftmesh.workspace!, replaced: again ? 1 : 0 } };
+    },
+    openDraftmesh: async () => done,
+    disconnectDraftmesh: async () => {
+      draftmesh = NO_DRAFTMESH;
+      return done;
+    },
     copyText: async () => {},
     openLink: async (_link: LinkId) => {},
     revealFolder: async () => {},

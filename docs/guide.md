@@ -238,7 +238,7 @@ Terraform configurations: each would undo what the other did.
 
 ### Documentation for your team
 
-Choose **Documentation** at the left of the start page, then **Save the documentation**. You get a zip file with a folder: `deployments.md`, one Markdown
+Choose **Documentation** at the left of the start page, then **Save as a file**. You get a zip file with a folder: `deployments.md`, one Markdown
 file about everything this Deployer manages, and its pictures. It is meant for the administrators in your organization, also for the day somebody has to do something by hand. It has:
 
 - an overview, and for each deployment a picture of how visitors reach it, what runs there and where the data is
@@ -251,9 +251,23 @@ file about everything this Deployer manages, and its pictures. It is meant for t
 Keep the file and its `images` folder together. GitHub, GitLab and most wikis and editors for Markdown show both.
 
 - **It holds no passwords, keys or tokens,** and does not repeat the answers you gave to a product's own questions. But it says where your servers are and how to get in, so share it only inside your organization.
-- **It is a snapshot.** Make it again after you add, change or delete a deployment, and copy over what your team filled in.
+- **It is a snapshot.** Make it again after you add, change or delete a deployment, and copy over what your team filled in. In DraftMesh it stays.
 - **It covers one Deployer.** If you use the app and a Deployer server, make it in both.
 - **Try the steps once** on a server that does not matter. They follow the providers' own instructions, which can change.
+
+#### Keeping it in DraftMesh
+
+If your organization has a [DraftMesh](https://github.com/GordoLabs/draftmesh_oss), the Deployer can keep the documentation in a workspace there. On the
+**Documentation** page, enter the address of your DraftMesh and choose **Sign in to DraftMesh**. Approve the Deployer in your browser, go back, name the workspace and choose
+**Save to DraftMesh**. From then on that one button brings the workspace up to date. The Deployer does not save by itself: press it after you add, change or delete a deployment.
+
+- **What your team did there stays.** Comments, answers and notes are kept, and what the Deployer wrote is renewed around them. Where somebody changed a line that is different now, the Deployer's version is used. The page says so, and DraftMesh's history has the earlier one.
+  When you delete a deployment, its part goes with the notes in it. Comments from there move to the end.
+- **It acts as you.** The Deployer can do in DraftMesh what your account can. It creates the workspace, saves `deployments.md` and its pictures, and deletes pictures it no longer needs. On a Deployer server, all administrators save to the same workspace, and each signs in with an account of their own.
+- **The sign-in is stored encrypted,** like your cloud keys. Where a computer can't encrypt, it lasts until you close the app. **Use another DraftMesh** makes the Deployer forget it. To end it in DraftMesh as well, disconnect the GordoLabs Deployer there, under **Settings**, **Agents**, **Connected apps**.
+- **An older DraftMesh** does not let apps create workspaces. Then create one there, and choose it in the Deployer.
+- **DraftMesh has to be reachable** over https from the Deployer. If it signs people in with your identity provider, that provider has to let apps register themselves; DraftMesh's own sign-in can do that.
+- **Everyone who can open the workspace can read it,** so check who that is.
 
 ### Choosing where a product comes from
 

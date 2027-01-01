@@ -2,7 +2,7 @@
 // which more places that show Markdown can display than SVG.
 import { strToU8, zipSync } from "fflate";
 import { asImage } from "../shared/brand";
-import type { Documentation } from "../shared/contract";
+import type { Documentation, DraftmeshPicture } from "../shared/contract";
 
 /** Sharp on a good screen. */
 const SCALE = 2;
@@ -31,6 +31,19 @@ export async function packDocumentation({ name, markdown, pictures }: Documentat
   // One after the other: a canvas takes a lot of memory.
   for (const picture of pictures) files[`${name}/images/${picture.name}`] = await draw(picture);
   return zipSync(files);
+}
+
+/** The pictures as they travel to DraftMesh. */
+export async function drawPictures({ pictures }: Documentation, draw = toPng): Promise<DraftmeshPicture[]> {
+  const drawn: DraftmeshPicture[] = [];
+  for (const picture of pictures) {
+    const bytes = await draw(picture);
+    let text = "";
+    // In pieces: a call takes only so many arguments.
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    drawn.push({ name: picture.name, png: btoa(text) });
+  }
+  return drawn;
 }
 
 /** A browser puts it with the downloads, or asks where. So does the app. */
