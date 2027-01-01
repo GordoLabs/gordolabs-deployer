@@ -678,6 +678,141 @@ describe("the source", () => {
   });
 });
 
+describe("another repository or branch for one server", () => {
+  const FORK = "https://github.example.com/team/draftmesh";
+  const FORK_TOKEN = "fake-repository-token";
+  const release = { repository: REPOSITORY, branch: "release/1.x" };
+  const ask = async (s: ReturnType<typeof setup>, ...[input, older]: [Parameters<typeof s.manager.switchSource>[1], boolean?]) => {
+    const result = await s.manager.switchSource("one", input, older);
+    await s.manager.idle("one");
+    return result;
+  };
+  const apply = async (s: ReturnType<typeof setup>) => {
+    expect((await s.manager.apply("one")).ok).toBe(true);
+    await s.manager.idle("one");
+  };
+  const start = (records = [record()]) => {
+    const s = setup(records);
+    s.state.branches = { [`${REPOSITORY} release/1.x`]: NEWER };
+    s.state.plan = [change("digitalocean_droplet", "replace")];
+    return s;
+  };
+
+  it("deploys it again from there, and takes updates from there afterwards, for that server only", async () => {
+    const s = start([record(), record({ id: "two" })]);
+    expect((await ask(s, release)).ok).toBe(true);
+    expect(await s.view()).toMatchObject({
+      stage: "review", branch: "main", ownSource: null,
+      review: { replacesMachine: true, source: { from: { branch: "main", commit: COMMIT }, to: { ...release, commit: NEWER }, older: false } },
+    });
+    expect(s.runs[0]!.vars.commit).toBe(NEWER);
+    await apply(s);
+    expect(s.saved.get("one")).toMatchObject({ ...release, releaseCommit: NEWER, ownSource: true, ready: true });
+    expect(await s.view()).toMatchObject({ ...release, upgradeAvailable: false, ownSource: { ...release, commit: NEWER, token: "none" } });
+    expect(s.saved.get("two")).toMatchObject({ branch: "main", ownSource: false });
+
+    // The product moves on, which is nothing to this server.
+    s.state.source.found = "c".repeat(40);
+    await s.manager.checkSource();
+    expect([(await s.view()).upgradeAvailable, (await s.view("two")).upgradeAvailable]).toEqual([false, true]);
+    // A security fix on the release branch is.
+    const fix = "d".repeat(40);
+    s.state.branches[`${REPOSITORY} release/1.x`] = fix;
+    await s.manager.checkSource();
+    expect((await s.view()).upgradeAvailable).toBe(true);
+    await s.manager.upgrade("one");
+    await s.manager.idle("one");
+    expect((await s.view()).review!.source).toBeNull();
+    await apply(s);
+    expect(s.saved.get("one")).toMatchObject({ ...release, releaseCommit: fix, ownSource: true });
+    expect((await s.view()).upgradeAvailable).toBe(false);
+  });
+
+  it("finds its source again after a restart, with the token", async () => {
+    const s = start([record({ repository: FORK, branch: "stable", privateRepository: true, ownSource: true })]);
+    Object.assign(s.secrets.get("one")!, { gitToken: FORK_TOKEN });
+    Object.assign(s.state, { branches: { [`${FORK} stable`]: NEWER }, wants: FORK_TOKEN });
+    expect(await s.view()).toMatchObject({ upgradeAvailable: false, ownSource: { repository: FORK, token: "saved" } });
+    await s.manager.checkSource();
+    expect(await s.view()).toMatchObject({ upgradeAvailable: true, ownSource: { problem: null } });
+    expect(JSON.stringify(s.views)).not.toContain(FORK_TOKEN);
+    // Another branch there needs no new token.
+    s.state.branches[`${FORK} next`] = "c".repeat(40);
+    expect((await ask(s, { repository: FORK, branch: "next" })).ok).toBe(true);
+    expect(s.runs[0]!.env.TF_VAR_git_token).toBe(FORK_TOKEN);
+  });
+
+  it("keeps the token of another repository out of everything but the server's own secrets", async () => {
+    const s = start();
+    Object.assign(s.state, { branches: { [`${FORK} stable`]: NEWER }, wants: FORK_TOKEN });
+    expect(await ask(s, { repository: FORK, branch: "stable" })).toMatchObject({ ok: false });
+    expect((await ask(s, { repository: FORK, branch: "stable", token: FORK_TOKEN })).ok).toBe(true);
+    await apply(s);
+    expect(s.secrets.get("one")!.gitToken).toBe(FORK_TOKEN);
+    expect(s.saved.get("one")).toMatchObject({ repository: FORK, privateRepository: true, ownSource: true });
+    expect(JSON.stringify([s.views, [...s.saved.values()], s.runs.map((run) => run.vars)])).not.toContain(FORK_TOKEN);
+  });
+
+  it.each([[false, "does not have everything"], [null, "could not find out"]])("asks first when the branch may be older than the server (%s)", async (ahead, why) => {
+    const s = start();
+    s.state.ahead = ahead;
+    const refused = await ask(s, release);
+    expect(refused).toMatchObject({ ok: false, fields: { older: expect.stringContaining(why) } });
+    expect(s.runs).toEqual([]);
+    expect(await s.view()).toMatchObject({ stage: "ready", canDiscard: false });
+    expect((await ask(s, release, true)).ok).toBe(true);
+    expect((await s.view()).review!.source).toMatchObject({ older: true });
+  });
+
+  it("leaves everything as it was when the plan is dropped", async () => {
+    const s = start();
+    await ask(s, release);
+    expect((await s.manager.discardPlan("one")).ok).toBe(true);
+    expect(await s.view()).toMatchObject({ stage: "ready", branch: "main", ownSource: null, canDiscard: false });
+    expect(s.saved.get("one")).toMatchObject({ branch: "main", ownSource: false });
+  });
+
+  it("changes only where updates come from when the same version is there", async () => {
+    const s = start();
+    s.state.branches[`${REPOSITORY} release/1.x`] = COMMIT;
+    s.state.ahead = null;
+    s.state.plan = [];
+    expect((await ask(s, release)).ok).toBe(true);
+    expect(s.log).not.toContain("apply");
+    expect(s.saved.get("one")).toMatchObject({ ...release, releaseCommit: COMMIT, ownSource: true });
+    expect(await s.view()).toMatchObject({ stage: "ready", ownSource: release });
+  });
+
+  it("goes back to the source of the product", async () => {
+    const s = start([record({ ...release, ownSource: true })]);
+    s.state.source.commit = NEWER;
+    expect((await s.view()).upgradeAvailable).toBe(false);
+    expect((await ask(s, "common")).ok).toBe(true);
+    await apply(s);
+    expect(s.saved.get("one")).toMatchObject({ branch: "main", releaseCommit: NEWER, ownSource: false });
+    expect((await s.view()).ownSource).toBeNull();
+    expect(problem(await ask(s, "common"))).toContain("already");
+  });
+
+  it("refuses what can't be read, and a server with an image of the user's own", async () => {
+    const s = start();
+    expect(problem(await ask(s, { repository: REPOSITORY, branch: "gone" }))).toContain('no branch "gone"');
+    expect(await ask(s, { repository: "nonsense", branch: "main" })).toMatchObject({ ok: false, fields: { repository: expect.any(String) } });
+    const custom = setup([record({ settings: input({ image: { kind: "custom", image: "example.com/a:1" } }) })]);
+    expect(problem(await ask(custom, release))).toContain("image that you chose");
+    expect([...s.runs, ...custom.runs]).toEqual([]);
+  });
+
+  it("is followed by production when that is updated to what staging runs", async () => {
+    const s = start([record({ environment: "production" }), record({ id: "two", environment: "staging", ...release, releaseCommit: NEWER, ownSource: true })]);
+    expect((await s.manager.promote("one", "two")).ok).toBe(true);
+    await s.manager.idle("one");
+    await apply(s);
+    expect(s.saved.get("one")).toMatchObject({ ...release, releaseCommit: NEWER, ownSource: true });
+    expect(await s.view()).toMatchObject({ upgradeAvailable: false, ownSource: release });
+  });
+});
+
 describe("a Deployer as a deployment", () => {
   it("has a name of its own, and goes the same way", async () => {
     const s = setup();

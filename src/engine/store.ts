@@ -99,6 +99,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       definition: saved.definition ?? null,
       repository: saved.repository ?? RELEASE_REPOSITORY,
       branch: saved.branch ?? RELEASE_BRANCH,
+      ownSource: saved.ownSource ?? false,
       privateRepository: saved.privateRepository ?? false,
       accountId: saved.accountId ?? null,
       everApplied: saved.everApplied ?? saved.applied,

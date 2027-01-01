@@ -99,6 +99,8 @@ export interface DeploymentRecord {
   repository: string;
   /** The branch it was the newest commit of. */
   branch: string;
+  /** Its updates come from that repository and branch, whatever the source of the product is. */
+  ownSource: boolean;
   /** The server needs an access token (DeploymentSecrets.gitToken) to read the repository. */
   privateRepository: boolean;
   /** Written before the first apply starts; cleared only after a destroy that succeeded. */
@@ -273,6 +275,14 @@ export interface Source {
   hasDeployer(release: Release): Promise<boolean | null>;
   /** The release has everything `commit` has, and more. null when that could not be found out. */
   isAhead(release: Release, commit: string): Promise<boolean | null>;
+}
+
+/** Where the source of one deployment begins. */
+export interface SourceStart extends Release {
+  /** The repository is private, whether or not the token is at hand. */
+  needsToken: boolean;
+  /** What messages call the product. */
+  name: string;
 }
 
 /** The products that were added, each with a source of its own. */

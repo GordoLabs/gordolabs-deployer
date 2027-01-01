@@ -91,7 +91,7 @@ function readRecord(value: unknown): DeploymentRecord {
     createdAt: text(r.createdAt, "created", /^\d{4}-\d\d-\d\dT[\d:.]+Z$/), settings,
     accountLabel: or(r.accountLabel, (v) => text(v, "account", LINE)), accountId: or(r.accountId, (v) => text(v, "account", LINE)),
     releaseCommit: text(r.releaseCommit, "commit", /^([0-9a-f]{40}|[0-9a-f]{64})$/), repository, branch: text(r.branch, "branch", /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/),
-    privateRepository: flag(r.privateRepository, "repository"), hasResources: true, applied: true, everApplied: flag(r.everApplied, "applied"),
+    ownSource: r.ownSource === undefined ? false : flag(r.ownSource, "repository"), privateRepository: flag(r.privateRepository, "repository"), hasResources: true, applied: true, everApplied: flag(r.everApplied, "applied"),
     deployedDns: or(r.deployedDns, place), attemptedDns: or(r.attemptedDns, (v) => list(v, "addresses", place)),
     dnsRecords: list(r.dnsRecords, "records", (v) => {
       const own = fields(v, "record");

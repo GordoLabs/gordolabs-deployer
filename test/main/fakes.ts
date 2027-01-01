@@ -1,3 +1,4 @@
+import { apiOf, createSource } from "../../src/engine/source";
 import type { DeploymentView, DnsHost, DnsProviderId, FieldErrors, SettingsInput, TargetId } from "../../src/shared/contract";
 import type {
   AddressRecord, DeploymentRecord, DeploymentSecrets, DeploymentStore, DnsProvider, Finisher, FinishUpdate, PlannedChange, ProxyLead, ServerOnboarding, TargetAdapter,
@@ -41,7 +42,7 @@ export const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({
 export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
     version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
-    releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
+    releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", ownSource: false, privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
     dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
     outputs: { publicIp: "203.0.113.50", url: `https://${DOMAIN}` }, ...over,
   };
@@ -90,6 +91,9 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     lead: "proxy" as ProxyLead,
     /** The newest commit of the source, and what a look at it finds. */
     source: { repository: REPOSITORY, branch: "main", commit: releaseCommit as string | null, token: undefined as string | undefined, lost: false, found: releaseCommit },
+    /** What GitHub has for a deployment with a source of its own: the newest commit, by "repository branch", and the token it wants. */
+    branches: {} as Record<string, string>,
+    wants: undefined as string | undefined,
     /** The source's Dockerfile can build a Deployer. */
     hasDeployer: true as boolean | null,
     /** What staging runs has everything production has, and more. */
@@ -167,6 +171,17 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     latest: () => ({ ...state.source, repository: TRACKER_REPOSITORY, definition: state.tracker }),
     release: () => ({ ...source.release(), repository: TRACKER_REPOSITORY, definition: state.tracker }),
   };
+  const github = (async (url: string, init: RequestInit) => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (state.wants && new Headers(init.headers).get("authorization") !== `Bearer ${state.wants}`) return json({}, 404);
+    if (url.includes("/compare/")) return state.ahead === null ? json({}, 404) : json({ status: state.ahead ? "ahead" : "diverged" });
+    const sha = Object.entries(state.branches).find(([at]) => url === `${apiOf(at.split(" ")[0]!)}/git/ref/heads/${at.split(" ")[1]}`)?.[1];
+    return sha ? json({ object: { sha } }) : json({}, 404);
+  }) as unknown as typeof fetch;
+  const box = { available: () => true, encrypt: (plain: string) => Buffer.from(plain), decrypt: (sealed: Buffer) => sealed.toString() };
+  const openSource: ManagerDeps["openSource"] = ({ needsToken, name, ...start }) => createSource({
+    path: null, box, fetchFn: github, now: () => new Date("2026-01-02T03:04:05.000Z"), standard: null, defaults: { ...start, needsToken }, name, settings: "the page of the server",
+  });
   const shelf: Shelf = {
     products: () => (state.shelved ? [state.tracker] : []),
     source: (product) => (state.shelved && product === TRACKER.id ? trackerSource : null),
@@ -243,7 +258,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
   };
   const released: string[] = [];
   const deps: ManagerDeps = {
-    store, source, deployerSource, shelf, terraform, finisher, onboarding,
+    store, source, deployerSource, shelf, openSource, terraform, finisher, onboarding,
     targets: { digitalocean: adapter("digitalocean"), aws: adapter("aws"), gcp: adapter("gcp"), server: adapter("server") },
     dns: providers,
     workos: {

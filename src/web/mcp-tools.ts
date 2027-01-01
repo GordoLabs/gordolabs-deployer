@@ -83,6 +83,7 @@ function details(view: DeploymentView) {
     plan: view.stage === "review" && review ? {
       id: planId(view), creates: review.create, changes: review.change, removes: review.remove, server_is_replaced_with_minutes_of_downtime: review.replacesMachine,
       server_usd_per_month: review.monthlyUsd, dns_record: review.dns, sign_in_addresses_added_at_workos: review.workos?.add.map(({ uri }) => uri) ?? [], project: review.project,
+      code_comes_from: review.source && { now: review.source.from, then: review.source.to, may_not_read_the_data_of_the_server: review.source.older },
     } : null,
     steps: stepsOf(view).map(({ id, label, state }) => ({ id, label, state })),
     ip_address: finishing?.publicIp ?? null, dns_problem: errorOf(finishing?.dns.problem ?? null), owner_link_waits_in_the_deployer: finishing?.setupLinkReady ?? false,
@@ -227,8 +228,9 @@ const TOOLS: Record<string, Tool> = {
     properties: DEPLOYMENT, required: ["deployment"],
     async run({ deployment }, context) {
       const view = await find(deployment, context);
-      const source = await context.call("checkSource", [view.product]) as SourceView;
-      const { upgradeAvailable, releaseCommit } = await find(view.id, context);
+      const common = await context.call("checkSource", [view.product]) as SourceView;
+      const { upgradeAvailable, releaseCommit, ownSource } = await find(view.id, context);
+      const source = ownSource ?? common;
       return { runs: releaseCommit, newest: source.commit, repository: source.repository, branch: source.branch, checked_at: source.checkedAt, update_available: upgradeAvailable, error: errorOf(source.problem) };
     },
   },

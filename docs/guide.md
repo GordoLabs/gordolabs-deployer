@@ -72,7 +72,7 @@ messages right below it, as they come in, and works on finished and failed steps
 taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.
 
 Later, the same window can change the settings, open or close SSH on a cloud server, update the server to the
-newest version in [the repository you chose](#choosing-where-a-product-comes-from), or delete it. Deleting removes the product's data too, so the app asks you to type the domain
+newest version in [the repository you chose](#choosing-where-a-product-comes-from), [switch it to another repository or branch](#another-repository-or-branch-for-one-server), or delete it. Deleting removes the product's data too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with that data in it, and charges for it until you
 delete it in the AWS console. On a server you already have, the app stops the product and leaves its data where it is.
 
@@ -108,7 +108,7 @@ A production server can be updated to exactly what a staging server of the same 
 1. Update the staging server to the newest version, and try that version there.
 2. Open the production server and choose **Update to what staging runs**. The app shows the plan before anything changes.
 
-- Only the version is taken over (the repository, the branch and the commit). Settings, data and accounts stay apart.
+- Only the version is taken over (the repository, the branch and the commit), and with it [where later updates come from](#another-repository-or-branch-for-one-server). Settings, data and accounts stay apart.
 - The app refuses when production has changes that staging does not have, or when it can't compare the two versions.
 - Production can still be updated to the newest version directly. The page then says that staging has not run it.
 - A new server always starts with the newest version, also when you label it Production.
@@ -291,6 +291,24 @@ updates come when you bring your copy up to date.
 - A deployment stays on the commit it was deployed with. The app looks for a newer one when it starts and every hour, and
   **Check for updates** looks right away. It installs the newer one when you choose to update. Changing the source changes nothing on a server until then.
 
+### Another repository or branch for one server
+
+A server that runs can follow a source of its own, such as a release branch that gets security fixes but no new features, while
+others stay on `main`. On its page, under **Repository and branch**, choose **Change repository or branch**:
+
+1. Take a backup.
+2. Enter the repository and the branch. For a private repository, enter an access token too, unless one is saved for it.
+3. Read the plan, which names the old and the new place, and deploy it.
+
+- **The server is deployed again** with the newest version from there, as with an update. Its data stays on the data disk, or on your own server, and the product
+  brings it up to date when it starts.
+- **Later updates come from there,** and **Check for updates** looks there. Other servers, and new ones, keep the source under **Products**.
+- **An older branch may not read the data.** When the branch lacks something that the server runs now, or the app can't compare the two, it warns you and goes on only
+  if you say that you have a backup. Products convert their data to newer versions, and the Deployer can't convert it back. It is safest to switch
+  to a branch that was made from the version you run, or a later one.
+- **To go back,** open the same window and choose **Use the same source as other servers again**. The same warning can come up.
+- A server with a custom image has no repository. Choose the standard release in its settings first.
+
 ### Run it from source
 
 With Node 24.11 or later and pnpm 10, from a clone of this repository:
@@ -371,7 +389,7 @@ Then each administrator connects their own tools:
 | Prepare a deployment with a saved cloud account, and changes to address, region, size, disk, project and DNS zone | No | Yes |
 | Plan changes and updates, drop a plan, run the last checks of a deployment again | No | Yes |
 | Deploy a plan, whether for a new server, changed settings or an update | No | After your click |
-| Delete a server, connect a running one to an account, change sign-in, email or networks, open remote access, replace a key, move a deployment, change products or administrators | No | No |
+| Delete a server, connect a running one to an account, change sign-in, email, networks or where its code comes from, open remote access, replace a key, move a deployment, change products or administrators | No | No |
 | See a password, a cloud key or a setup link | No | No |
 
 **Nothing reaches a server or costs money before you click.** A tool prepares a plan and gives you a link to it. The link opens the plan in the Deployer, after you sign

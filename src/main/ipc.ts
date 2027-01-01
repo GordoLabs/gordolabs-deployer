@@ -181,6 +181,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   setWebLimit: [id, bool],
   upgrade: [id],
   promote: [id, id],
+  switchSource: [id, any(oneOf("common"), sourceInput), optional(bool)],
   destroy: [id, text],
   forget: [id, optional(bool)],
   moveTo: [id, text],

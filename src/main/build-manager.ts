@@ -62,6 +62,10 @@ export function buildManager(host: Host): Manager {
     deployerSource: createSource({
       path: join(data, "deployer-source.json"), box, fetchFn, now, standard: deployer, defaults: { ...deployer, commit: "" }, name: "Deployer",
     }),
+    openSource: ({ needsToken, name, ...start }) => createSource({
+      path: null, box, fetchFn, now, standard: null, defaults: { ...start, needsToken }, added: start.definition !== undefined, name,
+      settings: '"Change the repository or branch" on the page of the server',
+    }),
     shelf: createShelf({ dir: join(data, "products"), box, fetchFn, now }),
     terraform: createTerraform({ toolsDir: join(data, "tools"), fetchFn, vault }),
     targets: createTargets(),

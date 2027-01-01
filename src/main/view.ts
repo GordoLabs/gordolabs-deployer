@@ -18,6 +18,10 @@ export interface Pending {
   clientSecret?: string;
   /** Another release to install. */
   release?: Release;
+  /** Comes with `release`: where updates come from then. null: from the source of the product. Left out when that stays as it is. */
+  from?: Source | null;
+  /** Comes with `release`: it may lack something that the server runs now, and the user knows. */
+  older?: boolean;
   /** With these edits, the user has said what the client secret is (Entry.secretKnown). */
   secretKnown?: boolean;
   /** New passwords for the product's questions. "" clears one. */
@@ -42,6 +46,8 @@ export interface Planned {
 export interface Runtime {
   record: DeploymentRecord;
   pending: Pending | null;
+  /** The source behind record.ownSource. */
+  own: Source | null;
   planned: Planned | null;
   stage: Stage;
   progress: ProgressStep[];
@@ -96,7 +102,7 @@ function hasEdits({ record, pending, hasClientSecret }: Runtime): boolean {
   return (pending.settings !== undefined && !isDeepStrictEqual(pending.settings, record.settings)) ||
     Object.keys(pending.answers ?? {}).length > 0 ||
     (pending.clientSecret !== undefined && (pending.clientSecret !== "" || hasClientSecret)) ||
-    (pending.release !== undefined && pending.release.commit !== record.releaseCommit);
+    (pending.release !== undefined && (pending.from !== undefined || pending.release.commit !== record.releaseCommit));
 }
 
 /** The server is deleted, but not the address records the app made for it. */
@@ -166,6 +172,8 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
     canSetProject: canSetProject(rt),
     releaseCommit: isDraft ? newest.commit! : record.releaseCommit,
     repository: isDraft ? newest.repository : record.repository,
+    branch: isDraft ? newest.branch : record.branch,
+    ownSource: record.ownSource && rt.own ? { product: record.product, ...rt.own.view() } : null,
     upgradeAvailable: canUpgrade(record, newest.commit),
   });
 }
@@ -179,7 +187,7 @@ export const labeller = (record: DeploymentRecord, adapter: TargetAdapter) => (t
     ? `Install ${productOf(record).name} on ${record.server?.host ?? "your server"}`
     : adapter.resourceLabels[type] ?? OTHER_LABEL;
 
-export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"]): PlanReview {
+export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"], source: PlanReview["source"]): PlanReview {
   const count = (...actions: PlannedChange["action"][]) => {
     const totals = new Map<string, number>();
     for (const c of changes) if (actions.includes(c.action)) totals.set(labelOf(c.type), (totals.get(labelOf(c.type)) ?? 0) + 1);
@@ -195,5 +203,6 @@ export function toReview(changes: PlannedChange[], labelOf: (type: string) => st
     dns,
     workos,
     project,
+    source,
   };
 }

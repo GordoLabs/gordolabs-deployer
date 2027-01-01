@@ -21,8 +21,8 @@ const MANIFEST_LENGTH = 64 * 1024;
 
 /** The fields of a SourceInput that are wrong. */
 export class InvalidSource extends DeployError {
-  constructor(readonly fields: Record<string, string>) {
-    super({ title: "The repository could not be saved.", hint: "Correct the marked fields, then save again." });
+  constructor(readonly fields: Record<string, string>, user = { title: "The repository could not be saved.", hint: "Correct the marked fields, then save again." }) {
+    super(user);
   }
 }
 
@@ -62,19 +62,21 @@ interface Saved {
 }
 
 export interface SourceOptions {
-  /** The file it is kept in. */
-  path: string;
+  /** The file it is kept in. null: nowhere, for the source of one deployment, whose record says where that is. */
+  path: string | null;
   box: SecretBox;
   fetchFn: typeof fetch;
   now(): Date;
   /** Until something else is saved. The commit (zeros: none) stands in until the branch has been read. */
-  defaults: { repository: string; branch: string; commit: string };
+  defaults: { repository: string; branch: string; commit: string; token?: string; needsToken?: boolean; definition?: Product };
   /** The public repository, for SourceView.isDefault. */
   standard: { repository: string; branch: string } | null;
   /** The repository has a settings file, which is read with every new commit. */
   added?: boolean;
   /** What messages call it, after "the". DraftMesh when left out; an added product says it in its settings file. */
   name?: string;
+  /** Where people enter its token again. Its source settings when left out. */
+  settings?: string;
 }
 
 export function createSource(opts: SourceOptions): Source {
@@ -82,13 +84,14 @@ export function createSource(opts: SourceOptions): Source {
   /** In messages, after "the". */
   const what = (): string => (added ? saved.definition?.name ?? "product" : name);
   let saved: Saved = {
-    version: 1, repository: defaults.repository, branch: defaults.branch, checkedAt: null, needsToken: false,
+    version: 1, repository: defaults.repository, branch: defaults.branch, checkedAt: null, needsToken: defaults.needsToken ?? false,
+    ...(defaults.definition ? { definition: defaults.definition } : {}),
     commit: COMMIT.test(defaults.commit) && !/^0+$/.test(defaults.commit) ? defaults.commit : null,
   };
-  let token: string | undefined;
+  let token = defaults.token;
   let problem: UserError | null = null;
   try {
-    const found = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as Saved : null;
+    const found = path !== null && existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as Saved : null;
     if (found?.version === 1 && parseRepository(found.repository) === found.repository && BRANCH.test(found.branch)) {
       saved = { ...found, commit: found.commit && COMMIT.test(found.commit) ? found.commit : null };
       if (found.token && box.available()) token = box.decrypt(Buffer.from(found.token, "base64"));
@@ -99,8 +102,9 @@ export function createSource(opts: SourceOptions): Source {
 
   function keep(next: Saved, nextToken: string | undefined): void {
     const { token: _old, ...rest } = next;
-    saved = nextToken && box.available() ? { ...rest, token: box.encrypt(nextToken).toString("base64") } : rest;
     token = nextToken;
+    if (path === null) return void (saved = rest);
+    saved = nextToken && box.available() ? { ...rest, token: box.encrypt(nextToken).toString("base64") } : rest;
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeAtomic(path, `${JSON.stringify(saved, null, 2)}\n`);
   }
@@ -171,7 +175,7 @@ export function createSource(opts: SourceOptions): Source {
   }
 
   const tokenState = (): SourceView["token"] => (!saved.needsToken ? "none" : token ? "saved" : "missing");
-  const askAgain = (): DeployError => refuse("The access token for the repository is not here any more.", `Open the ${what()} source settings and enter it again.`);
+  const askAgain = (): DeployError => refuse("The access token for the repository is not here any more.", `Open ${opts.settings ?? `the ${what()} source settings`} and enter it again.`);
 
   // One at a time, so that a slow look at the old branch can't write over a new choice.
   let last: Promise<unknown> = Promise.resolve();
