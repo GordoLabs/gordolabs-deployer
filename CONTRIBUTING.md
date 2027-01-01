@@ -22,6 +22,7 @@ Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 | `src/targets/` | One adapter for each place to deploy to. |
 | `src/dns/` | One client for each DNS provider, and the rules for changing somebody's address record. |
 | `src/handbook/` | The documentation of all deployments: the Markdown, its pictures as SVG, and what an administrator needs at each provider. `places.ts` names the parts as `terraform/<target>/main.tf` does. The page makes the PNG and the zip file (`src/renderer/save-documentation.ts`). |
+| `src/draftmesh/` | Keeps that documentation in a workspace of a DraftMesh: the OAuth sign-in, the calls to its `/mcp`, and `merge.ts`, which saves around what people wrote and commented there. |
 | `src/signin/` | What the app sets up at a sign-in provider: the addresses WorkOS needs. |
 | `src/ssh/` | SSH, the checks on an existing server, and the steps after an apply. |
 | `src/renderer/` | The window (React), the same for both editions. `static/index.html` is its page in the app, `static/server.html` on a server. |

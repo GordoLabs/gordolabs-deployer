@@ -60,7 +60,7 @@ describe("the documentation", () => {
     await heading("Documentation of your deployments");
     await screen.findByRole("img", { name: /Preview of the first picture/ });
     expect(called(api, "documentation")).toHaveLength(1);
-    expect((button("Save the documentation") as HTMLButtonElement).disabled).toBe(false);
+    expect((button("Save as a file") as HTMLButtonElement).disabled).toBe(false);
     expect(wording()).not.toMatch(BANNED);
     await press("Back");
     await heading("Your deployments");
@@ -78,10 +78,46 @@ describe("the documentation", () => {
       if (saved.push(name) === 1) throw new Error("No picture");
     };
     render(createElement(Documentation, { api: createFakeApi({ deployments: [preview("home")] }), onBack: () => {}, save }));
-    await press("Save the documentation");
+    await press("Save as a file");
     expect((await screen.findByRole("alert")).textContent).toContain("Something went wrong");
-    await press("Save the documentation");
+    await press("Save as a file");
     expect((await screen.findByRole("status")).textContent).toContain("deployments-2026-01-15.zip");
+  });
+});
+
+describe("keeping the documentation in DraftMesh", () => {
+  const draw = async ({ pictures }: { pictures: { name: string }[] }) => pictures.map(({ name }) => ({ name, png: "iVBORw0KGgo=" }));
+  const show = (options: FakeOptions = {}) => {
+    const api = createFakeApi({ deployments: [preview("home")], ...options });
+    render(createElement(Documentation, { api, onBack: () => {}, draw }));
+    return api;
+  };
+
+  it("signs in, creates a workspace, and then takes one button", async () => {
+    const api = show();
+    await user.type(await screen.findByLabelText("Address of your DraftMesh"), "docs.example.com{Enter}");
+    const name = await screen.findByLabelText("Name of the new workspace");
+    expect(name).toHaveProperty("value", "Our deployments");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save to DraftMesh");
+    await screen.findByText("Saved.");
+    expect(called(api, "saveToDraftmesh")).toEqual([[[{ name: "overview.png", png: "iVBORw0KGgo=" }], { create: "Our deployments" }]]);
+    await press("Save to DraftMesh");
+    await screen.findByText(/In one place, what people had changed gave way/);
+    expect(called(api, "saveToDraftmesh")[1]).toHaveLength(1);
+    await press("Open in DraftMesh");
+    await press("Use another DraftMesh");
+    await screen.findByLabelText("Address of your DraftMesh");
+  });
+
+  it("lets somebody choose a workspace where the DraftMesh does not create one", async () => {
+    const api = show({ oldDraftmesh: true });
+    await user.type(await screen.findByLabelText("Address of your DraftMesh"), "docs.example.com");
+    await press("Sign in to DraftMesh");
+    await screen.findByText(/does not let the Deployer create a workspace/);
+    await press("Save to DraftMesh");
+    await screen.findByText("Saved.");
+    expect(called(api, "saveToDraftmesh")[0]![1]).toEqual({ id: "team" });
   });
 });
 

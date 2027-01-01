@@ -23,6 +23,7 @@ let running: Running | null;
 let parts: ManagerParts;
 let calls: [string, unknown[]][];
 let views: DeploymentView[];
+let finish: Manager["finishDraftmesh"];
 
 /** A manager that only remembers what it was asked. */
 function fakeManager(given: ManagerParts): Manager {
@@ -35,6 +36,7 @@ function fakeManager(given: ManagerParts): Manager {
     },
     shutdown: async () => undefined,
     received: async () => false,
+    finishDraftmesh: (...args) => finish(...args),
   };
   const rest = createFakeApi() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   return new Proxy(own, {
@@ -219,6 +221,37 @@ describe("a Deployer server", () => {
     expect((await bo.fetch(open!)).status).toBe(404);
     expect((await ada.fetch(open!)).headers.get("location")).toBe("https://docs.example.com/auth/setup?token=example");
     expect((await ada.fetch(open!)).status).toBe(404);
+  });
+
+  it("brings a sign-in to DraftMesh back to the person who started it, and to nobody else", async () => {
+    const finished: [string, string | null][] = [];
+    finish = async (person, answer) => {
+      finished.push([person, answer.get("code")]);
+      return { ok: answer.get("code") === "right", title: "Title", message: "<b>Message</b>", address: "https://docs.example.com" };
+    };
+    const origin = await start();
+    const ada = await owner(origin);
+    const path = "/draftmesh/callback?state=s&code=right";
+    expect(parts.draftmesh!.callback!()).toBe(`${origin}/draftmesh/callback`);
+    expect(() => parts.draftmesh!.person()).toThrow();
+    expect((await new Person(origin).fetch(path)).status).toBe(403);
+    expect(finished).toEqual([]);
+    const page = await ada.fetch(path);
+    expect([page.status, await page.text()]).toEqual([200, expect.stringContaining("&lt;b&gt;Message")]);
+    expect((await ada.fetch("/draftmesh/callback?code=wrong")).status).toBe(400);
+    const { value: me } = await ada.post("admin/me");
+    expect(finished).toEqual([[me.id, "right"], [me.id, "wrong"]]);
+    const { value: log } = await ada.post("admin/activity");
+    expect(log.filter((entry: { action: string }) => entry.action === "connectDraftmesh").map(({ about, ok }: { about: string; ok: boolean }) => [about, ok])).toEqual(expect.arrayContaining([["https://docs.example.com", true], ["https://docs.example.com", false]]));
+    expect(JSON.stringify(log)).not.toContain("right");
+  });
+
+  it("takes the pictures of the documentation, and nothing else that large", async () => {
+    const ada = await owner(await start());
+    const png = "A".repeat(2 * 1024 * 1024);
+    expect((await ada.post("call/saveToDraftmesh", [[{ name: "overview.png", png }], { create: "Our deployments" }])).value.ok).toBe(true);
+    expect((await ada.post("call/saveToDraftmesh", [[{ name: "../overview.png", png }]])).value.ok).toBe(false);
+    expect((await ada.post("call/plan", [png])).status).toBe(413);
   });
 
   it("writes down who did what, and never the credentials", async () => {

@@ -147,6 +147,15 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   saveSource: [sourceInput, optional(product)],
   checkSource: [optional(product)],
   documentation: [],
+  draftmesh: [],
+  connectDraftmesh: [text],
+  draftmeshWorkspaces: [],
+  saveToDraftmesh: [
+    list(1000, obj({ name: str(200, /^[\w.-]+\.png$/), png: str(8_000_000, /^[A-Za-z0-9+/]+={0,2}$/) })),
+    optional(any(obj({ create: str(200, /\S/) }), obj({ id: str(200, /\S/) }))),
+  ],
+  openDraftmesh: [],
+  disconnectDraftmesh: [],
   create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS))],
   setEnvironment: [id, any(none, oneOf(...ENVIRONMENTS))],
   pickFile: [oneOf("gcp-key", "ssh-key")],
@@ -184,7 +193,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
 };
 
 /** The calls that answer with a Result rather than a bare value. */
-const PLAIN: ReadonlySet<CallName> = new Set(["appInfo", "list", "products", "listedProducts", "source", "checkSource", "pickFile", "awsProfiles", "copyText", "openLink", "revealFolder", "detectDns", "savedKeys"]);
+const PLAIN: ReadonlySet<CallName> = new Set(["appInfo", "list", "products", "listedProducts", "source", "checkSource", "pickFile", "awsProfiles", "copyText", "openLink", "revealFolder", "detectDns", "savedKeys", "draftmesh"]);
 
 export const CALL_NAMES = Object.keys(ARGUMENTS) as CallName[];
 

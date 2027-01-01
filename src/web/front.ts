@@ -11,6 +11,8 @@ import { fileAt, readAsset } from "../main/assets";
 import { CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
 import { PARCEL_LIMIT } from "../move/parcel";
 import { ASKS, MOVE_ID, type Ask } from "../move/seal";
+import { renderMessagePage, sendPage } from "../auth/providers/builtin-pages";
+import type { Finished } from "../draftmesh";
 import type { DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
 import { GRANTS, type AdminCall, type AiTools, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
@@ -28,6 +30,9 @@ import type { Uploads } from "./uploads";
 const BODY_LIMIT = 512 * 1024;
 /** A sealed parcel, as base64. */
 const SEND_LIMIT = Math.ceil(PARCEL_LIMIT * 4 / 3) + 4096;
+/** The pictures of the documentation, as base64. */
+const PICTURES_LIMIT = 32 * 1024 * 1024;
+export const DRAFTMESH_CALLBACK = "/draftmesh/callback";
 const HEARTBEAT_MS = 25_000;
 const LINK_MS = 60_000;
 
@@ -36,6 +41,8 @@ const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFi
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
   "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals", "aiTools",
+  // The sign-in is written down once it worked.
+  "draftmesh", "draftmeshWorkspaces", "openDraftmesh", "connectDraftmesh",
 ]);
 
 const HEADERS = {
@@ -68,7 +75,9 @@ export interface FrontOptions {
   security: Omit<Security, "address" | "proxyUnknown" | "keyApart" | "keyCopied">;
   trustedProxy: boolean;
   /** Runs a call and collects the address it wants opened. */
-  opening<T>(work: () => Promise<T>): Promise<{ value: T; url: string | null }>;
+  opening<T>(memberId: string, work: () => Promise<T>): Promise<{ value: T; url: string | null }>;
+  /** A browser comes back from the sign-in to a DraftMesh. */
+  finishDraftmesh(memberId: string, answer: URLSearchParams): Promise<Finished>;
   log(line: string): void;
   now(): number;
 }
@@ -149,7 +158,7 @@ export function createFront(opts: FrontOptions): Front {
       if (!res.headersSent) sendJson(req, res, 401, { error: "signed_out" });
       return;
     }
-    const body = await readJsonObjectBody(req, BODY_LIMIT);
+    const body = await readJsonObjectBody(req, kind === "call" && name === "saveToDraftmesh" ? PICTURES_LIMIT : BODY_LIMIT);
     if (!body.ok || !Array.isArray(body.value.args)) return sendJson(req, res, body.ok ? 400 : body.status, { error: "bad_request" });
     const { args } = body.value as { args: unknown[] };
     const reply = kind === "call" ? await call(who, name, args) : await adminCall(who, name, args, req);
@@ -176,7 +185,7 @@ export function createFront(opts: FrontOptions): Front {
     if (!(CALL_NAMES as string[]).includes(name) || NOT_HERE.has(name as CallName)) return null;
     // JSON has no undefined: an argument that was left out arrives as null.
     const given = args.map((arg) => arg ?? undefined);
-    const { value, url } = await opts.opening(() => perform(who, name as CallName, given));
+    const { value, url } = await opts.opening(who.member.id, () => perform(who, name as CallName, given));
     if (url === null) return { value };
     for (const [key, link] of links) if (link.until <= now()) links.delete(key);
     const key = randomUUID();
@@ -277,6 +286,15 @@ export function createFront(opts: FrontOptions): Front {
     }
     links.delete(key);
     redirect(res, link.url);
+  }
+
+  /** Only the person who started the sign-in can finish it, so nobody is talked into saving to somebody else's account. */
+  async function draftmesh(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const who = await provider.authenticate(req);
+    if (!who || !mayDeploy(who.member)) return sendPage(req, res, 403, renderMessagePage({ title: "You are signed out of the Deployer", message: "Sign in to the Deployer, then sign in to DraftMesh from there again." }));
+    const { ok, address, title, message } = await opts.finishDraftmesh(who.member.id, new URL(req.url ?? "/", "http://route.invalid").searchParams);
+    if (address) activity.add({ who: who.member.email ?? who.member.displayName, action: "connectDraftmesh", about: address, ok });
+    sendPage(req, res, ok ? 200 : 400, renderMessagePage({ title, message }));
   }
 
   async function page(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -408,6 +426,7 @@ export function createFront(opts: FrontOptions): Front {
       req.resume();
       return plain(res, 404, "Not found");
     }
+    if (method === "GET" && pathname === DRAFTMESH_CALLBACK) return draftmesh(req, res);
     if (pathname === "/api/events") return events(req, res);
     if (pathname.startsWith("/open/")) return open(req, res, pathname.slice(6));
     return page(req, res, pathname);
