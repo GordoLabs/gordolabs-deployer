@@ -115,6 +115,12 @@ describe("a Deployer server", () => {
     expect(calls).toHaveLength(4);
   });
 
+  it("takes the label off a deployment again", async () => {
+    const ada = await owner(await start());
+    for (const label of ["production", null]) expect((await ada.post("call/setEnvironment", ["d1", label])).value).toEqual({ ok: true, value: null });
+    expect(calls.filter(([name]) => name === "setEnvironment")).toEqual([["setEnvironment", ["d1", "production"]], ["setEnvironment", ["d1", null]]]);
+  });
+
   it("refuses other sites, other names and other methods", async () => {
     const origin = await start();
     const ada = await owner(origin);

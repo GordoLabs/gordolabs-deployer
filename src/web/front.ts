@@ -8,7 +8,7 @@ import { hostAllowed, originAllowedForPost } from "../auth/request-gates";
 import type { AuthenticatedMember, AuthProvider } from "../auth/provider";
 import { isProxyPeerRange, normalizeAddress } from "../auth/client-rate-limit";
 import { fileAt, readAsset } from "../main/assets";
-import { CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
+import { argumentsFromJson, CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
 import { PARCEL_LIMIT } from "../move/parcel";
 import { ASKS, MOVE_ID, type Ask } from "../move/seal";
 import { renderMessagePage, sendPage } from "../auth/providers/builtin-pages";
@@ -172,7 +172,7 @@ export function createFront(opts: FrontOptions): Front {
     const about = names.get(id) ?? (name === "removeProduct" ? id : name === "saveSource" || name === "addProduct" ? (given[0] as { repository?: unknown } | undefined)?.repository : null);
     return record(who, name, typeof about === "string" ? about.slice(0, 200) : null, async () => {
       const error = updater.holds(name);
-      return error ? { ok: false, error } : dispatch(calls, name, given);
+      return error ? { ok: false, error } : dispatch(calls, name, argumentsFromJson(name, given));
     });
   }
 
@@ -183,9 +183,7 @@ export function createFront(opts: FrontOptions): Front {
       return { value: uploads.add(file.slice(0, 200), content) };
     }
     if (!(CALL_NAMES as string[]).includes(name) || NOT_HERE.has(name as CallName)) return null;
-    // JSON has no undefined: an argument that was left out arrives as null.
-    const given = args.map((arg) => arg ?? undefined);
-    const { value, url } = await opts.opening(who.member.id, () => perform(who, name as CallName, given));
+    const { value, url } = await opts.opening(who.member.id, () => perform(who, name as CallName, args));
     if (url === null) return { value };
     for (const [key, link] of links) if (link.until <= now()) links.delete(key);
     const key = randomUUID();
@@ -369,8 +367,7 @@ export function createFront(opts: FrontOptions): Front {
       return refuse(405, "Only POST works here.");
     }
     await answerMcp(req, res, who.access, {
-      // JSON has no undefined, and the calls take no null for what was left out.
-      call: (name, args) => perform(who, name, args.map((arg) => arg ?? undefined)),
+      call: (name, args) => perform(who, name, args),
       activity: () => activity.latest(),
       askToDeploy(id) {
         activity.add({ who: who.member.email ?? who.member.displayName, app: who.app, action: "askDeploy", about: names.get(id) ?? null, ok: true });
