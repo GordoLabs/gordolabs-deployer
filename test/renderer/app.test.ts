@@ -1867,6 +1867,29 @@ describe("on a Deployer server", () => {
     expect(server.calls.at(-1)!.method).toBe("signOut");
   });
 
+  it("lets an owner turn AI tools on and off, and disconnect one", async () => {
+    const { server } = openServer();
+    await press("AI tools");
+    await heading("AI tools");
+    expect(await screen.findByText("https://deploy.example.com/mcp")).toBeTruthy();
+    await press("Disconnect Example Editor of bo@example.com");
+    await waitFor(() => expect(screen.queryByText("Example Editor")).toBeNull());
+    await press("Turn off");
+    expect(document.querySelector("form form")).toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off" }));
+    await press("Turn on AI tools");
+    expect(await screen.findByText("No tool is connected.")).toBeTruthy();
+    expect(server.calls).toEqual([{ method: "disconnectApp", args: ["g2"] }, { method: "setAiTools", args: ["off"] }, { method: "setAiTools", args: ["on"] }]);
+    expect(wording()).not.toMatch(/\b(run|install|terminal|command)\b/i);
+  });
+
+  it("shows an administrator their tools, without the switch", async () => {
+    openServer({}, createFakeServer("admin"));
+    await press("AI tools");
+    await screen.findByText("Your connected tools");
+    expect(screen.queryByRole("button", { name: "Turn off" })).toBeNull();
+  });
+
   it("tells an owner what is left to do to protect it", async () => {
     openServer();
     await press("Administrators");

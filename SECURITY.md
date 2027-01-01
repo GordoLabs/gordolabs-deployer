@@ -21,6 +21,8 @@ A way around any of these is in scope.
   [Protect it](docs/guide.md#protect-it).
 - The server edition never runs without sign-in, and checks who asks, from where and with which arguments on every call.
 - With a password, nothing opens before a code from an authenticator or a recovery code. Each works once.
+- AI tools reach the server edition only after an owner has turned them on and a signed-in administrator has approved the tool. One that may only look changes
+  nothing. None can deploy: that takes a click of a signed-in administrator on the page with the plan. None can delete a server, change who gets in, or get a password, a cloud key or a setup link.
 - The link that creates the owner account is printed only in the server's own output, and works once. So does the one that
   `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` asks for.
 

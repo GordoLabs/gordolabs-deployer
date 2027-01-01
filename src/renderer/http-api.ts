@@ -112,6 +112,7 @@ export function createHttpApi(): ServerApi {
       setAccess: admin("setAccess"), resetSignIn: admin("resetSignIn"), security: admin("security"), copyKey: admin("copyKey"), confirmKey: admin("confirmKey"), activity: admin("activity"),
       updates: admin("updates"), checkUpdates: admin("checkUpdates"), updateDeployer: admin("updateDeployer"),
       arrivals: admin("arrivals"), makeMoveCode: admin("makeMoveCode"), acceptMove: admin("acceptMove"), refuseMove: admin("refuseMove"),
+      aiTools: admin("aiTools"), setAiTools: admin("setAiTools"), disconnectApp: admin("disconnectApp"),
     } as AdminApi,
     signOut,
   };

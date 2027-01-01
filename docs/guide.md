@@ -334,6 +334,39 @@ The app keeps the record of the Deployer server. Change its settings or delete i
 A server set up this way gets its certificate from a public authority, so ports 80 and 443 have to be reachable from the internet. The allowed
 networks are checked by the Deployer itself. If no port may be open to the internet, run the container as below.
 
+### Let AI tools work with it
+
+Claude and other AI tools that speak the Model Context Protocol (MCP) can look at your deployments and, if you allow it, change them. This is turned off until
+an owner opens **AI tools** and chooses **Turn on AI tools**. The desktop app does not have it.
+
+Then each administrator connects their own tools:
+
+1. Copy the address from the **AI tools** page. It is the Deployer's own with `/mcp` at the end, such as `https://deploy.example.com/mcp`.
+2. Add it in your AI tool as a custom connector, also called a remote MCP server.
+3. The tool opens a page of the Deployer. Sign in as usual, check which tool asks and where your answer goes, and choose what it may do.
+
+| | Only look | Look and make changes |
+|---|---|---|
+| See deployments, settings, plans, logs, prices, saved accounts by name, and the activity | Yes | Yes |
+| Prepare a deployment with a saved cloud account, and changes to address, region, size, disk, project and DNS zone | No | Yes |
+| Plan changes and updates, drop a plan, run the last checks of a deployment again | No | Yes |
+| Deploy a plan, whether for a new server, changed settings or an update | No | After your click |
+| Delete a server, connect a running one to an account, change sign-in, email or networks, open remote access, replace a key, move a deployment, change products or administrators | No | No |
+| See a password, a cloud key or a setup link | No | No |
+
+**Nothing reaches a server or costs money before you click.** A tool prepares a plan and gives you a link to it. The link opens the plan in the Deployer, after you sign
+in if you have to. Read there what will be created, changed and removed, then choose **Deploy**. The tool can't do that for you, and can follow the work afterwards.
+Running the last checks again needs no click: it finishes a deployment that a person already started, which can write its address record again.
+
+- **A connection ends** after 30 days, when its person loses access or gets a new password, and when somebody chooses **Disconnect**. Owners see and can end everyone's,
+  administrators their own. **Turn off** ends all of them.
+- **The activity** shows each change with the person and the name the tool gave itself, and when a tool asked for something to be deployed.
+- **What a tool sees goes to its maker**, as with anything you show it. That includes settings, logs and the email addresses in the activity.
+- **Allowed networks count for tools too.** A tool on a computer in your network can connect. One that runs at its maker, such as Claude on the web, connects
+  from there, so it can't unless you allow those addresses as well. For Claude they are
+  [published by Anthropic](https://platform.claude.com/docs/en/api/ip-addresses). Everyone who uses Claude connects from the same ones, so sign-in is then the lock.
+- **An access proxy** that signs people in before they reach the Deployer stops tools as well.
+
 ### Update it
 
 An owner updates a server that the app made in the browser. When a newer version is out, **Update this Deployer** appears on the left. It leads to
@@ -475,12 +508,12 @@ ones that the Deployer can check itself.
    made, leave ports 80 and 443 open: it needs them for its certificate.
 3. **Use your identity provider,** and require a second step there for this application. Passkeys and security keys are best, because a fake
    sign-in page can't pass them on; codes from an app can be. Allow only the group that needs it, and only managed devices if your provider can check that.
-4. **Keep the circle small.** Every administrator can delete every server. Have two owners, not one and not ten, no shared accounts, and look
+4. **Keep the circle small.** Every administrator can delete every server, and can connect AI tools while an owner has them [turned on](#let-ai-tools-work-with-it). Have two owners, not one and not ten, no shared accounts, and look
    through the list every few months.
 5. **Give it narrow cloud keys.** Use a separate cloud account or project for what it manages, and a key that can do only what the Deployer needs. Then a
    break-in ends there. Replace the keys regularly, and set a budget alert at the provider.
 6. **Watch it from outside.** Send the container's output to your log system. Alert on `"action":"signIn","ok":false` in numbers, on any
-   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
+   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `setAiTools`, `connectApp`, `disconnectApp`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
    cloud provider's own audit log too: whoever takes over this server can change its log, but not that one.
 7. **Protect the machine.** Nothing else should run on it. Limit who can sign in to it, encrypt its disk, and install updates of the system, the container
    and the Deployer soon after they appear.

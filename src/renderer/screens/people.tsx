@@ -55,6 +55,7 @@ const ACTIONS: Record<string, string> = {
   changeSignIn: "Changed their own sign-in", resetSignIn: "Reset the sign-in of", finishReset: "Chose a new password", createOwner: "Created the owner account",
   acceptInvite: "Accepted an invitation", directoryAdded: "Gave access to", directoryRemoved: "Took away the access of",
   receiveMove: "Received a deployment that waits for an owner:", cancelMove: "Took back a deployment that was waiting:", makeMoveCode: "Created a move code", acceptMove: "Accepted the deployment", refuseMove: "Refused the deployment", replaceKey: "Gave the server a new key",
+  askDeploy: "Asked for a person to deploy", setAiTools: "Turned AI tools", connectApp: "Connected the AI tool", disconnectApp: "Disconnected the AI tool",
   updateDeployer: "Started an update of this Deployer to", invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
   copyKey: "Showed the key of this Deployer", confirmKey: "Confirmed a recovery copy of the key",
 };
@@ -91,7 +92,7 @@ export function checksOf({ signIn, networks, address, proxyUnknown, keyApart, ke
   ];
 }
 
-const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function People({ api, session, updating: { updates, refresh }, onBack }: { api: DeployerApi; session: ServerSession; updating: UpdatesState; onBack: () => void }) {
   const { admin, me } = session;
@@ -282,7 +283,7 @@ export function People({ api, session, updating: { updates, refresh }, onBack }:
             {activity.map((entry, i) => (
               <li key={`${entry.at}-${i}`}>
                 <span><b>{ACTIONS[entry.action] ?? entry.action}</b>{!entry.ok && " (did not work)"}{entry.about && <> {entry.about}</>}</span>
-                <span className="muted">{entry.who}, {when(entry.at)}{entry.from && `, from ${entry.from}`}</span>
+                <span className="muted">{entry.who}{entry.app !== undefined && ` with ${entry.app}`}, {when(entry.at)}{entry.from && `, from ${entry.from}`}</span>
               </li>
             ))}
           </ul>

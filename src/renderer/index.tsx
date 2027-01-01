@@ -21,7 +21,7 @@ if (api) {
     <App
       server={server}
       api={createFakeApi({ edition: server ? "server" : "app", deployments, savedKeys: PREVIEW_KEYS[stage], awsProfiles: ["default", "work"], dns: stage === "wrong-dns" ? "wrong" : "resolved" })}
-      initialRoute={stage === "where" ? { at: "new", product: "draftmesh" } : stage === "source" ? { at: stage, product: "draftmesh" } : stage === "people" || stage === "arrivals" || stage === "products" || stage === "add" || stage === "documentation" ? { at: stage } : stage !== "home" && deployments[0] ? { at: "open", id: deployments[0].id } : { at: "home" }}
+      initialRoute={stage === "where" ? { at: "new", product: "draftmesh" } : stage === "source" ? { at: stage, product: "draftmesh" } : stage === "people" || stage === "ai-tools" || stage === "arrivals" || stage === "products" || stage === "add" || stage === "documentation" ? { at: stage } : stage !== "home" && deployments[0] ? { at: "open", id: deployments[0].id } : { at: "home" }}
     />,
   );
 } else {

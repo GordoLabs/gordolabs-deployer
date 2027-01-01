@@ -31,6 +31,8 @@ export interface People {
 export interface Activity {
   at: string;
   who: string;
+  /** The AI tool that did it for them. */
+  app?: string;
   /** A method of DeployerApi or AdminApi. */
   action: string;
   /** The address or the person it was about. */
@@ -88,6 +90,36 @@ export interface Arrival {
   at: string;
 }
 
+/** What a person lets an AI tool do. "change" includes looking. */
+export type AppAccess = "look" | "change";
+
+/** An AI tool that works here for somebody. */
+export interface ConnectedApp {
+  id: string;
+  /** What it calls itself. */
+  name: string;
+  /** Where the approval went: a site, or "localhost" for an app on the person's own computer. */
+  host: string;
+  /** Whose access it uses. */
+  person: string;
+  access: AppAccess;
+  connectedAt: string;
+  lastUsedAt: string | null;
+  /** Then the person has to approve it again. */
+  endsAt: string;
+}
+
+export interface AiTools {
+  /** An owner has turned them on. */
+  on: boolean;
+  /** What people enter in their AI tool. */
+  address: string;
+  /** Only tools that reach this server from one of these can connect. Empty: from everywhere. */
+  networks: string[];
+  /** Everyone's for an owner, otherwise only one's own. */
+  apps: ConnectedApp[];
+}
+
 export interface AdminApi {
   me(): Promise<Me>;
   /** Owners only, like the other calls about people. */
@@ -115,6 +147,11 @@ export interface AdminApi {
   /** From now on the deployment is managed here, and not in the app any more. */
   acceptMove(id: string): Promise<Result<{ deployment: string }>>;
   refuseMove(id: string): Promise<Result<null>>;
+  aiTools(): Promise<Result<AiTools>>;
+  /** Owners only. "off" disconnects every tool. */
+  setAiTools(state: "on" | "off"): Promise<Result<null>>;
+  /** One's own; an owner can disconnect anybody's. */
+  disconnectApp(id: string): Promise<Result<null>>;
   /** Newest first. */
   activity(): Promise<Activity[]>;
 }
