@@ -25,9 +25,9 @@ async function toPng({ svg, width, height }: Picture): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** A folder with the Markdown file and its pictures, as a zip file. */
-export async function packDocumentation({ name, markdown, pictures }: Documentation, draw = toPng): Promise<Uint8Array> {
-  const files: Record<string, Uint8Array> = { [`${name}/deployments.md`]: strToU8(markdown) };
+/** A folder with the pages and their pictures, as a zip file. */
+export async function packDocumentation({ name, pages, pictures }: Documentation, draw = toPng): Promise<Uint8Array> {
+  const files: Record<string, Uint8Array> = Object.fromEntries(pages.map(({ path, markdown }) => [`${name}/${path}`, strToU8(markdown)]));
   // One after the other: a canvas takes a lot of memory.
   for (const picture of pictures) files[`${name}/images/${picture.name}`] = await draw(picture);
   return zipSync(files);

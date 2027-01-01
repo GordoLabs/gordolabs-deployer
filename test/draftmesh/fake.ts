@@ -48,6 +48,7 @@ export function fakeDraftmesh() {
         if (!files) return { code: "not_found" };
         if (file && args.baseVersionId === undefined) return { code: "base_required" };
         if (args.baseVersionId !== file?.versionId) return { code: "precondition_failed" };
+        if (args.preserveMarkers && (String(file?.content).match(/<!-- @draftmesh.*?-->/g) ?? []).some((marker) => !args.content.includes(marker))) return { code: "unprocessable" };
         files.set(args.path, { content: args.content ?? Buffer.from(args.contentBase64, "base64"), versionId: randomUUID() });
         return { value: { versionId: "new" } };
       case "delete_doc": return files!.delete(args.path) ? { value: {} } : { code: "not_found" };

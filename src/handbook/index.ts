@@ -1,4 +1,4 @@
-// Documentation of everything a Deployer manages, for the administrators who share it: one Markdown file and its pictures.
+// Documentation of everything a Deployer manages, for the administrators who share it: a main page in Markdown, one for each deployment, and pictures.
 // It is written for the day the Deployer can't be used, so it names places, folders and commands. It never holds a secret: it is
 // made from the records, which have none, and it leaves out what only a person can judge, such as the answers to a product's questions.
 import { DEPLOYER, foldersOf, productOf, sentence } from "../products";
@@ -46,18 +46,23 @@ const placeOf = ({ record: { target, settings } }: Entry): string => {
   return target === "server" || !where ? PLACES[target].name : `${PLACES[target].name}, ${where}`;
 };
 
-/** As GitHub makes the target of a link from a heading. */
-const slug = (heading: string): string => heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+const MAIN = "deployments.md";
+const TITLE = "Our deployments";
+const pathOf = (file: string): string => `deployments/${file}.md`;
 
 /** Different for each deployment, also when two have the same address. */
 function namesFor(deployments: Entry[]): Map<string, { heading: string; file: string }> {
   const used = new Set<string>();
   return new Map(deployments.map((entry) => {
     const domain = domainOf(entry);
-    let heading = domain;
-    for (let n = 2; used.has(heading); n += 1) heading = `${domain} (${n})`;
-    used.add(heading);
-    return [entry.record.id, { heading, file: heading.replace(/[^A-Za-z0-9.-]+/g, "-").replace(/^[.-]+|-+$/g, "") || "server" }];
+    for (let n = 1; ; n += 1) {
+      const heading = n === 1 ? domain : `${domain} (${n})`;
+      const file = heading.replace(/[^A-Za-z0-9.-]+/g, "-").replace(/^[.-]+|-+$/g, "") || "server";
+      // Some computers don't tell capitals apart.
+      if (used.has(file.toLowerCase())) continue;
+      used.add(file.toLowerCase());
+      return [entry.record.id, { heading, file }];
+    }
   }));
 }
 
@@ -82,7 +87,7 @@ function loginOf(entry: Entry) {
   return { user, port, host, root: user === "root" ? "" : "sudo " };
 }
 
-function section(entry: Entry, { heading, file }: { heading: string; file: string }, input: HandbookInput) {
+function page(entry: Entry, { heading, file }: { heading: string; file: string }, input: HandbookInput) {
   const { record, stage } = entry;
   const { settings, target, outputs } = record;
   const { signIn, email, image, dnsHost } = settings;
@@ -233,23 +238,26 @@ function section(entry: Entry, { heading, file }: { heading: string; file: strin
 
   const waiting = record.move ? `\n> **This deployment is on its way to the Deployer at ${text(record.move.to)}.** Make this documentation again, there, once it is accepted.\n` : "";
   return {
+    path: pathOf(file),
     picture: { name: `${file}.png`, ...picture },
     markdown: [
-      `## ${text(heading)}`, waiting,
-      `![How visitors reach ${text(heading)}, what runs on its server, and where the data is](images/${file}.png)`,
+      `# ${text(heading)}`,
+      // No date: a page changes only when its deployment does.
+      `Part of [${TITLE}](../${MAIN}), which has the overview, what is true of every server, and when this was written.`, waiting,
+      `![How visitors reach ${text(heading)}, what runs on its server, and where the data is](../images/${file}.png)`,
       table(["What", "Now"], facts.map(([name, value]) => [`**${name}**`, value])),
-      "### Where things are",
+      "## Where things are",
       `At ${place.name}:`,
       table(["Part", "Name", "Where to find it"], place.parts(record).map(({ what, name, link }) => [what, code(name), link ? `[Open](${link})` : ""])),
       "On the server:",
       table(["Path", "What it holds"], files.map(([path, holds]) => [code(path), holds])),
       `Firewall: ${firewallLines(record).map(text).join("; ").replace(/\.;/g, ";").replace(/\.$/, "")}.`,
       ...(outputs ? [] : ["**The server has not finished its first deployment**, so parts of this may not exist yet."]),
-      "### Getting into the server", ...access,
-      "### Backing up", ...backup,
-      "### Restoring", ...restore,
-      "### When something is wrong", ...checks,
-    ].filter((part) => part !== "").join("\n\n"),
+      "## Getting into the server", ...access,
+      "## Backing up", ...backup,
+      "## Restoring", ...restore,
+      "## When something is wrong", ...checks,
+    ].filter((part) => part !== "").join("\n\n") + "\n",
   };
 }
 
@@ -285,7 +293,7 @@ export function writeHandbook(input: HandbookInput): Documentation {
   const here = sorted.filter(({ record }) => isDocumented(record));
   const gone = sorted.filter(({ record }) => record.move?.state === "done");
   const names = namesFor(here);
-  const sections = here.map((entry) => section(entry, names.get(entry.record.id)!, input));
+  const details = here.map((entry) => page(entry, names.get(entry.record.id)!, input));
 
   const groups = new Map<string, Group>();
   for (const entry of here) {
@@ -300,15 +308,19 @@ export function writeHandbook(input: HandbookInput): Documentation {
   const overview = drawOverview(app ? "App on one computer" : "Server with a web page", [...groups.values()]);
   const count = here.length === 1 ? "1 deployment" : `${here.length} deployments`;
 
+  const productName = ({ record }: Entry): string => sentence(productOf(record).name);
+  const byProduct = [...here].sort((a, b) => productName(a).localeCompare(productName(b)));
+
   const markdown = [
-    "# Our deployments",
+    `# ${TITLE}`,
     `Made by GordoLabs Deployer ${input.version} on ${stamp(input.now)}. It describes ${count} as they were then. Make it again after a change.`,
     "> **Share this only inside your organization.** It holds no passwords, keys or tokens, but it says where everything is and how to get in.",
     "![Who manages the deployments, and where each one runs](images/overview.png)",
-    table(["Address", "Product", "For", "Runs at", "Internet address", "Status"], here.map((entry) => {
+    "Each deployment has a page of its own: how it is set up, where everything is, how to get into the server, how to back it up and restore it, and what to look at when something is wrong.",
+    table(["Product", "Details", "For", "Runs at", "Internet address", "Status"], byProduct.map((entry) => {
       const { record, stage } = entry;
-      const { heading } = names.get(record.id)!;
-      return [`[${text(heading)}](#${slug(heading)})`, text(sentence(productOf(record).name)), record.environment ? ENVIRONMENT_NAMES[record.environment] : "", text(placeOf(entry)), code(addressOf(entry)), STATUS[stage]];
+      const { heading, file } = names.get(record.id)!;
+      return [text(productName(entry)), `[${text(heading)}](${pathOf(file)})`, record.environment ? ENVIRONMENT_NAMES[record.environment] : "", text(placeOf(entry)), code(addressOf(entry)), STATUS[stage]];
     })),
     ...(gone.length > 0 ? [`Managed by another Deployer since they moved: ${gone.map((entry) => `${text(domainOf(entry))} at ${text(entry.record.move!.to)}`).join("; ")}.`] : []),
     "## To fill in",
@@ -323,12 +335,11 @@ export function writeHandbook(input: HandbookInput): Documentation {
     ]),
     "## Where the Deployer keeps its records",
     ...keeping(input, here[0]?.folder ?? null),
-    ...sections.map(({ markdown: part }) => part),
     "## If the Deployer or its records are lost",
     numbered([
       "Leave the servers alone. The sites keep running, and nothing is lost on them.",
       app ? "Restore the records folder from its backup on a computer with the Deployer app, and use it only there. Enter the cloud and DNS keys again." : "Restore the Deployer server's data folder from its backup, with the key it was encrypted with, and start it again.",
-      "If there is no backup, back up each server's data as described in its section, first of all.",
+      "If there is no backup, back up each server's data as described on its page, first of all.",
       "The Deployer can't take a server in a cloud back without its records. Set the product up again as a new deployment, restore the data there, let the name lead to the new server, and delete the old one at the provider once everything works. Until then you pay for both.",
       "On a server of your own, remove what is left in the Deployer's list, then deploy the same product to the same server and address. The data folder stays. Enter the settings and secrets again.",
     ]),
@@ -337,7 +348,7 @@ export function writeHandbook(input: HandbookInput): Documentation {
 
   return {
     name: `deployments-${input.now.toISOString().slice(0, 10)}`,
-    markdown: `${markdown}\n`,
-    pictures: [{ name: "overview.png", ...overview }, ...sections.map(({ picture }) => picture)],
+    pages: [{ path: MAIN, markdown: `${markdown}\n` }, ...details.map(({ path, markdown: part }) => ({ path, markdown: part }))],
+    pictures: [{ name: "overview.png", ...overview }, ...details.map(({ picture }) => picture)],
   };
 }

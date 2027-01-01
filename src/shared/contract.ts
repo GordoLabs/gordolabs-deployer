@@ -474,12 +474,13 @@ export interface AppInfo {
   canRemember: boolean;
 }
 
-/** One Markdown file about every deployment, and the pictures it shows. Holds no secret. */
+/** A main page about all deployments, a page with the details of each one, and the pictures they show. Holds no secret. */
 export interface Documentation {
   /** For the file that people save, without an ending. */
   name: string;
-  markdown: string;
-  /** The Markdown shows them as images/<name>. The pages turn each SVG into the PNG that the name promises. */
+  /** Markdown files, the main one first. They lead to each other by these paths. */
+  pages: { path: string; markdown: string }[];
+  /** In the folder images beside the main page. The pages turn each SVG into the PNG that the name promises. */
   pictures: { name: string; svg: string; width: number; height: number }[];
 }
 
@@ -510,6 +511,8 @@ export interface DraftmeshSaved {
   workspace: string;
   /** In how many places a change that people made there gave way to how things are now. */
   replaced: number;
+  /** Pages about deployments that are gone. They stay, because people wrote in them. */
+  kept: string[];
 }
 
 /** The links the renderer may ask main to open. Main owns the URLs. */

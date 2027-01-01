@@ -10,7 +10,7 @@ import type { Documentation, DraftmeshPicture, DraftmeshPlace, DraftmeshSaved, D
 import { DeployError, type SecretBox } from "../shared/internal";
 import { writeAtomic } from "../engine/files";
 import { listen, type Listener } from "./listener";
-import { merge } from "./merge";
+import { merge, takePart, type Merged } from "./merge";
 import { addressOf, ask, createOAuth, noAnswer, signInAgain, type Client, type Started, type Tokens } from "./oauth";
 
 export const DOCUMENT = "deployments.md";
@@ -24,13 +24,15 @@ interface SignIn extends Tokens { client: Client; name: string }
 interface State {
   address: string | null;
   workspace: { id: string; name: string } | null;
-  /** The documentation as it was written last, before anybody worked on it. null: nothing was saved there yet. */
-  written: string | null;
+  /** Each page as it was written last, before anybody worked on it, by its path. */
+  pages: Record<string, string>;
   pictures: string[];
   savedAt: string | null;
   people: Record<string, SignIn>;
 }
-const EMPTY: State = { address: null, workspace: null, written: null, pictures: [], savedAt: null, people: {} };
+const EMPTY: State = { address: null, workspace: null, pages: {}, pictures: [], savedAt: null, people: {} };
+type Page = Documentation["pages"][number];
+const titleOf = (markdown: string): string => markdown.split("\n", 1)[0]!;
 
 export interface DraftmeshOptions {
   /** The folder for what it remembers. */
@@ -84,7 +86,10 @@ export function createDraftmesh(opts: DraftmeshOptions): Draftmesh {
   function load(): State {
     for (const [path, read] of [[sealed, () => box.decrypt(readFileSync(sealed))], [open, () => readFileSync(open, "utf8")]] as const) {
       try {
-        if (existsSync(path)) return { ...EMPTY, people: {}, ...JSON.parse(read()) as Partial<State> };
+        if (!existsSync(path)) continue;
+        // Until January 2027 there was one document.
+        const { written, ...known } = JSON.parse(read()) as Partial<State> & { written?: string | null };
+        return { ...EMPTY, people: {}, ...(typeof written === "string" ? { pages: { [DOCUMENT]: written } } : {}), ...known };
       } catch { /* With another key, or damaged: then somebody signs in again. */ }
     }
     return { ...EMPTY, people: {} };
@@ -213,7 +218,7 @@ export function createDraftmesh(opts: DraftmeshOptions): Draftmesh {
       const { workspaces: all } = await workspaces(at);
       const there = all.find(({ id }) => id === state.workspace!.id);
       if (there) return there;
-      keep({ workspace: null, written: null, pictures: [], savedAt: null });
+      keep({ workspace: null, pages: {}, pictures: [], savedAt: null });
       throw fail("The workspace is gone.", "Somebody deleted it in DraftMesh, or you can't open it any more. Choose where to save from now on.");
     }
     if (!place) throw fail("Choose a workspace first.", "Say where in DraftMesh the documentation goes.");
@@ -236,11 +241,11 @@ export function createDraftmesh(opts: DraftmeshOptions): Draftmesh {
   }
 
   /** It comes in pages, which belong together only while nobody saves in between. */
-  async function readDocument(at: Session, workspaceId: string): Promise<{ content: string; versionId: string }> {
+  async function readPage(at: Session, workspaceId: string, path: string): Promise<{ content: string; versionId: string }> {
     for (let attempt = 1; attempt <= TRIES; attempt += 1) {
       let [content, versionId, offset]: [string, string | null, number | null] = ["", null, 0];
       while (offset !== null) {
-        const page: any = await tool(at, "read_doc", { workspaceId, path: DOCUMENT, offset });
+        const page: any = await tool(at, "read_doc", { workspaceId, path, offset });
         if (typeof page.content !== "string" || typeof page.versionId !== "string") throw noAnswer(at.address);
         if (versionId !== null && page.versionId !== versionId) break;
         const next: unknown = page.nextOffset ?? null;
@@ -253,20 +258,69 @@ export function createDraftmesh(opts: DraftmeshOptions): Draftmesh {
     throw new Refused("precondition_failed", "");
   }
 
-  async function saveDocument(at: Session, workspaceId: string, markdown: string): Promise<number> {
+  /** `change`: what becomes of the page that is there, or of nothing. */
+  async function savePage(at: Session, workspaceId: string, path: string, change: (there: string | null) => Merged & { moved?: boolean }): Promise<number> {
     for (let attempt = 1; ; attempt += 1) {
-      const there = await unlessGone(readDocument(at, workspaceId));
-      const { text, replaced } = there ? merge(state.written, there.content, markdown) : { text: markdown, replaced: 0 };
+      const there = await unlessGone(readPage(at, workspaceId, path));
+      const { text, replaced, moved = false } = change(there?.content ?? null);
       if (there?.content === text) return replaced;
       try {
-        // DraftMesh looks at it too: it refuses a save that would lose a comment.
-        await tool(at, "save_doc", { workspaceId, path: DOCUMENT, content: text, ...(there ? { baseVersionId: there.versionId, preserveMarkers: true } : {}) });
+        // DraftMesh looks at it too: it refuses a save that would lose a comment, unless it is on another page now.
+        await tool(at, "save_doc", { workspaceId, path, content: text, ...(there ? { baseVersionId: there.versionId, ...(moved ? {} : { preserveMarkers: true }) } : {}) });
         return replaced;
       } catch (error) {
         const again = error instanceof Refused && ["precondition_failed", "base_required"].includes(error.code);
         if (!again || attempt === TRIES) throw error;
       }
     }
+  }
+
+  /** The details first, so that the main page never leads to one that is not there. */
+  async function savePages(at: Session, workspaceId: string, [main, ...details]: Page[]): Promise<number> {
+    if (!main) return 0;
+    const wrote = (path: string, markdown: string): void => keep({ pages: { ...state.pages, [path]: markdown } });
+    const before = state.pages[main.path] ?? null;
+    let replaced = 0;
+    /** Until January 2027 everything was in one document. What people did in a part of it goes along to its page. */
+    const moved: { title: string; page: string }[] = [];
+    const isNew = details.filter(({ path, markdown }) => state.pages[path] === undefined && before !== null && takePart(before, titleOf(markdown)));
+    const single = isNew.length > 0 ? await unlessGone(readPage(at, workspaceId, main.path)) : null;
+    for (const { path, markdown } of details) {
+      const title = titleOf(markdown);
+      const [was, theirs] = single && state.pages[path] === undefined ? [takePart(before!, title), takePart(single.content, title)] : [null, null];
+      replaced += await savePage(at, workspaceId, path, (there) => {
+        if (there !== null) return merge(state.pages[path] ?? null, there, markdown);
+        if (!was || !theirs) return { text: markdown, replaced: 0 };
+        if (!moved.some((part) => part.title === title)) moved.push({ title, page: theirs.page });
+        return merge(was.page, theirs.page, markdown);
+      });
+      wrote(path, markdown);
+    }
+    replaced += await savePage(at, workspaceId, main.path, (there) => {
+      if (there === null) return { text: main.markdown, replaced: 0 };
+      let [base, rest, gone] = [before, there, false];
+      for (const { title, page } of moved) {
+        const [was, theirs] = [base === null ? null : takePart(base, title), takePart(rest, title)];
+        // Changed since it was copied: then it is treated like any part that is gone, which keeps its comments.
+        if (!was || theirs?.page !== page) continue;
+        [base, rest, gone] = [was.rest, theirs.rest, true];
+      }
+      return { ...merge(base, rest, main.markdown), moved: gone };
+    });
+    wrote(main.path, main.markdown);
+    return replaced;
+  }
+
+  /** The pages of deployments that are gone. One that people wrote in stays, and is theirs from now on. */
+  async function removePages(at: Session, workspaceId: string, paths: string[]): Promise<string[]> {
+    const kept: string[] = [];
+    for (const path of paths) {
+      const written = state.pages[path]!;
+      const there = await unlessGone(readPage(at, workspaceId, path));
+      if (there && there.content.trimEnd() === written.trimEnd()) await tool(at, "delete_doc", { workspaceId, path, baseVersionId: there.versionId });
+      else if (there) kept.push(path);
+    }
+    return kept;
   }
 
   async function removePicture(at: Session, workspaceId: string, name: string): Promise<void> {
@@ -351,13 +405,15 @@ export function createDraftmesh(opts: DraftmeshOptions): Draftmesh {
         keep({ workspace });
         // The pictures first, so that the document never shows one that is not there.
         for (const picture of pictures) await savePicture(at, workspace.id, picture);
-        const replaced = await saveDocument(at, workspace.id, documentation.markdown);
+        const replaced = await savePages(at, workspace.id, documentation.pages);
+        const paths = documentation.pages.map(({ path }) => path);
+        const kept = await removePages(at, workspace.id, Object.keys(state.pages).filter((path) => !paths.includes(path)));
         const names = pictures.map(({ name }) => name);
-        const old = state.pictures.filter((name) => !names.includes(name));
-        keep({ written: documentation.markdown, pictures: names, savedAt: new Date(now()).toISOString() });
+        const old = state.pictures.filter((name) => !names.includes(name) && !kept.some((path) => state.pages[path]!.includes(`images/${name})`)));
+        keep({ pages: Object.fromEntries(documentation.pages.map(({ path, markdown }) => [path, markdown])), pictures: names, savedAt: new Date(now()).toISOString() });
         // Nothing shows them any more. One that stays does no harm.
         for (const name of old) await removePicture(at, workspace.id, name).catch(() => undefined);
-        return { workspace: workspace.name, replaced };
+        return { workspace: workspace.name, replaced, kept: kept.map((path) => path.replace(/^.*\/|\.md$/g, "")) };
       } catch (error) {
         throw understood(error);
       }

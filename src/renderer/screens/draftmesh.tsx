@@ -108,7 +108,8 @@ export function SaveToDraftmesh({ api, runner, written, draw = drawPictures }: {
           )}
           {saved && (
             <p role="status">
-              Saved.{saved.replaced > 0 && ` In ${saved.replaced === 1 ? "one place" : `${saved.replaced} places`}, what people had changed gave way to how things are now. The earlier text is in the document's history in DraftMesh.`}
+              Saved.{saved.replaced > 0 && ` In ${saved.replaced === 1 ? "one place" : `${saved.replaced} places`}, what people had changed gave way to how things are now. The earlier text is in the history in DraftMesh.`}
+              {saved.kept.length > 0 && ` Your team wrote in the ${saved.kept.length === 1 ? "page" : "pages"} about ${saved.kept.join(", ")}, so the Deployer left ${saved.kept.length === 1 ? "it" : "them"} there. Delete ${saved.kept.length === 1 ? "it" : "them"} in DraftMesh once nobody needs the notes.`}
             </p>
           )}
           <div className="button-row">
@@ -121,7 +122,7 @@ export function SaveToDraftmesh({ api, runner, written, draw = drawPictures }: {
       )}
       <Help question="What happens to changes that people make there?">
         <p>Their comments, answers and notes stay when you save again, and what the Deployer wrote is brought up to date around them. Where somebody changed a line that is different now, the Deployer's version is used, and this page says so. DraftMesh keeps the earlier one in its history.</p>
-        <p>A part about a deployment that you deleted goes, along with the notes in it. Comments from there move to the end of the document.</p>
+        <p>When you delete a deployment, its page goes as well, unless somebody wrote or commented in it. Then it stays, and you delete it in DraftMesh when you no longer need it.</p>
       </Help>
       <Help question="What can the Deployer do in my DraftMesh?">
         <p>What your account can do there. It uses that only to find your workspaces, create the one for the documentation, and save into it. It signs in as you, so everybody on a shared Deployer signs in for themselves.</p>

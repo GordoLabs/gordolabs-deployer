@@ -1561,7 +1561,7 @@ describe("email", () => {
 describe("saving the documentation to DraftMesh", () => {
   const png = "iVBORw0KGgoAAAA";
   it("writes the document itself, and takes only pictures of it", async () => {
-    const save = vi.fn(async () => ({ workspace: "Our deployments", replaced: 0 }));
+    const save = vi.fn(async () => ({ workspace: "Our deployments", replaced: 0, kept: [] }));
     const s = setup([record()]);
     s.deps.draftmesh.save = save;
     const written = await s.manager.documentation();
