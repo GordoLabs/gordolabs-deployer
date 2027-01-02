@@ -128,6 +128,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         zones: ["b", "c", "d"].map((z) => ({ value: `${chosen}-${z}`, label: `${chosen}-${z}` })),
         sizes: [size("e2-medium", 2, 4), size("e2-standard-2", 2, 8)],
         dnsZones: zones.map((z) => ({ value: z.label.replaceAll(".", "-"), label: z.label })),
+        databases: [size("db-custom-1-3840", 1, 3.75), size("db-custom-2-7680", 2, 7.5), size("db-custom-4-15360", 4, 15)],
         defaults: { region: "us-central1", zone: `${chosen}-b`, size: "e2-medium" },
       };
     }
@@ -366,6 +367,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
     ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "off", off: "off", diskFixed: true,
     settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
   })],
+  "library-google": () => [fakeView({
+    product: "library", ...settled, target: "gcp", stage: "draft", accountLabel: "Project example-project",
+    settings: { ...settled.settings!, domain: "library.example.com", region: "us-central1", zone: "us-central1-b", size: "e2-medium", database: { kind: "managed", size: "db-custom-1-3840" }, storage: { kind: "managed" } },
+  })],
+  "off-google": () => PREVIEWS["library-google"]!().map((view) => ({ ...view, ...created("session"), stage: "off", off: "off", diskFixed: true, url: "https://library.example.com", product: view.product, settings: view.settings })),
   "turning-off": () => [fakeView({
     ...created("session"), stage: "applying", turning: "off", diskFixed: true, progress: steps(OFF_STEPS, 1),
   })],
@@ -711,6 +717,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     pickFile: async (purpose) =>
       purpose === "gcp-key" ? { ref: "file-1", name: "draftmesh-key.json" } : { ref: "file-2", name: "server-key" },
     awsProfiles: async () => options.awsProfiles ?? [],
+    googleKey: async () => ({ ok: true, value: { fileName: "deployer-public-key.json", json: "{}" } }),
     async connect(id, credentials: Credentials, remember) {
       if (!views.has(id)) return gone;
       await pause();

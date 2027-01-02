@@ -1,7 +1,9 @@
 import { generateKeyPairSync } from "node:crypto";
-import { decodeJwt, decodeProtectedHeader } from "jose";
+import { createLocalJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify, type JSONWebKeySet } from "jose";
 import { describe, expect, it, vi } from "vitest";
 import { createTargets } from "../../src/targets/index";
+import { publicGoogleKey } from "../../src/targets/gcp-sign-in";
+import { GOOGLE_ISSUER, GOOGLE_SUBJECT } from "../../src/shared/google";
 import { calls, context, failure, fakeFetch, inOwnZone, RECORD_CASES, settings, type Route } from "./helpers";
 import { USAGE } from "../../src/shared/contract";
 import { pickSize, suggest } from "../../src/shared/suggest";
@@ -148,9 +150,119 @@ describe("prepare", () => {
     else await expect(run).resolves.toEqual({});
   });
 
+  describe("with a managed database and storage", () => {
+    const settingsOf = settings({
+      region: "us-central1", zone: "us-central1-a", size: "e2-medium", database: { kind: "managed", size: "db-custom-1-3840" }, storage: { kind: "managed" },
+    });
+    const P = "/v1/projects/my-project-id";
+    const all = { ...ready, [`GET ${P}/instances`]: {}, "GET /storage/v1/b": {}, "GET /storage/v1/projects/my-project-id/hmacKeys": {}, [`GET ${P}/serviceAccounts`]: {} };
+    const run = (routes: Record<string, Route>, over = {}) => adapter({ ...all, ...routes }).gcp.prepare(context("gcp", credentials, { settings: settingsOf, ...over }));
+
+    it("passes when everything is turned on, whether or not the account may look at the Service Directory", async () => {
+      await expect(run({})).resolves.toEqual({});
+      await expect(run({ [`GET ${P}/locations/us-central1/namespaces`]: refused("forbidden") })).resolves.toEqual({});
+    });
+
+    it.each<[string, string, Route, RegExp, RegExp]>([
+      ["Cloud SQL turned off", `GET ${P}/instances`, refused("SERVICE_DISABLED"), /Cloud SQL Admin API is turned off/, /button/],
+      ["no role for Cloud SQL", `GET ${P}/instances`, refused("forbidden"), /not allowed/, /Cloud SQL Admin/],
+      ["the Service Directory turned off", `GET ${P}/locations/us-central1/namespaces`, refused("SERVICE_DISABLED"), /Service Directory API is turned off/, /button/],
+      ["no role for the keys of the storage", "GET /storage/v1/projects/my-project-id/hmacKeys", refused("forbidden"), /not allowed/, /Storage HMAC Key Admin/],
+      ["IAM turned off", `GET ${P}/serviceAccounts`, refused("SERVICE_DISABLED"), /IAM\) API is turned off/, /button/],
+      ["an address of that name", `${COMPUTE}/regions/us-central1/addresses/draftmesh-db`, {}, /address named/, /./],
+      ["a forwarding rule of that name", `${COMPUTE}/regions/us-central1/forwardingRules/draftmesh-db`, {}, /forwarding rule named/, /./],
+    ])("stops at %s", async (_, path, route, title, hint) => {
+      const { user } = await failure(run({ [path]: route }), SECRETS);
+      expect(user.title).toMatch(title);
+      expect(user.hint).toMatch(hint);
+    });
+
+    it("asks nothing of that for a deployment that runs", async () => {
+      await expect(run({ [`GET ${P}/instances`]: refused("forbidden") }, { hasResources: true, applied: true, everApplied: true })).resolves.toEqual({});
+    });
+  });
+
   it("does not trip over its own resources", async () => {
     const { gcp } = adapter({ ...ready, [`${COMPUTE}/zones/us-central1-a/instances/draftmesh`]: {} });
     await expect(gcp.prepare(ctx("", { hasResources: true }))).resolves.toEqual({});
+  });
+});
+
+it("refuses a name that Google would not take for a bucket", () => {
+  const { gcp } = adapter({});
+  const errors = (name: string, storage: { kind: "managed" } | null) => Object.keys(gcp.validate(settings({ region: "us-central1", zone: "us-central1-a", name, storage })));
+  expect(errors("my-google-docs", { kind: "managed" })).toEqual(["name"]);
+  expect(errors("my-google-docs", null)).toEqual([]);
+  expect(errors("docs", { kind: "managed" })).toEqual([]);
+});
+
+describe("without a key file", () => {
+  const PROVIDER = "projects/123456789012/locations/global/workloadIdentityPools/deployer/providers/deployer";
+  const EMAIL = "deployer@my-project-id.iam.gserviceaccount.com";
+  const federated = { target: "gcp", identityProvider: `https://iam.googleapis.com/${PROVIDER}`, serviceAccount: EMAIL, privateKey } as const;
+  const IMPERSONATE = `POST /v1/projects/-/serviceAccounts/${encodeURIComponent(EMAIL)}:generateAccessToken`;
+  const signIn = { "POST /v1/token": { body: { access_token: "exchanged-token" } }, [IMPERSONATE]: { body: { accessToken: ACCESS } } };
+  const secrets = [...SECRETS, "exchanged-token"];
+
+  it("signs with the key whose public half Google has, and then acts as the service account", async () => {
+    const { gcp, fetchFn } = adapter({ ...signIn, [COMPUTE]: {} });
+    expect(await gcp.verify(federated)).toEqual({ accountId: "my-project-id", accountLabel: "Project my-project-id" });
+    const [exchange, impersonate, ask] = fetchFn.mock.calls.map(([url, init]) => ({ url: String(url), headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) as Record<string, string> : {} }));
+    expect(exchange!.url).toBe("https://sts.googleapis.com/v1/token");
+    expect(exchange!.body.audience).toBe(`//iam.googleapis.com/${PROVIDER}`);
+    // Checked as Google does it, with nothing but the file that the user has uploaded there.
+    const keys = createLocalJWKSet(JSON.parse(publicGoogleKey(privateKey).json) as JSONWebKeySet);
+    const { payload } = await jwtVerify(exchange!.body.subjectToken!, keys, { issuer: GOOGLE_ISSUER, subject: GOOGLE_SUBJECT, audience: `https://iam.googleapis.com/${PROVIDER}`, requiredClaims: ["iat", "exp"] });
+    expect(payload.exp! - payload.iat!).toBeLessThanOrEqual(86_400);
+    expect(impersonate!.url).toContain("https://iamcredentials.googleapis.com/");
+    expect(impersonate!.headers.get("authorization")).toBe("Bearer exchanged-token");
+    expect(ask!.headers.get("authorization")).toBe(`Bearer ${ACCESS}`);
+  });
+
+  it("gives Google the public half only", () => {
+    const { json } = publicGoogleKey(privateKey);
+    for (const key of (JSON.parse(json) as { keys: object[] }).keys) for (const secret of ["d", "p", "q", "dp", "dq", "qi"]) expect(key).not.toHaveProperty(secret);
+  });
+
+  it("gives Terraform a token of an hour instead of a key, and hides the key from its output", async () => {
+    const { gcp } = adapter(signIn);
+    expect(gcp.env(federated)).toEqual({});
+    expect(await gcp.session!(federated)).toEqual({ GOOGLE_OAUTH_ACCESS_TOKEN: ACCESS });
+    expect(await gcp.session!(credentials)).toEqual({});
+    expect(gcp.secretsOf(federated)).toEqual(expect.arrayContaining([privateKey, KEY_LINE]));
+    expect(gcp.vars(context("gcp", federated, { settings: settings() }), {}).project).toBe("my-project-id");
+  });
+
+  it.each([["as copied", `https://iam.googleapis.com/${PROVIDER}`], ["in its other form", ` //iam.googleapis.com/${PROVIDER} `], ["the name alone", PROVIDER]])("takes the address of the provider %s", async (_, identityProvider) => {
+    await expect(adapter({ ...signIn, [COMPUTE]: {} }).gcp.verify({ ...federated, identityProvider })).resolves.toMatchObject({ accountId: "my-project-id" });
+  });
+
+  it.each([
+    [{ identityProvider: `https://evil.example.com/${PROVIDER}` }, /not the address of an identity provider/],
+    [{ identityProvider: "https://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/deployer" }, /not the address of an identity provider/],
+    [{ serviceAccount: "somebody@example.com" }, /not the email address of a service account/],
+  ])("sends nothing for %o", async (over, title) => {
+    const { gcp, fetchFn } = adapter(signIn);
+    expect((await failure(gcp.verify({ ...federated, ...over }), secrets)).user.title).toMatch(title);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  const said = (error: string, error_description: string): Route => ({ status: 400, body: { error, error_description } });
+  it.each<[string, Record<string, Route>, RegExp]>([
+    ["a provider that is not there", { "POST /v1/token": said("invalid_target", "The target service indicated by the audience parameters is invalid.") }, /does not know this identity provider/],
+    ["a provider for another audience", { "POST /v1/token": said("invalid_grant", "The audience in ID Token [x] does not match the expected audience y.") }, /another audience/],
+    ["a key that is not there", { "POST /v1/token": said("invalid_grant", "Invalid ID Token signature.") }, /does not have the app's public key/],
+    ["another issuer", { "POST /v1/token": said("invalid_grant", "The issuer in ID Token x does not match the expected ones.") }, /does not have the app's public key/],
+    ["a condition", { "POST /v1/token": said("unauthorized_client", "The given credential is rejected by the attribute condition.") }, /condition/],
+    ["a wrong clock", { "POST /v1/token": said("invalid_grant", "ID Token issued at 1 is stale to sign-in.") }, /clock/],
+    ["words nobody knows", { "POST /v1/token": said("invalid_request", "Something else.") }, /did not accept this sign-in/],
+    ["the token service turned off", { "POST /v1/token": refused("SERVICE_DISABLED") }, /Security Token Service API is turned off/],
+    ["the other service turned off", { [IMPERSONATE]: refused("SERVICE_DISABLED") }, /Credentials API is turned off/],
+    ["a pool that may not use the account", { [IMPERSONATE]: refused("IAM_PERMISSION_DENIED") }, /may not act as this service account/],
+    ["no such account", { [IMPERSONATE]: { status: 404 } }, /may not act as this service account/],
+    ["a server error", { "POST /v1/token": { status: 503 } }, /\(503\)/],
+  ])("explains %s", async (_, routes, title) => {
+    expect((await failure(adapter({ ...signIn, ...routes }).gcp.verify(federated), secrets)).user.title).toMatch(title);
   });
 });
 

@@ -45,7 +45,7 @@ const KNOWN: { match: RegExp; title: string; hint: string }[] = [
   {
     match: /SERVICE_DISABLED|accessNotConfigured|API has not been used in project/i,
     title: "A Google Cloud service this deployment needs is turned off.",
-    hint: "Turn on the Compute Engine API for your project in the Google Cloud console, wait a few minutes, then try again.",
+    hint: "The details name it. Turn that API on for your project in the Google Cloud console, wait a few minutes, then try again.",
   },
   {
     match: /FreeTierRestriction|free tier customers|free plan/i,

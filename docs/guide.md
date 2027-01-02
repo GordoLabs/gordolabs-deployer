@@ -31,7 +31,7 @@ It can set up:
 | DigitalOcean | An account, and an API token the app asks for |
 | AWS | An account, and an access key or a profile already on this computer |
 | Microsoft Azure | A subscription, and an app registration with a client secret. The app shows how to make it |
-| Google Cloud | A project with billing on, and the key file of a service account |
+| Google Cloud | A project with billing on, and a service account: with a key file, or [without one](#google-cloud-without-a-key-file) |
 | A Linux server you have | Its address, and a user name with a password or key file. The user must be root, or able to use `sudo` without a password. The server needs systemd (as Ubuntu and Debian have), 2 GB of memory (4 GB for some products), and ports 80 and 443 free and open to the internet |
 
 You also need a **domain name** you can add a DNS record to. A cloud server costs money from the moment it
@@ -150,6 +150,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 | **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
 | **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
 | **Made by the app, at Azure** | Azure Database for PostgreSQL | Not offered: Azure's storage has no S3 interface. Files stay on the data disk, or go to storage of your own |
+| **Made by the app, at Google Cloud** | Google Cloud SQL for PostgreSQL | A private Google Cloud Storage bucket |
 | **Amazon DynamoDB, for a server at AWS** | Tables that the app makes, for products that work with them. None in the list does yet | Not offered |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
 
@@ -165,17 +166,34 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
   server takes 15 more products. It belongs to the first one, which can't be deleted while others use it. When you delete one of the others, its
   database stays on the data server, and no other product gets to use it. At AWS and Azure, a product that shares a data server also joins its network.
 - **Only the server gets in.** The database takes connections from the server alone, and from those of the products that share it, over the private network, and the key for the bucket opens
-  nothing else. The app makes up the passwords. They are in its records and on the server.
-- **Backups.** DigitalOcean, Amazon RDS and Azure back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
+  nothing else. At Google Cloud, the other servers in the project's default network can also reach a managed database, but need its password. The app makes up the passwords. They are in its records and on the server.
+- **Backups.** DigitalOcean, Amazon RDS, Azure and Google Cloud back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket, but Google keeps a deleted file for 7 days unless your organization has changed that. The
   deployment's page in the [documentation](#documentation-for-your-team) says where each part is and how to back it up.
 - **DynamoDB has no size to choose.** You pay for each read and write, for what is stored and for its backups. AWS can bring back any second of
   the last 35 days, into a new table. Deleting the deployment deletes the tables.
 - **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, `AmazonDynamoDBFullAccess` and `IAMFullAccess` for DynamoDB, and `AmazonS3FullAccess`
   and `IAMFullAccess` for the bucket, to the user the app connects with. The free plan of an AWS account does not allow a database with these backups.
+- **Google Cloud needs more for these, too.** The **Data** step has buttons that turn on the services in your project. Give the service account the roles Cloud SQL Admin and Compute
+  Network Admin for the database, and Storage Admin, Storage HMAC Key Admin and Service Account Admin for the bucket. The app checks most of this before it creates anything. The database comes
+  with a private address in your network, which is a small item of its own on the bill. Some organizations block the kind of key that the bucket needs (HMAC keys): then keep the files on the server.
+- **Google keeps its name for itself.** With a bucket, the name of the deployment can't contain `google`.
 - **Azure keeps some words for itself.** With a managed database, the name of the deployment can't contain words such as `microsoft`, `windows` or `azure`.
 - **A database of your own** has to let the server in. Create an empty database, and a user that may create tables in it. The server's address is
   only known once it exists, so the first installation may fail until you let it in: then choose **Try again**. A server at DigitalOcean connects from
   another address than its fixed one. Use the private network there.
+
+### Google Cloud without a key file
+
+Google blocks key files for service accounts by default in organizations created since May 2024. The **Connect** step therefore has a second way in, **Without a key file**,
+which Google recommends for every organization (Workload Identity Federation). The app makes a key of its own and gives you its public half as a file. You upload that file to an
+identity pool in your project, and let the pool use the service account. The steps on screen say what to enter where.
+
+- **There is nothing secret in the file.** The private half stays with the app, and no step shows it. Google trusts it only for the service account that you let the pool use.
+- **Remember it, or do it again.** If you don't let the app remember the sign-in, it forgets its key when you close it. You then download a new file and give it to Google before the next change.
+- **Another Deployer has another key.** A deployment that you [move](#move-a-deployment-from-the-app) to a Deployer server has to be connected there, which makes a new key. Add a second provider to the same pool for it. A
+  new JWK file in the old provider would lock out the key that is there. The same goes for a second deployment, unless you pick the saved account for it.
+- **To take the access away,** delete the provider in the pool, or the pool.
+- **Each run may take an hour.** Google's sign-in lasts that long, and the app asks for a new one before each run. A run that takes longer stops, and you can try again.
 
 ### Dev, staging and production
 
@@ -202,7 +220,7 @@ A project groups what belongs together in your cloud account. It changes nothing
 | DigitalOcean | At the top of the server step, choose one of your projects or **Create a new project**. The server, its disk and its fixed address go into it. Unless you choose, they go to your default project |
 | AWS | AWS has no projects of its own. In the server step, choose a name other things in the region already use, or a new one. The app puts it on everything it creates, as a tag named `Project`. You can use that tag to make an AWS resource group, or to split the bill |
 | Azure | Each deployment gets a resource group of its own, with the name of the deployment and everything in it. Deleting the deployment deletes the group |
-| Google Cloud | The key you connect with belongs to a project, and everything goes there. To use another one, or a new one, create the key in that project. What exists can't be moved to another project |
+| Google Cloud | The service account you connect with belongs to a project, and everything goes there. To use another one, or a new one, create the service account in that project. What exists can't be moved to another project |
 
 - A new DigitalOcean project is created when you deploy, not before. Deleting the server never deletes the project.
 - You can choose another project later: change the settings and deploy. The server keeps running. If you move a DigitalOcean server
@@ -291,8 +309,8 @@ copy of the data is still the one on the disk. To pay nothing at all, [back it u
 | Azure | Stops the server and gives it back to Azure | The disks and the address | Starts it. A few minutes. Azure sometimes has no free server of that size for a while: then try again later |
 | Google Cloud | Stops the server | The disks, and the address at a higher price than while the server runs | Starts it. A few minutes |
 
-- **A database.** A data server that the app made is turned off and on with the product's own server. A managed database at AWS or Azure is stopped too, and only its storage and
-  backups cost money. Both start such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
+- **A database.** A data server that the app made is turned off and on with the product's own server. A managed database at AWS, Azure or Google Cloud is stopped too, and only its storage and
+  backups cost money, and at Google Cloud its private address. AWS and Azure start such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
   account. Turning it on can take 15 minutes or more. DigitalOcean can't pause a managed database, so that one **keeps its full price**.
 - **A data server that other products use** keeps its deployment on: you can't turn that one off while they have their databases there. A product that only uses it can be turned off.
 - **DynamoDB tables** and the key to them stay as they are. What is stored and its backups still cost money. Reads and writes stop with the server.
@@ -300,7 +318,7 @@ copy of the data is still the one on the disk. To pay nothing at all, [back it u
 - **Small servers at DigitalOcean** save little, because the disk and the address cost at least $6 a month. The app shows the sum before you confirm.
 - **While it is off**, you can't update it, move it or change who can connect. At DigitalOcean you can change its settings, such as the size: you then see the plan before the new server is made.
 - **If it stops half-way**, such as when the connection is lost, the page says so, and you can go on in either direction.
-- **Delete** works as before. At AWS and Azure, the app first starts a managed database that is off: AWS keeps a last snapshot of it, and Azure can't delete it otherwise.
+- **Delete** works as before. At AWS, Azure and Google Cloud, the app first starts a managed database that is off: AWS and Google keep a last copy of it, and Azure can't delete it otherwise.
 - **Not offered** for a server you already had, where it would save nothing, and for a Deployer server at DigitalOcean: one that
   [updated itself](#update-it) would come back as an older version than its data.
 
@@ -334,6 +352,7 @@ data on it. Everyone signs in as before. On another computer, or in a Deployer s
 - **The kind of place stays the same.** Data that was on the server goes on the server again, and a database that the app made needs one that the app makes. This way a managed PostgreSQL can become one on a data server, for example.
 - **Azure keeps nothing** when you delete a deployment there. Its resource group is deleted with the disks, the managed database and the backups of that. If you put something of your own in the group, Azure's part of the deletion stops until you move it.
 - **AWS keeps one last snapshot** of the data disk and of a managed database when you delete a deployment there. They cost a little until you delete them in the AWS console.
+- **Google Cloud keeps one last backup** of a managed database for 30 days, and deletes it after that. It costs a little. The disks are gone at once.
 - **Your own server.** Deleting the deployment leaves the data on the server, as always.
 - **If putting the data back fails,** the backup is unchanged: choose **Try again**. Until the data is there, you can't delete that backup.
 - **No backup is made by itself,** and old ones stay until you delete them. For regular ones, use snapshots at your provider.

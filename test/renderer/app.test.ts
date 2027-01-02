@@ -2,7 +2,7 @@
 import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeployerApi, DeploymentView, DnsHost, SettingsInput } from "../../src/shared/contract";
 import { infoOf } from "../../src/products";
 import type { Updates } from "../../src/shared/server-contract";
@@ -210,6 +210,25 @@ describe("connecting", () => {
     await press("Connect with different details");
     expect((await screen.findByLabelText<HTMLInputElement>("API token")).value).toBe("");
     expect(document.body.innerHTML).not.toContain("example-value");
+  });
+
+  it("connects to Google Cloud without a key file, with what the user made there", async () => {
+    const api = await openView(fakeView({ target: "gcp" }));
+    const save = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:key");
+    await user.click(await screen.findByRole("tab", { name: "Without a key file" }));
+    expect(wording()).not.toMatch(BANNED);
+    await press("Connect");
+    for (const label of ["Email of the service account", "Default audience"]) expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
+    expect(called(api, "connect")).toEqual([]);
+    await press("Download the public key");
+    await screen.findByText(/deployer-public-key\.json is with your downloads/);
+    expect(called(api, "googleKey")).toEqual([["d1"]]);
+    expect(save).toHaveBeenCalledTimes(1);
+    await user.type(screen.getByLabelText("Email of the service account"), "deployer@my-project.iam.example.com");
+    await user.type(screen.getByLabelText("Default audience"), " https://iam.example.com/projects/1 ");
+    await press("Connect");
+    await heading("Choose the web address");
+    expect(called(api, "connect")[0]![1]).toEqual({ target: "gcp", serviceAccount: "deployer@my-project.iam.example.com", identityProvider: "https://iam.example.com/projects/1" });
   });
 
   it("loads the choices again for another account", async () => {
@@ -1677,6 +1696,26 @@ describe("another product", () => {
     await press("Save");
     await heading("Review your choices");
     expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
+  });
+
+  it("says what Google Cloud needs for a database and a bucket, and opens the pages for it", async () => {
+    const api = await openView(library({ target: "gcp" }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect(screen.queryByText("Your Google Cloud project needs more for this")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Google Cloud SQL for PostgreSQL" }));
+    const note = () => screen.getByText("Your Google Cloud project needs more for this").parentElement!.textContent;
+    expect(note()).toContain("Cloud SQL Admin and Compute Network Admin.");
+    expect(note()).not.toContain("Storage");
+    await user.click(screen.getByRole("radio", { name: "Google Cloud Storage" }));
+    expect(note()).toContain("Cloud SQL Admin, Compute Network Admin, Storage Admin, Storage HMAC Key Admin and Service Account Admin.");
+    for (const name of [/^Turn on what the database needs/, /^Turn on what the storage needs/]) await user.click(screen.getByRole("button", { name }));
+    expect(called(api, "openLink")).toEqual([["gcp-database-apis"], ["gcp-storage-apis"]]);
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db-custom-1-3840" }, storage: { kind: "managed" } });
   });
 
   it("offers DynamoDB at AWS only", async () => {

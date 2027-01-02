@@ -665,6 +665,7 @@ function StillCosts({ view }: { view: DeploymentView }) {
         : target === "gcp" ? "The address, which costs more while the server is off" : "The address"}</li>
       {database?.kind === "managed" && target === "digitalocean" && <li><b>The managed database, at its full price.</b> DigitalOcean has no way to pause it.</li>}
       {database?.kind === "managed" && (target === "aws" || target === "azure") && <li>The database's storage and backups, but not the database itself</li>}
+      {database?.kind === "managed" && target === "gcp" && <li>The database's storage, backups and private address, but not the database itself</li>}
       {database?.kind === "dynamodb" && <li>What is stored in the DynamoDB tables, and their backups</li>}
       {database?.kind === "shared" && <li>The data server of {view.dataServer}, which holds its database and stays on</li>}
       {storage?.kind === "managed" && <li>The files in the storage</li>}
@@ -790,6 +791,7 @@ export function DeleteDialog({ api, runner, view, onBackUp, onClose }: Props & {
         {here.length > 0 && <Panel tone="note" title="Other products use this data server"><p>{here.join(", ")} {here.length > 1 ? "have their databases" : "has its database"} there. Delete {here.length > 1 ? "them" : "it"} first.</p></Panel>}
         {away.length > 0 && <Panel tone="note" title="Check these first"><p>{away.join(", ")} also had a database on this data server, and {away.length > 1 ? "are" : "is"} managed by another Deployer. If {away.length > 1 ? "they are" : "it is"} still running, {away.length > 1 ? "their" : "its"} data is lost.</p></Panel>}
         {view.target === "aws" && <p>AWS keeps one last snapshot of the data disk{kept && " and of the database"} in your account, and charges for {kept ? "them until you delete them" : "it until you delete it"} there.</p>}
+        {view.target === "gcp" && database?.kind === "managed" && <p>Google Cloud keeps one last backup of the database for 30 days, and charges for it.</p>}
         {view.ownsDnsRecord && <p>The app also deletes the address record it made for {liveDomain(view)}.</p>}
         {!dnsZone && !view.ownsDnsRecord && <p>Afterwards, remove the address record for {liveDomain(view)} where you manage the domain.</p>}
         {runner.error && <ErrorPanel error={runner.error} />}

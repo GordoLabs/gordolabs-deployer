@@ -262,6 +262,40 @@ describe("connect", () => {
     expect(s.secrets.get(id)!.credentials).toEqual({ target: "gcp", serviceAccountJson: "{}" });
   });
 
+  it("connects to Google Cloud without a key file: the private half stays here, and is there before the public one is given out", async () => {
+    const s = setup();
+    const created = await s.manager.create("gcp");
+    const id = created.ok ? created.value.id : "";
+    const details = { target: "gcp", identityProvider: "https://iam.example.com/p", serviceAccount: "deployer@example.com" } as const;
+    expect(problem(await s.manager.connect(id, details, false))).toContain("no key for Google Cloud yet");
+    const first = await s.manager.googleKey(id);
+    const { googleKey } = s.secrets.get(id)!;
+    expect(googleKey).toContain("PRIVATE KEY");
+    expect(Object.keys((JSON.parse(first.ok ? first.value.json : "") as { keys: object[] }).keys[0]!).sort()).toEqual(["alg", "e", "kid", "kty", "n", "use"]);
+    // The file may already be at Google, so it is always the same one.
+    expect(await s.manager.googleKey(id)).toEqual(first);
+    const { verify } = s.deps.targets.gcp;
+    s.deps.targets.gcp.verify = async () => { throw new Error(`no: ${googleKey!.split("\n")[1]}`); };
+    expect(JSON.stringify(await s.manager.connect(id, details, false))).not.toContain(googleKey!.split("\n")[1]!);
+    s.deps.targets.gcp.verify = verify;
+    expect((await s.manager.connect(id, details, false)).ok).toBe(true);
+    expect(s.secrets.get(id)).toEqual({ credentials: { ...details, privateKey: googleKey }, googleKey: undefined });
+    expect(await s.manager.googleKey(id)).toEqual(first);
+    expect((await s.manager.googleKey((await s.manager.create("aws").then((r) => (r.ok ? r.value.id : ""))))).ok).toBe(false);
+  });
+
+  it("signs in afresh for each run of Terraform, where a sign-in does not last", async () => {
+    const s = setup([record({ settings: input() })]);
+    let asked = 0;
+    s.deps.targets.digitalocean.session = async () => ({ SHORT: `token-${(asked += 1)}` });
+    const applied = vi.spyOn(s.deps.terraform, "apply");
+    await s.manager.saveSettings("one", input({ size: "s-4vcpu-8gb" }));
+    await deploy(s, "one");
+    const used = [s.runs[0]!, applied.mock.calls[0]![0]];
+    expect(used.map((r) => r.env.SHORT)).toEqual(["token-1", "token-2"]);
+    for (const r of used) expect(r.redact).toContain(r.env.SHORT);
+  });
+
   it("onboards a server: fingerprint first, then the address and key are recorded", async () => {
     const s = setup();
     const created = await s.manager.create("server");
@@ -1787,7 +1821,7 @@ describe("a database and files outside the server", () => {
     const usage = { people: "company", agents: "none", loss: "critical", files: "many", has: "aws" } as const;
     const made = [await s.manager.create("aws", "tracker", undefined, undefined, usage), await s.manager.create("gcp", "tracker", undefined, undefined, usage), await s.manager.create("aws", "tracker")];
     expect(made.map((r) => r.ok && [r.value.usage, r.value.settings.diskGb, r.value.settings.database, r.value.settings.storage])).toEqual([
-      [usage, 50, { kind: "managed", size: "" }, { kind: "managed" }], [usage, 250, null, null], [null, 20, null, null],
+      [usage, 50, { kind: "managed", size: "" }, { kind: "managed" }], [usage, 50, { kind: "managed", size: "" }, { kind: "managed" }], [null, 20, null, null],
     ]);
   });
 

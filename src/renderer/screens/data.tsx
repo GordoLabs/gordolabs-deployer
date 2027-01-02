@@ -4,7 +4,7 @@ import { answerField, DATABASE_PASSWORD, STORAGE_SECRET } from "../../shared/con
 import type { DatabaseEngine, DatabaseSettings, DeploymentView, StorageSettings } from "../../shared/contract";
 import { DATA_SERVER_DISK_GB, databaseAccount, ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../../shared/data-services";
 import { pickSize } from "../../shared/suggest";
-import { suggestionFor, TARGETS, usableSizes, usd, whatOf } from "../steps";
+import { DATABASE_PRICING, suggestionFor, TARGETS, usableSizes, usd, whatOf } from "../steps";
 import { Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField } from "../ui";
 import type { SettingsProps } from "./settings";
 
@@ -144,8 +144,10 @@ function DatabaseChoice(props: SettingsProps) {
             hint={`The smallest suits a small team. You can change it later${view.target === "digitalocean" ? " to a larger one" : ""}.`}
             choices={sizes.map((s) => ({ value: s.value, title: s.label, text: s.detail }))}
           />
-          <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : view.target === "azure" ? "azure-database-pricing" : "do-database-pricing"} runner={runner}>See the prices</LinkButton>
-          <p>Only the server can connect to it{view.target !== "digitalocean" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>
+          <LinkButton api={api} link={DATABASE_PRICING[view.target]!} runner={runner}>See the prices</LinkButton>
+          {view.target === "gcp"
+            ? <p>Nothing on the internet reaches it. Other servers in your project's default network can, but not get in without the password, which the app makes up.</p>
+            : <p>Only the server can connect to it{view.target !== "digitalocean" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>}
         </Panel>
       )}
       {database?.kind === "own" && (
@@ -248,7 +250,7 @@ function StorageChoice(props: SettingsProps) {
 const AWS_POLICIES = { database: ["AmazonRDSFullAccess"], dynamodb: ["AmazonDynamoDBFullAccess", "IAMFullAccess"], storage: ["AmazonS3FullAccess", "IAMFullAccess"] };
 
 export function Data(props: SettingsProps) {
-  const { runner, view, form, options, saveLabel, back, onSave } = props;
+  const { api, runner, view, form, options, saveLabel, back, onSave } = props;
   const { database, storage } = view.about;
   const waits = view.target !== "server" && !options.value;
   const policies = [
@@ -268,6 +270,16 @@ export function Data(props: SettingsProps) {
         <>
           {database && <DatabaseChoice {...props} />}
           {storage && <StorageChoice {...props} />}
+          {view.target === "gcp" && !view.dataFixed && (form.database?.kind === "managed" || form.storage?.kind === "managed") && (
+            <Panel tone="note" title="Your Google Cloud project needs more for this">
+              <p>Turn on these services in your project. It can take a minute.</p>
+              {form.database?.kind === "managed" && <p><LinkButton api={api} link="gcp-database-apis" runner={runner}>Turn on what the database needs</LinkButton></p>}
+              {form.storage?.kind === "managed" && <p><LinkButton api={api} link="gcp-storage-apis" runner={runner}>Turn on what the storage needs</LinkButton></p>}
+              <p>On the IAM page of the project, also give the service account these roles: <b>{[
+                ...(form.database?.kind === "managed" ? ["Cloud SQL Admin", "Compute Network Admin"] : []), ...(form.storage?.kind === "managed" ? ["Storage Admin", "Storage HMAC Key Admin", "Service Account Admin"] : []),
+              ].join(", ").replace(/, ([^,]+)$/, " and $1")}</b>.</p>
+            </Panel>
+          )}
           {view.target === "aws" && needs !== "" && !view.dataFixed && (
             <Panel tone="note" title="Your AWS user needs more permissions">
               <p>For what you chose, attach these policies to the user in IAM as well: <b>{needs}</b>. Otherwise the deployment stops part-way.</p>

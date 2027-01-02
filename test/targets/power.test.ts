@@ -169,6 +169,76 @@ describe("Google Cloud", () => {
     expect(status).toBe("RUNNING");
   });
 
+  const SQL = "/v1/projects/my-project-id";
+  const database = { "google_sql_database_instance.this[0]": { id: "docs-db-1", name: "docs-db-1" } };
+
+  /** Like the real one, it calls a stopped database RUNNABLE, and says what it is doing only in its operations. */
+  function cloudSql({ policy = "ALWAYS", fails = false, earlier = 0 } = {}) {
+    const acts: string[] = [];
+    const operations = earlier > 0 ? [{ name: "op-0", left: earlier, error: undefined as object | undefined }] : [];
+    const body = (o?: (typeof operations)[number]) => (o ? { name: o.name, status: o.left > 0 ? "RUNNING" : "DONE", ...(o.left > 0 || !o.error ? {} : { error: o.error }) } : undefined);
+    let machineStatus = "RUNNING";
+    const fetchFn = fakeFetch({});
+    fetchFn.mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      const answer = (json: unknown, status = 200) => new Response(JSON.stringify(json), { status });
+      if (url.pathname === "/token") return answer({ access_token: "fake" });
+      if (url.host === "compute.googleapis.com") {
+        if (init?.method !== "POST") return answer({ status: machineStatus });
+        acts.push(`${url.pathname.split("/").at(-1)} docs`);
+        machineStatus = url.pathname.endsWith("/stop") ? "TERMINATED" : "RUNNING";
+        return answer({});
+      }
+      if (url.host !== "sqladmin.googleapis.com") return answer({}, 404);
+      if (url.pathname === `${SQL}/operations`) return answer({ items: [body(operations.at(-1))].filter(Boolean) });
+      if (url.pathname.startsWith(`${SQL}/operations/`)) return answer(body(operations.find((o) => url.pathname.endsWith(`/${o.name}`))));
+      if (url.pathname !== `${SQL}/instances/docs-db-1`) return answer({}, 404);
+      if (init?.method !== "PATCH") return answer({ state: "RUNNABLE", settings: { activationPolicy: policy } });
+      if (operations.some((o) => o.left > 0)) return answer({ error: { code: 409 } }, 409);
+      policy = (JSON.parse(String(init.body)) as { settings: { activationPolicy: string } }).settings.activationPolicy;
+      acts.push(`${policy} docs-db-1`);
+      operations.push({ name: `op-${operations.length + 1}`, left: 2, error: fails ? { errors: [{ code: "INTERNAL" }] } : undefined });
+      return answer({ name: operations.at(-1)!.name });
+    });
+    return { p: createTargets({ fetchFn }).gcp.power!, acts, tick: () => { for (const o of operations) o.left -= 1; }, busy: () => operations.some((o) => o.left > 0) };
+  }
+
+  it("stops the server and then the database, starts them the other way round, and waits for each", async () => {
+    const c = cloudSql();
+    const { ctx } = power("gcp", credentials, { ...machine, ...database }, c.tick);
+    await c.p.off(ctx);
+    expect(c.acts).toEqual(["stop docs", "NEVER docs-db-1"]);
+    expect(c.busy()).toBe(false);
+    await c.p.off(ctx);
+    expect(c.acts).toHaveLength(2);
+    await c.p.on(ctx);
+    expect(c.acts.slice(2)).toEqual(["ALWAYS docs-db-1", "start docs"]);
+    expect(c.busy()).toBe(false);
+    // Google starts nothing again by itself.
+    expect(c.p.keepOff).toBeUndefined();
+  });
+
+  it("waits for what Google is doing already, such as a backup", async () => {
+    const c = cloudSql({ earlier: 3 });
+    const { ctx, waits } = power("gcp", credentials, database, c.tick);
+    await c.p.off(ctx);
+    expect(c.acts).toEqual(["NEVER docs-db-1"]);
+    expect(waits.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("wakes the database before a delete, and asks Google nothing without one", async () => {
+    const c = cloudSql({ policy: "NEVER" });
+    await c.p.beforeDelete!(power("gcp", credentials, machine, c.tick).ctx);
+    expect(c.acts).toEqual([]);
+    await c.p.beforeDelete!(power("gcp", credentials, { ...machine, ...database }, c.tick).ctx);
+    expect(c.acts).toEqual(["ALWAYS docs-db-1"]);
+  });
+
+  it("says when the database did not start, although its settings say that it should run", async () => {
+    const c = cloudSql({ policy: "NEVER", fails: true });
+    expect((await failure(c.p.on(power("gcp", credentials, database, c.tick).ctx), [privateKey])).user.title).toMatch(/could not start the database/);
+  });
+
   it("says when the machine is gone", async () => {
     const fetchFn = fakeFetch({ "POST /token": { body: { access_token: "fake" } } });
     expect((await failure(createTargets({ fetchFn }).gcp.power!.on(power("gcp", credentials, machine).ctx), [privateKey])).user.title).toMatch(/no longer in your Google Cloud account/);
