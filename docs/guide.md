@@ -476,16 +476,16 @@ If your organization has a [DraftMesh](https://github.com/GordoLabs/draftmesh_os
 
 ### Choosing where a product comes from
 
-The app builds a product on the server, from the newest commit on one branch of a GitHub repository. For a product in the list
+The app builds a product on the server, from the newest commit on one branch of a repository on GitHub or Forgejo. For a product in the list
 that is its public repository, until you choose another under **Products**, **Source**: your organization's own copy
-on github.com, or one on your GitHub Enterprise server. Then nothing is deployed that is not in that copy, and
+on github.com, or one on your own GitHub Enterprise or Forgejo server. Then nothing is deployed that is not in that copy, and
 updates come when you bring your copy up to date.
 
 - The repository has to be a copy (a fork, or a mirror) of that product's own.
-- **A private repository** needs an access token. Create a fine-grained one that may only read the **Contents** of this
-  one repository. The app keeps it encrypted, and every server gets a copy, because the server downloads the source itself.
+- **A private repository** needs an access token that may only read this one repository. On GitHub, create a fine-grained one that may read its **Contents**.
+  On Forgejo, choose **Specific repositories** and the permission **repository: Read**. The app keeps it encrypted, and every server gets a copy, because the server downloads the source itself.
   When the token expires, enter a new one: the servers get it with their next update.
-- **GitHub Enterprise** must be reachable from the app and from every server you deploy, over https, with a certificate that
+- **GitHub Enterprise and Forgejo** must be reachable from the app and from every server you deploy, over https, with a certificate that
   computers trust by default.
 - A deployment stays on the commit it was deployed with. The app looks for a newer one when it starts and every hour, and
   **Check for updates** looks right away. It installs the newer one when you choose to update. Changing the source changes nothing on a server until then.
@@ -615,8 +615,9 @@ Running the last checks again needs no click: it finishes a deployment that a pe
 ### Update after the tests pass
 
 The server edition can update a deployment as soon as the tests of a new version have passed, without anybody watching for it. Your CI server asks, and
-the Deployer checks for itself. Any CI server works that can send a web request and reports its results to GitHub, such as
-[Woodpecker](#deploying-other-products) or GitHub Actions. The repository has to be on GitHub or GitHub Enterprise.
+the Deployer checks for itself. Any CI server works that can send a web request and reports its results to GitHub or Forgejo, such as
+[Woodpecker](#deploying-other-products) or GitHub Actions. With [Forgejo](#deploying-other-products)
+and Woodpecker, none of it needs GitHub.
 
 1. Label the deployment **Dev** or **Staging** if it should update by itself.
 2. On its page, under **Updates after the tests pass**, an owner chooses **Turn on** and then **Make the key**.
@@ -648,14 +649,14 @@ What happens then depends on the label:
 | Dev or Staging | The update is deployed |
 | Production, or none | The plan waits on the deployment's page until somebody chooses **Deploy** |
 
-- **The key can only ask.** The Deployer reads the newest commit of the deployment's branch and its checks from GitHub. It goes on only when at least one check passed, and none
+- **The key can only ask.** The Deployer reads the newest commit of the deployment's branch and its checks from GitHub or Forgejo. It goes on only when at least one check passed, and none
   failed or is still running. It waits for them for half an hour. So whoever gets the key can't deploy anything that your repository does not already hold.
 - **The branch decides what runs.** Protect it, and require the checks there. Otherwise whoever can push to it can change your dev and staging servers.
 - **Some plans always wait for a person,** also for Dev and Staging: when the update changes or deletes anything but the product's own server, such as a database, a disk or an address
   record, when it comes from another repository or branch than before, and when it lacks something that the server runs now. The data stays on its disk, as with every update.
 - **It stays out of your way.** Nothing happens while somebody's plan waits, while there are changed settings that nobody has deployed, or while the deployment is turned off.
 - **A label changed later does not count.** A deployment that was Production when the key was made keeps waiting for a person until an owner makes a new key.
-- **A private repository** needs an access token that may read its contents and commit statuses. With a fine-grained token, also allow reading **Actions**. GitHub shows
+- **A private repository** needs an access token that may read its contents and commit statuses. With a fine-grained one on GitHub, also allow reading **Actions**. GitHub shows
   such a token no checks of other GitHub Apps, so the Deployer can't wait for those.
 - **The activity** shows who made a key, each request, and what it led to. **Turn off** ends the key right away, and so does a new one.
 - **Allowed networks count here too:** the CI server has to connect from one of them.
@@ -723,7 +724,7 @@ Put your own https proxy in front of port 4400. It has to pass on the `Host` hea
 `X-Forwarded-For`. The Deployer believes the last address in that header, so there must be exactly one proxy, and nothing else may reach port 4400.
 
 The Deployer needs outgoing https to your cloud and DNS providers, to `releases.hashicorp.com` and `registry.terraform.io` (Terraform and its
-providers), and to GitHub or your GitHub Enterprise server. It also needs outgoing SSH to the servers it sets up, and https to their addresses.
+providers), and to GitHub or your own GitHub Enterprise or Forgejo server. It also needs outgoing SSH to the servers it sets up, and https to their addresses.
 
 | Variable | Default | Meaning |
 |---|---|---|

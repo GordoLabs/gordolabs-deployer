@@ -112,7 +112,7 @@ export function createPipelines(opts: PipelinesOptions): Pipelines {
       return !late ? null : done("stopped", commit, {
         running: "The checks did not finish within half an hour.",
         none: "Nobody reported a check of this version.",
-        unreadable: "The checks could not be read. If the repository is private, its access token needs permission to read commit statuses and Actions.",
+        unreadable: "The checks could not be read. If the repository is private, its access token may need more: on GitHub, permission to read commit statuses and Actions.",
         passed: "The repository could not be read.",
       }[checks]);
     }
