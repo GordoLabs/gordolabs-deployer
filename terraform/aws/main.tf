@@ -20,7 +20,7 @@ locals {
   # The name in descriptions. A new description replaces some of the resources, so it never changes for DraftMesh.
   what = var.product == null ? "DraftMesh" : var.product.id
 
-  az = data.aws_availability_zones.available.names[0]
+  az = var.shared_data == null ? data.aws_availability_zones.available.names[0] : var.shared_data.zone
 
   # Everyone may connect, not only the ranges of a proxy in front of the site.
   web_open = contains(var.web_allowed_cidrs, "0.0.0.0/0")
@@ -56,24 +56,34 @@ locals {
     }],
     [for s in module.data_server : { env = var.data_server.env, values = s.values }],
   )
+  vpc_id      = var.shared_data == null ? one(aws_vpc.this[*].id) : var.shared_data.vpc
+  subnet_id   = var.shared_data == null ? one(aws_subnet.public[*].id) : var.shared_data.subnet
   db_password = one([for p in terraform_data.database_password : sensitive(p.output)])
 }
 
 # --- Network ---------------------------------------------------------------
 
+# None of its own when the database is on the data server of another deployment: the server then joins that one's network.
+
 resource "aws_vpc" "this" {
+  count = var.shared_data == null ? 1 : 0
+
   cidr_block           = "10.42.0.0/16"
   enable_dns_hostnames = true
   tags                 = { Name = var.name }
 }
 
 resource "aws_internet_gateway" "this" {
-  vpc_id = aws_vpc.this.id
+  count = var.shared_data == null ? 1 : 0
+
+  vpc_id = aws_vpc.this[0].id
   tags   = { Name = var.name }
 }
 
 resource "aws_subnet" "public" {
-  vpc_id                  = aws_vpc.this.id
+  count = var.shared_data == null ? 1 : 0
+
+  vpc_id                  = aws_vpc.this[0].id
   cidr_block              = "10.42.0.0/24"
   availability_zone       = local.az
   map_public_ip_on_launch = true
@@ -81,25 +91,29 @@ resource "aws_subnet" "public" {
 }
 
 resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.this.id
+  count = var.shared_data == null ? 1 : 0
+
+  vpc_id = aws_vpc.this[0].id
   tags   = { Name = var.name }
 
   route {
     cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.this.id
+    gateway_id = aws_internet_gateway.this[0].id
   }
 }
 
 resource "aws_route_table_association" "public" {
-  subnet_id      = aws_subnet.public.id
-  route_table_id = aws_route_table.public.id
+  count = var.shared_data == null ? 1 : 0
+
+  subnet_id      = aws_subnet.public[0].id
+  route_table_id = aws_route_table.public[0].id
 }
 
 resource "aws_security_group" "this" {
   name_prefix = "${var.name}-"
   # Never change this text: AWS would replace the group, also of servers that run.
   description = "${local.what}: HTTP and HTTPS from anywhere, SSH from the allowed ranges"
-  vpc_id      = aws_vpc.this.id
+  vpc_id      = local.vpc_id
   tags        = { Name = var.name }
 
   ingress {
@@ -171,7 +185,7 @@ resource "aws_ebs_volume" "data" {
 resource "aws_subnet" "database" {
   count = var.database == null ? 0 : 2
 
-  vpc_id            = aws_vpc.this.id
+  vpc_id            = local.vpc_id
   cidr_block        = "10.42.${10 + count.index}.0/24"
   availability_zone = data.aws_availability_zones.available.names[count.index]
   tags              = { Name = "${var.name}-database" }
@@ -189,7 +203,7 @@ resource "aws_security_group" "database" {
 
   name_prefix = "${var.name}-database-"
   description = "PostgreSQL, from the server only"
-  vpc_id      = aws_vpc.this.id
+  vpc_id      = local.vpc_id
   tags        = { Name = "${var.name}-database" }
 
   ingress {
@@ -257,14 +271,40 @@ resource "terraform_data" "data_password" {
   }
 }
 
+# What the passwords of other products that use this data server are made from: see modules/data-server. Kept like the one above.
+resource "terraform_data" "data_shares" {
+  count = var.data_server == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
 module "data_server" {
   source = "../modules/data-server"
   count  = var.data_server == null ? 0 : 1
 
   engine      = var.data_server.engine
   password    = sensitive(terraform_data.data_password[0].output)
+  shares_key  = sensitive(terraform_data.data_shares[0].output)
   host        = aws_instance.data_server[0].private_ip
   data_device = "/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(aws_ebs_volume.data_server[0].id, "-", "")}"
+}
+
+# The servers of other products that use the data server are in this group too. It opens nothing by itself.
+resource "aws_security_group" "data_clients" {
+  count = var.data_server == null ? 0 : 1
+
+  name_prefix = "${var.name}-db-client-"
+  description = "Servers that may connect to the database"
+  vpc_id      = local.vpc_id
+  tags        = { Name = "${var.name}-db-client" }
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_security_group" "data_server" {
@@ -272,7 +312,7 @@ resource "aws_security_group" "data_server" {
 
   name_prefix = "${var.name}-db-"
   description = "The database, from the server of the product only"
-  vpc_id      = aws_vpc.this.id
+  vpc_id      = local.vpc_id
   tags        = { Name = "${var.name}-db" }
 
   ingress {
@@ -280,7 +320,7 @@ resource "aws_security_group" "data_server" {
     from_port       = module.data_server[0].port
     to_port         = module.data_server[0].port
     protocol        = "tcp"
-    security_groups = [aws_security_group.this.id]
+    security_groups = [aws_security_group.this.id, aws_security_group.data_clients[0].id]
   }
   egress {
     from_port   = 0
@@ -312,7 +352,7 @@ resource "aws_instance" "data_server" {
 
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.data_server.size
-  subnet_id              = aws_subnet.public.id
+  subnet_id              = local.subnet_id
   vpc_security_group_ids = [aws_security_group.data_server[0].id]
   tags                   = { Name = "${var.name}-db" }
   user_data              = module.data_server[0].script
@@ -420,7 +460,7 @@ module "bootstrap" {
   git_token      = var.git_token
   extra_env      = var.extra_env
   services       = local.services
-  wait_for       = one([for m in aws_instance.data_server : "${m.private_ip}:${module.data_server[0].port}"])
+  wait_for       = one(concat([for m in aws_instance.data_server : "${m.private_ip}:${module.data_server[0].port}"], [for d in var.shared_data[*] : "${d.host}:${d.port}"]))
   # A Nitro instance shows an EBS volume as an NVMe disk named after the volume id.
   data_device = "/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(aws_ebs_volume.data.id, "-", "")}"
 }
@@ -433,8 +473,8 @@ resource "aws_key_pair" "this" {
 resource "aws_instance" "this" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type
-  subnet_id              = aws_subnet.public.id
-  vpc_security_group_ids = [aws_security_group.this.id]
+  subnet_id              = local.subnet_id
+  vpc_security_group_ids = concat([aws_security_group.this.id], var.shared_data[*].group)
   key_name               = aws_key_pair.this.key_name
   tags                   = { Name = var.name }
 

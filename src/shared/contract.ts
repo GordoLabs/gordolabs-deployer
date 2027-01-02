@@ -191,6 +191,8 @@ export type DatabaseSettings =
   | { kind: "managed"; size: string }
   /** A second server that the app makes beside the product's, for its database alone. `size`: a TargetOptions.sizes value. */
   | { kind: "machine"; engine: DatabaseEngine; size: string; diskGb: number }
+  /** On the data server ("machine") of another deployment, whose id is `from`: a database there that only this product can open. */
+  | { kind: "shared"; engine: DatabaseEngine; from: string }
   | { kind: "own"; engine: DatabaseEngine; host: string; port: number; name: string; username: string; tls: boolean };
 /** Object storage for files, with the S3 interface. The secret access key travels as the secret answer STORAGE_SECRET. */
 export type StorageSettings =
@@ -475,6 +477,12 @@ export interface DeploymentView {
   diskFixed: boolean;
   /** Nor can the place of the database and the files. */
   dataFixed: boolean;
+  /** Data servers of other deployments in the same account that this one's database could go to. In any region: only those in its own will do. */
+  dataServers: { id: string; name: string; engine: DatabaseEngine; region: string }[];
+  /** The deployment whose data server this one uses. Null when it uses none. */
+  dataServer: string | null;
+  /** The others with a database on this one's data server. `here`: in this list, so they have to be deleted first. */
+  sharesData: { name: string; here: boolean }[];
   /** Clouds only: SSH is reachable from the user's address. */
   sshOpen: boolean;
   /** Null when the site does not go through Cloudflare's proxy, or its firewall is not the app's. */

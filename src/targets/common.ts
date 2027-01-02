@@ -63,6 +63,8 @@ export function cloudVars(record: DeploymentRecord): Record<string, unknown> {
     ...(database && settings.database?.kind === "managed" ? { database: { version: POSTGRES_VERSION, size: settings.database.size, env: database.env } } : {}),
     ...(database && settings.database?.kind === "machine"
       ? { data_server: { engine: settings.database.engine, size: settings.database.size, disk_gb: settings.database.diskGb, env: database.env } } : {}),
+    ...(database && settings.database?.kind === "shared" && record.sharedData
+      ? { shared_data: { ...record.sharedData.network, host: record.sharedData.host, port: record.sharedData.port } } : {}),
     ...(storage && settings.storage?.kind === "managed" ? { storage: { env: storage.env } } : {}),
     ...imageVars(record),
   };

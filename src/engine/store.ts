@@ -122,6 +122,8 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
         storage: saved.settings.storage ?? null,
       },
       webLimit: saved.webLimit ?? [],
+      share: saved.share ?? null,
+      sharedData: saved.sharedData ?? null,
       webSelf: saved.webSelf ?? "",
       webCheck: saved.webCheck ?? false,
       removing: saved.removing ?? false,

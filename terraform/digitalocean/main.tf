@@ -47,7 +47,7 @@ module "bootstrap" {
   git_token      = var.git_token
   extra_env      = var.extra_env
   services       = local.services
-  wait_for       = one([for m in digitalocean_droplet.data_server : "${m.ipv4_address_private}:${module.data_server[0].port}"])
+  wait_for       = one(concat([for m in digitalocean_droplet.data_server : "${m.ipv4_address_private}:${module.data_server[0].port}"], [for d in var.shared_data[*] : "${d.host}:${d.port}"]))
   data_device    = "/dev/disk/by-id/scsi-0DO_Volume_${digitalocean_volume.data.name}"
 }
 
@@ -94,12 +94,24 @@ resource "terraform_data" "data_password" {
   }
 }
 
+# What the passwords of other products that use this data server are made from: see modules/data-server. Kept like the one above.
+resource "terraform_data" "data_shares" {
+  count = var.data_server == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
 module "data_server" {
   source = "../modules/data-server"
   count  = var.data_server == null ? 0 : 1
 
   engine      = var.data_server.engine
   password    = sensitive(terraform_data.data_password[0].output)
+  shares_key  = sensitive(terraform_data.data_shares[0].output)
   host        = digitalocean_droplet.data_server[0].ipv4_address_private
   data_device = "/dev/disk/by-id/scsi-0DO_Volume_${digitalocean_volume.data_server[0].name}"
 }
@@ -173,7 +185,8 @@ resource "digitalocean_droplet" "this" {
   image      = "ubuntu-24-04-x64"
   ssh_keys   = var.ssh_key_fingerprints
   volume_ids = [digitalocean_volume.data.id]
-  tags       = var.database == null && var.data_server == null ? null : digitalocean_tag.database[*].name
+  vpc_uuid   = one(var.shared_data[*].vpc)
+  tags       = var.database == null && var.data_server == null && var.shared_data == null ? null : concat(digitalocean_tag.database[*].name, var.shared_data[*].tag)
   # cloud-init runs user data once per Droplet, so a changed script means a new Droplet.
   user_data = module.bootstrap.script
 

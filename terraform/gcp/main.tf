@@ -109,12 +109,24 @@ resource "terraform_data" "data_password" {
   }
 }
 
+# What the passwords of other products that use this data server are made from: see modules/data-server. Kept like the one above.
+resource "terraform_data" "data_shares" {
+  count = var.data_server == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
 module "data_server" {
   source = "../modules/data-server"
   count  = var.data_server == null ? 0 : 1
 
   engine      = var.data_server.engine
   password    = sensitive(terraform_data.data_password[0].output)
+  shares_key  = sensitive(terraform_data.data_shares[0].output)
   host        = google_compute_instance.data_server[0].network_interface[0].network_ip
   data_device = "/dev/disk/by-id/google-deployer-data"
 }
@@ -133,7 +145,7 @@ resource "google_compute_firewall" "data_server" {
   name        = "${var.name}-db"
   network     = var.network
   description = "${local.what}: the database, from the product's server"
-  source_tags = [var.name]
+  source_tags = [var.name, "${var.name}-db-client"]
   target_tags = ["${var.name}-db"]
   priority    = 900
 
@@ -211,7 +223,7 @@ module "bootstrap" {
   git_token      = var.git_token
   extra_env      = var.extra_env
   services       = [for s in module.data_server : { env = var.data_server.env, values = s.values }]
-  wait_for       = one([for m in google_compute_instance.data_server : "${m.network_interface[0].network_ip}:${module.data_server[0].port}"])
+  wait_for       = one(concat([for m in google_compute_instance.data_server : "${m.network_interface[0].network_ip}:${module.data_server[0].port}"], [for d in var.shared_data[*] : "${d.host}:${d.port}"]))
   data_device    = "/dev/disk/by-id/google-draftmesh-data"
 }
 
@@ -221,7 +233,7 @@ resource "google_compute_instance" "this" {
   # A new machine_type needs a stopped VM. The script and the containers start again by themselves.
   allow_stopping_for_update = true
 
-  tags = [var.name]
+  tags = concat([var.name], var.shared_data[*].tag)
 
   boot_disk {
     initialize_params {

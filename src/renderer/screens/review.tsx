@@ -195,6 +195,7 @@ function Summary({ view, options, onEdit, disabled }: {
         {view.canSetProject && row("Project", "server", s.project?.name ?? (target === "aws" ? "None" : view.hasResources ? "Left where it is" : "Your default project"))}
         {view.about.database && row("Database", "data", s.database === null ? "On the server" : s.database.kind === "managed" ? <>{MANAGED_DATABASE[target]}<br /><span className="muted">{s.database.size}</span></>
           : s.database.kind === "machine" ? <>{ENGINES[s.database.engine].name} on a server of its own<br /><span className="muted">{s.database.size}, {s.database.diskGb} GB disk</span></>
+          : s.database.kind === "shared" ? <>{ENGINES[s.database.engine].name}<br /><span className="muted">On the data server of {view.dataServer}</span></>
           : <>Your own {ENGINES[s.database.engine].name}<br /><span className="muted">{s.database.name} at {s.database.host}</span></>)}
         {view.about.storage && row("Files", "data", s.storage === null ? "On the server" : s.storage.kind === "managed" ? MANAGED_STORAGE[target]
           : <>Your own storage<br /><span className="muted">{s.storage.bucket} at {s.storage.endpoint}</span></>)}

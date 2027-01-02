@@ -4,17 +4,35 @@ services:
     image: postgres:17-alpine
     network_mode: host
     restart: unless-stopped
-    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/cert.pem", "-c", "ssl_key_file=/tls/key.pem"]
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/cert.pem", "-c", "ssl_key_file=/tls/key.pem", "-c", "max_connections=200"]
     environment:
-      POSTGRES_DB: app
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      # The administrator, whom nobody uses afterwards: `app` may only reach its own database.
+      POSTGRES_PASSWORD: ${SHARES_KEY:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
     volumes:
       - ${DRAFTMESH_DATA_DIR:?}/db:/var/lib/postgresql/data
       - ${DRAFTMESH_DATA_DIR:?}/tls:/tls:ro
+    configs:
+      - source: databases
+        target: /docker-entrypoint-initdb.d/databases.sh
     healthcheck:
       # Over TCP: during the first start the image runs a server that has only a socket.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
       interval: 3s
       timeout: 3s
       retries: 100
+configs:
+  databases:
+    content: |
+      add() {
+        psql -v ON_ERROR_STOP=1 -U postgres <<SQL
+      CREATE ROLE $$1 LOGIN PASSWORD '$$2';
+      CREATE DATABASE $$1 OWNER $$1;
+      REVOKE ALL ON DATABASE $$1 FROM PUBLIC;
+      SQL
+      }
+      add app "$$DB_PASSWORD"
+      for n in $$(seq 1 15); do
+        add "share$$n" "$$(printf '%s:%s' "$$POSTGRES_PASSWORD" "$$n" | sha256sum | cut -c1-64)"
+      done
+      psql -v ON_ERROR_STOP=1 -U postgres -c 'REVOKE ALL ON DATABASE postgres FROM PUBLIC'

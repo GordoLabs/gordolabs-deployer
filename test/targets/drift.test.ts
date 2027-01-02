@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { TARGET_IDS, type SettingsInput, type TargetId } from "../../src/shared/contract";
 import type { StoredCredentials } from "../../src/shared/internal";
 import { RELEASE_REPOSITORY } from "../../src/shared/release";
-import { createTargets } from "../../src/targets/index";
+import { createTargets, extraEnv } from "../../src/targets/index";
 import { LIBRARY } from "../../src/renderer/fake-api";
 import { ENGINES, databaseValues, storageValues } from "../../src/shared/data-services";
 import { COMMIT, context, fakeFetch, settings } from "./helpers";
@@ -105,6 +105,18 @@ describe.each(TARGET_IDS)("%s", (target) => {
       .toEqual(Object.keys(databaseValues({ kind: "own", engine: "mysql", host: "h", port: 1, name: "n", username: "u", tls: true }, "p")).sort());
     // The disk with the database on it is one that a plan may not delete.
     expect(readFileSync(fileURLToPath(new URL("../../src/engine/terraform.ts", import.meta.url)), "utf8")).toContain(`"${/resource "(\w+(?:volume|disk))" "data_server"/.exec(terraform(target, "main.tf"))![1]}.data_server[0]"`);
+  });
+
+  it.skipIf(target === "server")("joins the data server of another product with what that one's outputs say", () => {
+    const networks: Record<TargetId, Record<string, string>> = { aws: { vpc: "v", subnet: "s", zone: "z", group: "g" }, digitalocean: { vpc: "v", tag: "t" }, gcp: { tag: "t" }, server: {} };
+    const network = networks[target];
+    const vars = context(target, credentials[target], { product: "library", definition: LIBRARY, sharedData: { from: "one", name: "git.example.com", slot: 3, host: "10.1.1.1", port: 5432, network }, settings: settings({ database: { kind: "shared", engine: "postgres", from: "one" } }) });
+    const given = targets[target].vars(vars, {}).shared_data as object;
+    expect(given).toEqual({ host: "10.1.1.1", port: 5432, ...network });
+    const names = (text: string): string[] => Array.from(text.matchAll(/^ {4}(\w+) +=/gm), ([, name]) => name!).sort();
+    expect(names(declared.get("shared_data")!)).toEqual(Object.keys(given).sort());
+    expect(names(/output "shared_data"([\s\S]*?)\n\}/.exec(terraform(target, "outputs.tf"))![1]!)).toEqual(Object.keys(given).sort());
+    expect(extraEnv(vars.record, undefined, { databasePassword: "p" })).toMatchObject({ DATABASE_URL: expect.stringContaining("postgres://share3:p@10.1.1.1:5432/share3") });
   });
 
   it("names every kind of resource it creates", () => {

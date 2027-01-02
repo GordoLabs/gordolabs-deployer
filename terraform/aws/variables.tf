@@ -76,6 +76,19 @@ variable "data_server" {
   default = null
 }
 
+variable "shared_data" {
+  description = "The data server of another deployment that holds the product's database, as that one's output `shared_data` describes it. The product's settings for it are in extra_env. The server joins its network and zone, and the security group that it lets in. Null uses none."
+  type = object({
+    host   = string
+    port   = number
+    vpc    = string
+    subnet = string
+    zone   = string
+    group  = string
+  })
+  default = null
+}
+
 variable "git_token" {
   description = "With build_from_git: an access token that may read a private repository. It is stored on the server, readable by root only."
   type        = string

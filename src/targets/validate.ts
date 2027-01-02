@@ -122,6 +122,8 @@ function databaseErrors(database: DatabaseSettings, password: string | undefined
       databaseDisk: diskError(database.diskGb),
     };
   }
+  // The rest depends on the other deployment, which the manager knows.
+  if (database.kind === "shared") return { database: database.from ? null : "Choose a data server." };
   const { host, port, name, username } = database;
   return {
     databaseHost: !HOST.test(host) || host.length > 253 ? "Enter only the server's name or address, such as db.example.com or 10.0.0.5." : isLocal(host) ? LOCAL : null,
@@ -232,6 +234,6 @@ export function networksError(networks: string[]): string | null {
 
 /** The server's settings beyond the ones Terraform sets itself. Holds the client secret or API key, and passwords. */
 export const extraEnv = (
-  record: Pick<DeploymentRecord, "product" | "definition" | "settings" | "repository" | "branch">, clientSecret: string | undefined, secretAnswers: Record<string, string> = {},
+  record: Pick<DeploymentRecord, "product" | "definition" | "settings" | "repository" | "branch"> & Partial<Pick<DeploymentRecord, "sharedData">>, clientSecret: string | undefined, secretAnswers: Record<string, string> = {},
 ): Record<string, string> =>
   envFor(productOf(record), record, clientSecret, secretAnswers);
