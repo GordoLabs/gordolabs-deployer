@@ -19,5 +19,12 @@
     "summary": "Keep your code on your own server and review changes together, much like on GitHub.",
     "repository": "https://github.com/GordoLabs/deployer-forgejo",
     "branch": "main"
+  },
+  {
+    "id": "woodpecker",
+    "name": "Woodpecker",
+    "summary": "Test every pull request on your own server, and stop the ones that fail from being merged.",
+    "repository": "https://github.com/GordoLabs/deployer-woodpecker",
+    "branch": "main"
   }
 ]
