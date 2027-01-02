@@ -128,6 +128,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       webCheck: saved.webCheck ?? false,
       removing: saved.removing ?? false,
       off: saved.off ?? null,
+      restore: saved.restore ?? null,
       installFailed: saved.installFailed ?? false,
       move: saved.move ?? null,
       takeover: saved.takeover ?? null,

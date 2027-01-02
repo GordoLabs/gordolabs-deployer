@@ -94,7 +94,7 @@ function elsewhere({ target, settings: { name, database, storage }, share, share
     }] : database?.kind === "machine" ? [{
       what: "database" as const, name: `${ENGINES[database.engine].name}, server ${name}-db`,
       where: `${ENGINES[database.engine].name} on a server of its own, ${code(`${name}-db`)}, size ${code(database.size)}, with a data disk of ${database.diskGb} GB. ${others.length > 0 ? `It also holds the databases of ${others.join(", ")}. Only the servers of these products can connect to it` : "Only the product's server can connect to it"}`,
-      backup: `**The database** is on the disk ${code(`${name}-db-data`)}, and the Deployer makes no backups of it. Take a snapshot of that disk as well. ${place.snapshot.how} ${place.snapshot.schedule} [The provider's own steps](${place.snapshot.link}).`,
+      backup: `**The database** is on the disk ${code(`${name}-db-data`)}, and the Deployer makes no backups of it by itself. Take a snapshot of that disk as well. ${place.snapshot.how} ${place.snapshot.schedule} [The provider's own steps](${place.snapshot.link}).`,
     }] : database?.kind === "shared" ? [{
       what: "database" as const, name: `${ENGINES[database.engine].name}, on the data server of ${sharedData?.name ?? "another product"}`,
       where: `${ENGINES[database.engine].name} on the data server of ${code(sharedData?.name ?? "another product")}${sharedData ? `, at ${code(`${sharedData.host}:${sharedData.port}`)}, database and user ${code(`share${sharedData.slot}`)}` : ""}`,
@@ -202,8 +202,8 @@ function page(entry: Entry, { heading, file }: { heading: string; file: string }
 
   const backup = [
     away.length > 0
-      ? `What is on this server is in ${code(data)}, and the Deployer makes no backups of it. **That is not everything: the ${awayText} ${away.length > 1 || away[0]!.what === "files" ? "are" : "is"} somewhere else.** Back up all of it at about the same time, because the parts belong together.`
-      : `Everything worth a backup is in ${code(data)}. The Deployer makes no backups of it.`,
+      ? `What is on this server is in ${code(data)}, and the Deployer makes no backups of it by itself. **That is not everything: the ${awayText} ${away.length > 1 || away[0]!.what === "files" ? "are" : "is"} somewhere else.** Back up all of it at about the same time, because the parts belong together.`
+      : `Everything worth a backup is in ${code(data)}. The Deployer makes no backups of it by itself.`,
     ...(away.length > 0 ? [bullets(away.map((part) => part.backup))] : []),
     isDeployer ? "\n**This backup opens other servers.** It holds the cloud keys, SSH keys and records of everything that this Deployer manages, and by default the key they are encrypted with (`data/secret.key`). Encrypt it, and keep the recovery copy of the key somewhere else." : "",
     ...(cloud ? [

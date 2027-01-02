@@ -175,7 +175,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   ],
   openDraftmesh: [],
   disconnectDraftmesh: [],
-  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS)), optional(sourceInput), optional(usage)],
+  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS)), optional(sourceInput), optional(usage), optional(id)],
   setEnvironment: [id, any(none, oneOf(...ENVIRONMENTS))],
   pickFile: [oneOf("gcp-key", "ssh-key")],
   awsProfiles: [],
@@ -203,6 +203,11 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   switchSource: [id, any(oneOf("common"), sourceInput), optional(bool)],
   turnOff: [id],
   turnOn: [id],
+  backUp: [id, optional(text)],
+  backups: [],
+  saveBackup: [id],
+  addBackup: [],
+  removeBackup: [id],
   destroy: [id, text],
   forget: [id, optional(bool)],
   moveTo: [id, text],
@@ -215,7 +220,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
 };
 
 /** The calls that answer with a Result rather than a bare value. */
-const PLAIN: ReadonlySet<CallName> = new Set(["appInfo", "list", "products", "listedProducts", "source", "checkSource", "pickFile", "awsProfiles", "copyText", "openLink", "revealFolder", "detectDns", "savedKeys", "draftmesh"]);
+const PLAIN: ReadonlySet<CallName> = new Set(["appInfo", "list", "products", "listedProducts", "source", "checkSource", "pickFile", "awsProfiles", "copyText", "openLink", "revealFolder", "detectDns", "savedKeys", "draftmesh", "backups"]);
 
 export const CALL_NAMES = Object.keys(ARGUMENTS) as CallName[];
 

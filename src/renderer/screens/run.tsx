@@ -3,7 +3,9 @@ import { useMemo, useState } from "react";
 import { DNS_NAMES, type AppInfo, type DeployerApi, type DeploymentView, type Finishing, type SourceView, type UserError, type WebLimitState } from "../../shared/contract";
 import { hasSignInChoice, isClosed, isDeleted, liveDomain, offMonthlyUsd, TARGETS, usd, whatOf } from "../steps";
 import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, StepLogs, TextField, useSay, type PageAction, type Runner } from "../ui";
+import { useBackups } from "./backups";
 import { DnsConnect } from "./dns";
+import { when } from "./people";
 import { CheckForUpdates, LastCheck, shortRepository } from "./source";
 import { KeyDue } from "./move";
 import { EnvironmentField } from "./start";
@@ -19,6 +21,13 @@ export function Deploying({ runner, view }: Props) {
   // On a server the user has, the installation itself is one of these steps.
   const long = view.target === "server";
   const { turning } = view;
+  if (turning === "backup") {
+    return (
+      <Page title={`Backing up ${liveDomain(view)}`} error={runner.error} lead={say("The site is offline until its data is copied. Keep this app open until it is done.")}>
+        <Progress steps={view.progress} activeHint="In progress. This takes longer the more data there is." />
+      </Page>
+    );
+  }
   const keep = "You can keep using your computer, but keep this app open until it is done.";
   if (turning) {
     return (
@@ -137,7 +146,7 @@ function Dns({ api, runner, view, info, finishing }: Props & { info: AppInfo | n
 }
 
 function FinishingTasks(props: Props & { info: AppInfo | null; finishing: Finishing }) {
-  const { view, finishing: { install, site } } = props;
+  const { view, finishing: { install, site, restore } } = props;
   const { name } = whatOf(view);
   const installLog = useMemo(() => install.lines.map((text) => ({ text })), [install.lines]);
   return (
@@ -161,6 +170,16 @@ function FinishingTasks(props: Props & { info: AppInfo | null; finishing: Finish
           : `Once the address works and ${name} is installed, the server gets a security certificate by itself.`}</p>
         <StepLogs label="Open the site securely" lines={site.log} state={site.state} />
       </section>
+      {restore && (
+        <section className="panel task">
+          <h2><StateMark state={restore.state} /> Put the data back</h2>
+          <p>{restore.state === "done" ? `The data from the backup is on the server. ${name} starts with it now.`
+            : restore.state === "failed" ? "The data is not on the server yet. When you try again, the app sends it again from the start."
+            : restore.state === "active" ? "The app is sending the backup to the server. This takes longer the more data there is. The site is offline meanwhile."
+            : `Once the site is up, the app puts the data from the backup on the server. Until then ${name} is empty, so don't use it yet.`}</p>
+          <StepLogs label="Put the data back" lines={restore.log} state={restore.state} />
+        </section>
+      )}
     </>
   );
 }
@@ -186,7 +205,9 @@ export function Finish(props: Props & { info: AppInfo | null; onChange: () => vo
   const { api, runner, view, onChange, onDelete, onTurnOff, onDiscard, onAbandon } = props;
   const { finishing } = view;
   const { ownerLink } = view.about;
-  const up = finishing?.site.state === "done" && (finishing.setupLinkReady || !ownerLink);
+  // With the data of a backup comes its owner.
+  const restoring = view.restoring !== null || Boolean(finishing?.restore);
+  const up = !restoring && finishing?.site.state === "done" && (finishing.setupLinkReady || !ownerLink);
   return (
     <Page
       title="Finish setting up" error={runner.error ?? view.problem}
@@ -197,14 +218,14 @@ export function Finish(props: Props & { info: AppInfo | null; onChange: () => vo
         : "One part needs you: the address record. The rest happens by itself."}
       back={{ label: "Change settings", onClick: onChange, disabled: runner.busy !== null }}
       primary={{
-        label: ownerLink ? "Create your owner account" : `Open ${whatOf(view).name}`, disabled: !up || runner.busy !== null,
+        label: ownerLink && !restoring ? "Create your owner account" : `Open ${whatOf(view).name}`, disabled: !up || runner.busy !== null,
         onClick: () => void (ownerLink ? runner.call("setup", () => api.openSetupLink(view.id)) : runner.call("open", () => api.openSite(view.id))),
       }}
     >
       {view.canDiscard && <Undeployed runner={runner} onDiscard={onDiscard} />}
       {finishing ? <FinishingTasks {...props} finishing={finishing} /> : <p className="muted">Checking the server…</p>}
       <ServerGone runner={runner} view={view} onAbandon={onAbandon} />
-      {!up && ownerLink && <p className="muted">If you don't have an owner account yet, you can create it when all three are done.</p>}
+      {!up && ownerLink && !restoring && <p className="muted">If you don't have an owner account yet, you can create it when all three are done.</p>}
       <details>
         <summary>I want to stop</summary>
         <p>{leftovers(view)}</p>
@@ -232,7 +253,7 @@ export function Failed(props: Props & {
   if (isDeleted(view)) return <DnsLeft {...props} />;
   return (
     <Page
-      title={view.finishing ? "The site is not up yet" : view.hasResources ? "The last step did not finish" : "The plan could not be checked"}
+      title={view.finishing?.restore?.state === "failed" ? "The data is not back yet" : view.finishing ? "The site is not up yet" : view.hasResources ? "The last step did not finish" : "The plan could not be checked"}
       error={runner.error ?? view.problem}
       back={{ label: "Change settings", onClick: onChange, disabled: busy }}
       primary={{ label: "Try again", onClick: onRetry, disabled: busy }}
@@ -390,6 +411,12 @@ const BACKUPS = {
   gcp: "Nothing is backed up until you arrange it. In Google Cloud, attach a snapshot schedule to the data disk.",
 };
 
+const REGULARLY = {
+  digitalocean: "For regular ones, open Volumes in DigitalOcean and take snapshots of the data disk.",
+  aws: "For regular ones, set up Data Lifecycle Manager in AWS to take snapshots of the data disk.",
+  gcp: "For regular ones, attach a snapshot schedule to the data disk in Google Cloud.",
+};
+
 const LIMIT_TEXT: Record<WebLimitState, string> = {
   off: "Anyone who knows the server's own address can go around Cloudflare. You can let only Cloudflare connect.",
   unavailable: "Anyone who knows the server's own address can go around Cloudflare. After an update of the server, you can let only Cloudflare connect.",
@@ -430,13 +457,15 @@ function WebLimit({ runner, view, state, onLimit }: Pick<Props, "runner" | "view
   );
 }
 
-export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onTurnOff, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey }: Props & {
-  onMove: () => void; onReplaceKey: () => void;
+export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onTurnOff, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey, onBackUp, onBackups }: Props & {
+  onBackUp: () => void; onBackups: () => void; onMove: () => void; onReplaceKey: () => void;
   staging: DeploymentView[]; onPromote: (from: string) => void;
   onChange: () => void; onDelete: () => void; onTurnOff: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onSwitch: () => void; onDiscard: () => void;
   onAbandon: () => void; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
 }) {
   const say = useSay();
+  const { backups } = useBackups(api, runner, view.stage);
+  const last = backups?.find((backup) => backup.domain === view.settings.domain && backup.product === view.product);
   const what = whatOf(view);
   const others = staging.filter((v) => v.releaseCommit !== view.releaseCommit);
   // Then the update and what staging runs are the same.
@@ -578,8 +607,16 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
         <section>
           <div>
             <h2>Backups</h2>
-            <p>{view.target === "server" ? `Nothing is backed up until you arrange it. Include the folder ${view.about.dataFolder} in your server's backups.` : BACKUPS[view.target]}</p>
+            {view.canBackUp && <p>{last ? `The last backup is from ${when(last.createdAt)}.` : "You can copy all of its data into one file now."} You can also delete the deployment after that, to pay nothing for it, and deploy it again from the backup later.</p>}
+            {view.settings.database?.kind === "dynamodb" && <p>The app can't make a backup of this deployment, because it can't copy tables from DynamoDB. AWS can bring the tables back as they were at any second of the last 35 days.</p>}
+            <p>{view.canBackUp && "No backup is made by itself. "}{view.target === "server" ? `${view.canBackUp ? "For regular ones, include" : "Nothing is backed up until you arrange it. Include"} the folder ${view.about.dataFolder} in your server's backups.` : view.canBackUp ? REGULARLY[view.target] : BACKUPS[view.target]}</p>
           </div>
+          {view.canBackUp && (
+            <div className="button-stack">
+              <Button onClick={onBackUp} disabled={busy}>Back up…</Button>
+              {last && <Button kind="link" onClick={onBackups}>Show backups</Button>}
+            </div>
+          )}
         </section>
         <section>
           <div>
@@ -636,7 +673,7 @@ function StillCosts({ view }: { view: DeploymentView }) {
 
 const WEEK = "AWS starts a database again when it has been off for seven days. The app then turns it off again, as long as the app is open and connected to your account.";
 
-export function TurnOffDialog({ runner, view, onConfirm, onClose }: Props & { onConfirm: () => void; onClose: () => void }) {
+export function TurnOffDialog({ runner, view, onConfirm, onBackUp, onClose }: Props & { onConfirm: () => void; onBackUp: () => void; onClose: () => void }) {
   const what = whatOf(view);
   const say = useSay();
   return (
@@ -650,6 +687,12 @@ export function TurnOffDialog({ runner, view, onConfirm, onClose }: Props & { on
         <p>You still pay for:</p>
         <StillCosts view={view} />
         {view.target === "aws" && view.settings.database?.kind === "managed" && <p>{say(WEEK)}</p>}
+        {view.canBackUp && view.sharesData.length === 0 && (
+          <p>
+            <b>To pay nothing at all,</b> keep its data in a backup and delete the rest. Bringing it back then means to deploy it again from the backup.
+            <br /><Button kind="link" onClick={onBackUp} disabled={runner.busy !== null}>Back up and delete instead…</Button>
+          </p>
+        )}
         {runner.error && <ErrorPanel error={runner.error} />}
         <div className="dialog-actions">
           <Button onClick={onClose}>Keep it on</Button>
@@ -688,6 +731,7 @@ export function Off({ runner, view, onTurnOn, onTurnOff, onChange, onConnect, on
       <Panel title={partly ? "What you still pay for once it is off" : "What you still pay for"}>
         <StillCosts view={view} />
         {watched && view.credentials !== "missing" && <p>{say(WEEK)}</p>}
+        {view.product !== "deployer" && !partly && <p>To pay nothing at all, turn it on, then back it up and delete it. You can deploy it again from the backup.</p>}
       </Panel>
       <div className="manage">
         <section>
@@ -711,7 +755,7 @@ export function Off({ runner, view, onTurnOn, onTurnOff, onChange, onConnect, on
   );
 }
 
-export function DeleteDialog({ api, runner, view, onClose }: Props & { onClose: () => void }) {
+export function DeleteDialog({ api, runner, view, onBackUp, onClose }: Props & { onBackUp: () => void; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const { domain, dnsZone, database, storage } = view.settings;
   const made = [database?.kind === "managed" && "database", database?.kind === "machine" && "data server", database?.kind === "dynamodb" && "tables", storage?.kind === "managed" && "files"].filter(Boolean).join(" and the ");
@@ -733,6 +777,7 @@ export function DeleteDialog({ api, runner, view, onClose }: Props & { onClose: 
         ) : (
           <p><b>The server and {view.product === "draftmesh" ? "every document" : "everything"} on it are lost for good.</b> This can't be undone. Export or back up anything you want to keep first.</p>
         )}
+        {view.canBackUp && here.length === 0 && <p><Button kind="link" onClick={onBackUp} disabled={runner.busy !== null}>Back up first, then delete…</Button></p>}
         {made && <p>The app also deletes the <b>{made}</b> that it made in your account, with everything in {storage?.kind === "managed" || database?.kind === "dynamodb" ? "them" : "it"}.</p>}
         {own && <p>The {own} at the place of your own stay{storage?.kind === "own" ? "" : "s"} there, and the app does not touch {storage?.kind === "own" ? "them" : "it"}.</p>}
         {database?.kind === "shared" && <p><b>Its database stays on the data server of {view.dataServer}</b>, until you delete that one. The app doesn't use it again.</p>}

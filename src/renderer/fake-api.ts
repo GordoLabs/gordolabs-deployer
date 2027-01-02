@@ -3,7 +3,7 @@
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
 import { answerField, OLDER_FIELD } from "../shared/contract";
 import type {
-  AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
+  AppInfo, BackupView, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
   Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, Usage, UserError,
 } from "../shared/contract";
 import { startingWith } from "../shared/suggest";
@@ -24,6 +24,9 @@ export interface FakeOptions {
   /** Milliseconds between automatic transitions. */
   tick?: number;
   deployments?: DeploymentView[];
+  backups?: BackupView[];
+  /** The next backup ends with this. */
+  backupProblem?: UserError;
   awsProfiles?: string[];
   canRemember?: boolean;
   zones?: Choice[];
@@ -153,6 +156,7 @@ const finishing = (change: Partial<Finishing> = {}): Finishing => ({
   dns: { automatic: false, host: null, problem: null, state: "waiting", found: [], log: [{ at: at(0), text: "Looked up docs.example.com: no address yet." }] },
   install: { state: "active", lines: LOG.slice(0, 2) },
   site: { state: "pending", log: [] },
+  restore: null,
   setupLinkReady: false,
   ...change,
 });
@@ -190,7 +194,7 @@ const BLANK: DeploymentSettings = {
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
     id: "d1", environment: null, usage: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
-    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
+    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer" && change.settings?.database?.kind !== "dynamodb", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
     canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
@@ -234,6 +238,16 @@ const finished = finishing({
   dns: { automatic: false, host: null, problem: null, state: "resolved", found: [], log: [] }, install: { state: "done", lines: LOG },
   site: { state: "done", log: [] }, setupLinkReady: true,
 });
+
+export const fakeBackup = (change: Partial<BackupView> = {}): BackupView => ({
+  id: "b1", product: "draftmesh", productName: "DraftMesh", domain: "docs.example.com", target: "digitalocean", createdAt: "2026-01-15T10:00:00.000Z", bytes: 148_000_000,
+  repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, without: [], neededBy: null, ...change,
+});
+/** What the page of backups shows in a browser. */
+export const PREVIEW_BACKUPS = [
+  fakeBackup(), fakeBackup({ id: "b2", product: "library", productName: "Example Library", domain: "library.example.com", target: "aws", createdAt: "2026-01-09T16:30:00.000Z", bytes: 3_400_000_000, without: ["database"] }),
+];
+const BACKUP_STEPS = ["Reaching the server", "Copying the data"];
 
 const OFF_STEPS = ["Checking your account", "Shutting down", "Deleting the server, and keeping its disk and address"];
 
@@ -326,6 +340,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   ...Object.fromEntries((["off", "unavailable", "waiting", "connect", "changing", "stuck", "on", "unsure", "outdated", "bypassed", "opening"] as const).map((webLimit) => [
     `limit-${webLimit}`, () => [fakeView({ ...created("session"), ...withDns, stage: "ready", diskFixed: true, finishing: finished, webLimit })],
   ])),
+  "backing-up": () => [fakeView({ ...created("session"), stage: "applying", turning: "backup", diskFixed: true, progress: steps(BACKUP_STEPS, 1).map((step, i) => (i === 1 ? { ...step, note: "148 MB" } : step)) })],
+  restoring: () => [fakeView({
+    ...created("session"), stage: "finishing", diskFixed: true, restoring: { domain: "docs.example.com", createdAt: "2026-01-15T10:00:00.000Z" },
+    finishing: { ...finished, setupLinkReady: false, restore: { state: "active", log: [{ at: at(0), text: "Sending the backup of docs.example.com to the server (148 MB)." }] } },
+  })],
   off: () => [fakeView({ ...created("session"), stage: "off", off: "off", diskFixed: true })],
   "off-partly": () => [fakeView({
     ...created("session"), stage: "off", off: "partly", diskFixed: true, problem: { title: "DigitalOcean could not be reached.", hint: "Check your internet connection, then try again." },
@@ -418,6 +437,8 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
   const zones = options.zones ?? [{ value: "example.com", label: "example.com" }];
   const dnsZones = options.dnsZones ?? [CLOUDFLARE.zone];
   let nextId = views.size + 1;
+  let backups = options.backups ?? [];
+  let { backupProblem } = options;
   let source: SourceView = { ...PUBLIC_SOURCE, ...options.source };
   let added = options.products ?? [];
   const addedSource = (product: string): SourceView => product === "deployer"
@@ -515,6 +536,13 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     await pause(2);
     if (!during(id, "finishing")) return;
     base.site = { state: "done", log: [] };
+    if (views.get(id)?.restoring) {
+      base.setupLinkReady = false;
+      show({ restore: { state: "active", log: [] } });
+      await pause(2);
+      if (!during(id, "finishing")) return;
+      patch(id, { restoring: null });
+    }
     show({});
     sound.add(id);
     patch(id, {
@@ -623,13 +651,47 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       removed.add(listener);
       return () => void removed.delete(listener);
     },
-    async create(target, product = "draftmesh", environment, input, usage) {
+    async backUp(id, deleteDomain) {
+      const view = views.get(id);
+      if (!view) return gone;
+      if (view.credentials === "missing") return reconnect;
+      if (!view.canBackUp) return wrongStage;
+      if (deleteDomain !== undefined && deleteDomain !== view.settings.domain) return fail("The web address does not match.", "Type it exactly as shown.");
+      void (async () => {
+        for (const i of BACKUP_STEPS.keys()) {
+          patch(id, { stage: "applying", turning: "backup", problem: null, error: null, progress: steps(BACKUP_STEPS, i) });
+          await pause();
+        }
+        const problem = backupProblem;
+        backupProblem = undefined;
+        if (!problem) {
+          backups = [fakeBackup({ id: `backup-${nextId++}`, product: view.product, productName: view.about.name, domain: view.settings.domain, target: view.target, createdAt: new Date().toISOString(), repository: view.repository, branch: view.branch }), ...backups];
+        }
+        patch(id, { stage: "ready", turning: null, progress: [], ...(problem ? { problem } : {}) });
+        if (!problem && deleteDomain !== undefined) await runDestroy(id);
+      })();
+      return done;
+    },
+    backups: async () => backups,
+    saveBackup: async () => done,
+    async addBackup() {
+      await pause();
+      const backup = fakeBackup({ id: `backup-${nextId++}`, domain: "wiki.example.com" });
+      backups = [backup, ...backups];
+      return { ok: true, value: backup };
+    },
+    async removeBackup(id) {
+      backups = backups.filter((backup) => backup.id !== id);
+      return done;
+    },
+    async create(target, product = "draftmesh", environment, input, usage, backupId) {
+      const backup = backups.find(({ id }) => id === backupId);
       const common = product === "draftmesh" ? source : addedSource(product);
       if (input) await pause();
       const problem = input && unreadable(input);
       if (problem) return problem;
       const { repository, branch } = input ?? common;
-      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: startOf(target, product, usage), repository, branch, ownSource: input ? ownOf(common, input) : null });
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: backup ? { ...settled.settings!, domain: backup.domain, ...(target === backup.target ? {} : { region: "", size: "" }) } : startOf(target, product, usage), restoring: backup ? { domain: backup.domain, createdAt: backup.createdAt } : null, repository, branch, ownSource: input ? ownOf(common, input) : null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },

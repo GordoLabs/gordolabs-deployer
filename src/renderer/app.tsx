@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, Usage, UserError } from "../shared/contract";
+import type { AppInfo, BackupView, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, Usage, UserError } from "../shared/contract";
 import { suggestTarget } from "../shared/suggest";
 import { Rail, type Work } from "./rail";
 import { AiToolsPage } from "./screens/ai-tools";
+import { BackUpDialog, Backups } from "./screens/backups";
 import { Connect } from "./screens/connect";
 import { Data } from "./screens/data";
 import { Documentation } from "./screens/documentation";
@@ -21,7 +22,7 @@ import {
 } from "./steps";
 import { Edition, Page, useFocusInvalid, useRunner, type Runner } from "./ui";
 
-type Route = { at: "home" } | { at: "choose" } | { at: "usage"; product: ProductId } | { at: "new"; product: ProductId; usage?: Usage } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "ai-tools" } | { at: "arrivals" } | { at: "documentation" } | { at: "open"; id: string };
+type Route = { at: "home" } | { at: "choose" } | { at: "usage"; product: ProductId } | { at: "new"; product: ProductId; usage?: Usage; backup?: BackupView } | { at: "backups" } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "ai-tools" } | { at: "arrivals" } | { at: "documentation" } | { at: "open"; id: string };
 
 interface AppProps {
   api: DeployerApi;
@@ -62,7 +63,11 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     const stopRemoved = api.onRemoved((id) => {
       seen.set(id, null);
       const old = known.current.get(id);
-      if (old?.stage === "removing") setNotice(`${old.settings.domain} was deleted.`);
+      if (old?.stage === "removing") {
+        const { domain } = old.settings;
+        setNotice(`${domain} was deleted.`);
+        void api.backups().then((all) => { if (all.some((backup) => backup.domain === domain)) setNotice(`${domain} was deleted. You can deploy it again under "Backups".`); }, () => undefined);
+      }
       setViews((all) => {
         const rest = new Map(all);
         rest.delete(id);
@@ -102,10 +107,10 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }, [api, setSource]);
   useEffect(() => { quiet(loadProducts()); }, [loadProducts, quiet, at, attempt]);
 
-  const create = async ({ target, environment, source }: FirstChoices, product: ProductId, usage: Usage | null, replaces?: string): Promise<FieldErrors> => {
+  const create = async ({ target, environment, source }: FirstChoices, product: ProductId, usage: Usage | null, replaces?: string, backup?: string): Promise<FieldErrors> => {
     const own = source === "common" ? undefined : source;
     const result = await runner.call("create", () => (
-      usage ? api.create(target, product, environment ?? undefined, own, usage) : own ? api.create(target, product, environment ?? undefined, own) : environment ? api.create(target, product, environment) : api.create(target, product)
+      backup ? api.create(target, product, environment ?? undefined, own, undefined, backup) : usage ? api.create(target, product, environment ?? undefined, own, usage) : own ? api.create(target, product, environment ?? undefined, own) : environment ? api.create(target, product, environment) : api.create(target, product)
     ));
     if (!result?.ok) return result?.fields ?? {};
     const view = result.value;
@@ -128,6 +133,18 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     const result = await runner.call(`add ${product}`, () => api.addProduct({ repository: listing.repository, branch: listing.branch }));
     if (result?.ok) start(result.value.id)();
   };
+  /** The product may have been taken off the list since, or the backup comes from another Deployer. */
+  const redeploy = async (backup: BackupView) => {
+    const { product, repository, branch } = backup;
+    if (!products.some(({ id }) => id === product)) {
+      const result = await runner.call(`deploy ${backup.id}`, () => api.addProduct({ repository, branch }));
+      if (!result?.ok) return;
+      if (result.value.id !== product) {
+        return setError({ title: `${backup.productName} could not be found.`, hint: `Its repository now has another product. Add ${backup.productName} under "Products", then try again.` });
+      }
+    }
+    go({ at: "new", product, backup });
+  };
   const offers = offersOf(products, listed);
   const startAny = () => go({ at: "choose" });
   const open = route.at === "open" ? views?.get(route.id) : undefined;
@@ -144,7 +161,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   if (open) {
     return (
       <Deployment
-        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} common={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
+        key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} common={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} onBackups={() => go({ at: "backups" })} work={work} onSeen={seen}
         onReplace={(choices) => create(choices, open.product, open.usage, open.id)} replacing={runner} staging={stagingOf(open, views)}
       />
     );
@@ -162,9 +179,9 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
           />
         ) : (
           <Where
-            key="where" runner={runner} product={chosen} initial={route.usage ? suggestTarget(route.usage) : "digitalocean"} common={sources[chosen.id] ?? null}
-            usage={route.usage} onUsage={ask} onChoose={(choices) => create(choices, chosen.id, route.usage ?? null)}
-            back={{ label: "Back", onClick: chosen.id === "deployer" ? () => go({ at: "home" }) : ask }}
+            key="where" runner={runner} product={chosen} backup={route.backup} initial={route.backup ? route.backup.target : route.usage ? suggestTarget(route.usage) : "digitalocean"} common={sources[chosen.id] ?? null}
+            usage={route.usage} onUsage={ask} onChoose={(choices) => create(choices, chosen.id, route.usage ?? null, undefined, route.backup?.id)}
+            back={{ label: "Back", onClick: route.backup ? () => go({ at: "backups" }) : chosen.id === "deployer" ? () => go({ at: "home" }) : ask }}
           />
         )}
       </Shell>
@@ -172,6 +189,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }
   const links = [
     { label: "Products", onClick: () => go({ at: "products" }) },
+    { label: "Backups", onClick: () => go({ at: "backups" }) },
     ...([...views.values()].some((view) => view.hasResources && view.move?.state !== "done") ? [{ label: "Documentation", onClick: () => go({ at: "documentation" }) }] : []),
     ...(hasUpdate(updating.updates) ? [{ label: "Update this Deployer", onClick: () => go({ at: "people" }) }] : []),
     ...(server?.me.access === "owner" ? [{ label: HERE, onClick: () => go({ at: "arrivals" }) }] : []),
@@ -181,7 +199,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const back = () => go({ at: "home" });
   const toProducts = () => go({ at: "products" });
   const page = route.at === "source" ? sources[route.product] : undefined;
-  const elsewhere = ["new", "usage", "choose", "products", "add", "source", "documentation"].includes(route.at) || (["people", "arrivals", "ai-tools"].includes(route.at) && server);
+  const elsewhere = ["new", "usage", "choose", "products", "add", "source", "documentation", "backups"].includes(route.at) || (["people", "arrivals", "ai-tools"].includes(route.at) && server);
   const onDeployer = server ? undefined : start("deployer");
   return (
     <Shell rail={<Rail target={null} current={null} view={null} canOpen={never} onOpen={noop} onHome={elsewhere ? back : null} links={links} work={work} who={who} version={version} />}>
@@ -203,6 +221,8 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
           key="add" api={api}
           {...(route.from ? { onAdded: ({ id }: ProductInfo) => start(id)(), onBack: startAny } : { onAdded: toProducts, onBack: toProducts })}
         />
+      ) : route.at === "backups" ? (
+        <Backups key="backups" api={api} runner={runner} notice={notice} onDeploy={(backup) => void redeploy(backup)} onBack={back} />
       ) : route.at === "documentation" ? (
         <Documentation key="documentation" api={api} onBack={back} />
       ) : route.at === "people" && server ? (
@@ -276,12 +296,12 @@ export function announcement(view: DeploymentView): string {
     case "off": return view.off === "partly" ? "The deployment is only partly turned off." : "The deployment is turned off.";
     case "moved": return view.move?.state === "done" ? "The web Deployer has taken over." : "";
     case "finishing": {
-      const { dns, install, site } = view.finishing ?? {};
+      const { dns, install, site, restore } = view.finishing ?? {};
       const parts = [
         dns?.state === "resolved" ? "The address works." : dns?.problem ? "The app could not write the address record." : dns?.state === "proxied" ? "Waiting for the site to open through Cloudflare." : dns?.state === "wrong" ? "The address points somewhere else." : "Waiting for the address.",
         install?.state === "done" ? `${whatOf(view).Name} is installed.` : `Installing ${whatOf(view).name}.`,
       ];
-      return [...parts, site?.state === "done" ? "The site is up." : ""].join(" ").trim();
+      return [...parts, site?.state === "done" ? "The site is up." : "", restore?.state === "active" ? "Putting the data back." : ""].join(" ").trim();
     }
     default: return "";
   }
@@ -315,9 +335,9 @@ function useOptions(api: DeployerApi, id: string, wanted: boolean, region: strin
   return { value, current, loading: need && state.error === null, error: need ? state.error : null, retry: () => setAttempt((n) => n + 1) };
 }
 
-function Deployment({ api, view, info, source, common, onSource, who, onHome, work, onSeen, onReplace, replacing, staging }: {
+function Deployment({ api, view, info, source, common, onSource, who, onHome, onBackups, work, onSeen, onReplace, replacing, staging }: {
   api: DeployerApi; view: DeploymentView; info: AppInfo | null; source: SourceView | null; common: SourceView | null; onSource: (source: SourceView) => void;
-  who?: { name: string; onSignOut: () => void }; onHome: () => void; work: Work; onSeen: (id: string) => void;
+  who?: { name: string; onSignOut: () => void }; onHome: () => void; onBackups: () => void; work: Work; onSeen: (id: string) => void;
   onReplace: (choices: FirstChoices) => Promise<FieldErrors>; replacing: Runner; staging: DeploymentView[];
 }) {
   const { id, target, stage } = view;
@@ -329,6 +349,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
   const [deleting, setDeleting] = useState(false);
   const [abandoning, setAbandoning] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
+  const [backingUp, setBackingUp] = useState<"keep" | "delete" | null>(null);
   const [moving, setMoving] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [connection, setConnection] = useState(0);
@@ -343,6 +364,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
     setDeleting(false);
     setAbandoning(false);
     setTurningOff(false);
+    setBackingUp(null);
     setSwitching(false);
     setError(null);
   }, [working, setError]);
@@ -473,6 +495,13 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
   const askDelete = () => (connected ? (setError(null), setDeleting(true)) : connectFirst(null));
   const askAbandon = () => { setError(null); setAbandoning(true); };
   const askTurnOff = () => (connected ? (setError(null), setTurningOff(true)) : connectFirst(null));
+  const askBackUp = (then: "keep" | "delete") => {
+    if (!connected) return connectFirst(null);
+    setError(null);
+    setTurningOff(false);
+    setDeleting(false);
+    setBackingUp(then);
+  };
   const shared = { api, runner, view };
 
   const content = () => {
@@ -521,6 +550,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
             onSsh={(on) => void setSsh(on)} onLimit={(on) => void setLimit(on)} onUpgrade={() => void act("upgrade", () => api.upgrade(id))}
             onSwitch={() => (connected ? (setError(null), setSwitching(true)) : connectFirst(null))}
             staging={staging} onPromote={(from) => void act("promote", () => api.promote(id, from))}
+            onBackUp={() => askBackUp("keep")} onBackups={onBackups}
             onDiscard={() => void discard()} onMove={() => { setError(null); setMoving(true); }} onReplaceKey={() => void act("key", () => api.replaceKey(id))}
           />
         );
@@ -546,8 +576,9 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
       )}
     >
       <div className="screen" key={screen}>{content()}</div>
-      {deleting && <DeleteDialog {...shared} onClose={() => setDeleting(false)} />}
-      {turningOff && <TurnOffDialog {...shared} onConfirm={() => void act("off", () => api.turnOff(id))} onClose={() => { setError(null); setTurningOff(false); }} />}
+      {deleting && <DeleteDialog {...shared} onBackUp={() => askBackUp("delete")} onClose={() => setDeleting(false)} />}
+      {turningOff && <TurnOffDialog {...shared} onBackUp={() => askBackUp("delete")} onConfirm={() => void act("off", () => api.turnOff(id))} onClose={() => { setError(null); setTurningOff(false); }} />}
+      {backingUp && <BackUpDialog {...shared} initial={backingUp} onClose={() => { setError(null); setBackingUp(null); }} />}
       {moving && stage === "ready" && <MoveDialog {...shared} onClose={() => setMoving(false)} />}
       {switching && stage === "ready" && source && (
         <SwitchDialog

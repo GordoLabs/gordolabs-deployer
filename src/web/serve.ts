@@ -12,7 +12,7 @@ import type { Manager } from "../main/manager";
 import { createActivityLog } from "./activity";
 import { createApps } from "./apps";
 import type { WebConfig } from "./config";
-import { createFront, DRAFTMESH_CALLBACK, type Front } from "./front";
+import { BACKUPS, createFront, DRAFTMESH_CALLBACK, type Front } from "./front";
 import { openKey } from "./key";
 import { createMoves } from "./moves";
 import { createPeople, PRODUCT } from "./people";
@@ -30,9 +30,10 @@ const SIGN_IN_ACTIONS: Record<string, string> = {
   "auth.login": "signIn", "auth.linked": "signIn", "auth.setup_claimed": "createOwner", "invite.accepted": "acceptInvite",
   "directory.member_added": "directoryAdded", "directory.member_enabled": "directoryAdded", "directory.member_disabled": "directoryRemoved",
 };
+const REQUEST_MS = 300_000;
 const nameOf = (member: { email: string | null; displayName: string } | null): string => member?.email ?? member?.displayName ?? "unknown";
 
-export type ManagerParts = Pick<Host, "edition" | "data" | "box" | "source" | "awsProfiles" | "picker" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved" | "draftmesh">;
+export type ManagerParts = Pick<Host, "edition" | "data" | "box" | "source" | "awsProfiles" | "picker" | "placeForBackup" | "chooseBackup" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved" | "draftmesh">;
 
 export interface ServeOptions {
   buildManager(parts: ManagerParts): Manager;
@@ -85,6 +86,9 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     box,
     source: config.source,
     picker: uploads.picker,
+    // The browser has the file (front.ts).
+    placeForBackup: async () => null,
+    chooseBackup: async () => null,
     // A profile would be one of the server's own.
     awsProfiles: async () => [],
     openExternal: async (url) => {
@@ -112,7 +116,7 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
   });
   const apps = createApps({ meta, publicOrigin, now, onEvent: (member, action, about) => activity.add({ who: nameOf(member), action, about, ok: true }) });
   front = createFront({
-    calls: manager, moves, apps, key, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
+    calls: manager, backups: manager, moves, apps, key, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
     security: {
@@ -129,7 +133,12 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
   for (const view of await manager.list()) front.changed(view);
 
   const { handle } = front;
-  const server = createServer((req, res) => void handle(req, res));
+  // A backup can take longer to arrive than the 5 minutes that Node gives a request. Everything else keeps that limit.
+  const server = createServer({ requestTimeout: 0, headersTimeout: 60_000 }, (req, res) => {
+    const late = req.url === BACKUPS ? undefined : setTimeout(() => { if (!req.complete) req.destroy(); }, REQUEST_MS).unref();
+    req.once("close", () => clearTimeout(late));
+    void handle(req, res);
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(config.port, config.bind, resolve);

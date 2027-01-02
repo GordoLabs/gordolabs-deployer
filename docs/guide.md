@@ -77,7 +77,7 @@ messages right below it, as they come in, and works on finished and failed steps
 taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.
 
 Later, the same window can change the settings, open or close SSH on a cloud server, update the server to the
-newest version in [the repository you chose](#choosing-where-a-product-comes-from), [switch it to another repository or branch](#another-repository-or-branch-for-one-server), [turn it off](#turn-off-a-deployment) to save money, or delete it. Deleting removes the product's data too, so the app asks you to type the domain
+newest version in [the repository you chose](#choosing-where-a-product-comes-from), [switch it to another repository or branch](#another-repository-or-branch-for-one-server), [turn it off](#turn-off-a-deployment) to save money, [back it up](#back-up-a-deployment-delete-it-and-bring-it-back), or delete it. Deleting removes the product's data too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with that data in it, and charges for it until you
 delete it in the AWS console. A database and a bucket that the app made in your cloud account are deleted as well, and AWS keeps a last
 snapshot of the database too. A database or storage of your own stays as it is. On a server you already have, the app stops the product and leaves its data where it is.
@@ -155,7 +155,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 - **What the app makes costs extra** every month. The price in the plan is for the server only.
 - **A data server is yours to run.** It is a second server that holds the database of the product, and no site. You choose its size and disk. Security
   updates of the database install themselves in the night to Sunday, which stops it for a few seconds. Back up its disk as well as the one of the
-  product: the app makes no backups. The app can change its size later, but not its disk or the kind of database.
+  product: the app makes no backups by itself. The app can change its size later, but not its disk or the kind of database.
 - **Several products can share a data server.** Give the first product a data server of its own. Products that you set up after it can choose it
   in their **Data** step, if they are in the same account and region and work with the same kind of database. Each gets its own database and
   password, and can't read the others. They share the memory, the disk and the quiet minutes of an update, so choose a size with room. One data
@@ -277,7 +277,7 @@ connection came through your own Cloudflare account.
 
 A deployment that nobody uses for a while does not have to cost its full price. **Turn off** on its page takes the site offline and keeps the
 data disk, the address, the accounts and the settings. **Turn on** brings it back at the same address, with the same version. Nothing is backed up by this: the only
-copy of the data is still the one on the disk.
+copy of the data is still the one on the disk. To pay nothing at all, [back it up and delete it](#back-up-a-deployment-delete-it-and-bring-it-back) instead.
 
 | | What the app does | What still costs money | Turning it on |
 |---|---|---|---|
@@ -297,6 +297,41 @@ copy of the data is still the one on the disk.
 - **Delete** works as before. At AWS, the app first starts a managed database that is off, so that AWS can keep a last snapshot of it.
 - **Not offered** for a server you already had, where it would save nothing, and for a Deployer server at DigitalOcean: one that
   [updated itself](#update-it) would come back as an older version than its data.
+
+### Back up a deployment, delete it and bring it back
+
+A backup holds a whole deployment: its data and its settings. With one you can delete a deployment that you don't need for a while, **pay nothing for it at all**,
+and deploy it again later, at the same provider or another one. It also works as a copy to keep while the deployment runs.
+
+1. Open the deployment and choose **Back up**. The product **is stopped while its data is copied**, because a copy of data that is changing could not be relied on.
+2. Choose what happens then. **Keep it running** starts the product again. **Delete the deployment** deletes the server and everything on it, but only once the app has
+   read the whole backup and found it complete. If anything goes wrong before that, nothing is deleted and the product starts again.
+3. **Save a copy** of the backup somewhere else, on the **Backups** page. The app keeps backups with its records, on one computer, and that can break.
+
+To bring it back, open **Backups**, choose **Deploy again**, and go through the usual steps with the earlier settings filled in. The app sets up a new server, then puts the
+data on it. Everyone signs in as before. On another computer, or in a Deployer server, choose **Add a backup file** first.
+
+| In the backup | Not in the backup |
+|---|---|
+| Everything in the product's data folder, with its accounts and its own secrets | Certificates: the new server gets its own |
+| A copy of a database that the app made, on a data server or managed | A database of your own: it stays where it is, and you choose it again |
+| A copy of the files in a bucket that the app made | A storage of your own: likewise |
+| The settings, such as the address and the sign-in | Client secrets, passwords for email and for your own database, and keys for clouds and DNS. The app asks for them again |
+
+- **Look after the file as you would after a password.** Whoever has it can read all the data and the product's secrets. A Deployer server encrypts the backups that it keeps. A copy
+  that you save is not encrypted, and neither are the backups in the desktop app.
+- **Only add files that you or your administrators saved.** What is in a backup runs on your server.
+- **It takes time and room.** All of the data comes to the Deployer over the internet and goes back the same way, which can take hours for many gigabytes. Files from a bucket and the dump of a database are also
+  put on the server's data disk for a while, so that needs room for them, when copying and when bringing them back. Providers may charge for data that leaves them.
+- **The address.** A new server usually has another address on the internet. If you look after the DNS record yourself, remove it after deleting, and set it again in the **Finish** step.
+- **The version.** The new server gets the newest version of the repository and branch. The app refuses one that lacks something the backup's version had, because it might not be able to read the data.
+- **The kind of place stays the same.** Data that was on the server goes on the server again, and a database that the app made needs one that the app makes. This way a managed PostgreSQL can become one on a data server, for example.
+- **AWS keeps one last snapshot** of the data disk and of a managed database when you delete a deployment there. They cost a little until you delete them in the AWS console.
+- **Your own server.** Deleting the deployment leaves the data on the server, as always.
+- **If putting the data back fails,** the backup is unchanged: choose **Try again**. Until the data is there, you can't delete that backup.
+- **No backup is made by itself,** and old ones stay until you delete them. For regular ones, use snapshots at your provider.
+- **Not offered with DynamoDB.** The app can't copy tables from there, so they would be missing from the backup. Use the [backups of AWS](#keeping-the-data-somewhere-else) for them.
+- **Not offered** for a deployment that is off (turn it on first), and for a Deployer server, whose data opens every server it manages. See [Protect it](#protect-it) for that one.
 
 ### Where it keeps its records
 
@@ -331,8 +366,10 @@ app's own key from `~/.ssh/authorized_keys`. A line ending in
 list without deleting it, or if the app could not safely change the file, for example because it is a link. Once
 the deployment is gone from the app, so is the other half of that key, and you can remove the line.
 
-The app does not back up your product's data. Take snapshots of the data disk in your provider's console, or copy
+The app does not back up your product's data by itself. [Make a backup](#back-up-a-deployment-delete-it-and-bring-it-back) when you want one. For regular ones, take snapshots of the data disk in your provider's console, or copy
 [the data folder](#what-you-get). The product's own documentation may say how.
+
+Backups that you made are in the folder `backups`, beside those of the deployments.
 
 The app knows only the servers it made. Don't change one of those with Terraform by hand, or with a product's own
 Terraform configurations: each would undo what the other did.
@@ -401,7 +438,7 @@ features, while others stay on `main`. This works for every product. New commits
 
 **When it runs,** on its page, under **Repository and branch**, choose **Change repository or branch**:
 
-1. Take a backup.
+1. [Take a backup](#back-up-a-deployment-delete-it-and-bring-it-back).
 2. Enter the repository and the branch. For a private repository, enter an access token too, unless one is saved for it.
 3. Read the plan, which names the old and the new place, and deploy it.
 
@@ -494,7 +531,7 @@ Then each administrator connects their own tools:
 | Prepare a deployment with a saved cloud account, and changes to address, region, size, disk, project and DNS zone | No | Yes |
 | Plan changes and updates, drop a plan, run the last checks of a deployment again | No | Yes |
 | Deploy a plan, whether for a new server, changed settings or an update | No | After your click |
-| Delete a server, turn one off or on, connect a running one to an account, change sign-in, email, networks or where its code comes from, open remote access, replace a key, move a deployment, change products or administrators | No | No |
+| Delete a server, turn one off or on, back one up or deploy a backup, connect a running one to an account, change sign-in, email, networks or where its code comes from, open remote access, replace a key, move a deployment, change products or administrators | No | No |
 | See a password, a cloud key or a setup link | No | No |
 
 **Nothing reaches a server or costs money before you click.** A tool prepares a plan and gives you a link to it. The link opens the plan in the Deployer, after you sign
@@ -552,6 +589,7 @@ from then on the server manages it, and the app can't.
   that only when the server is gone for good. Two Deployers that manage the same server undo each other's work, and can delete it.
 - **The app needs to reach the server directly.** From outside its allowed networks it is refused, and an access proxy that asks people to sign in first stops it too. Move the
   deployment from inside your network, or let requests to `/api/move/` through. They prove by themselves that they come from somebody with the code.
+- **Backups don't move with it.** Save a copy in the app, and add it on the server if you need it there.
 - **The Deployer server's own deployment stays in the app,** so that you can still repair it from there. There is no way to move a deployment back to the app.
 
 ### Run the container inside your network
@@ -617,6 +655,7 @@ Whoever controls this server controls every server in it.
 - **The data folder holds secrets.** Remembered cloud credentials, sign-in secrets, repository tokens, SSH keys and the Terraform state are encrypted.
   Keys and state are there unencrypted only while Terraform works on that deployment. Whoever has the key file as well can read all of it, and by default it is in the same folder. Restrict who can sign in to the machine, and encrypt its disk and its backups.
 - **Back up the data folder** (`/data`, or `/var/lib/draftmesh/data` on a server the app made). Without it, nothing can update or delete your deployments for you.
+  The [backups of your deployments](#back-up-a-deployment-delete-it-and-bring-it-back) are in it too, encrypted, and take as much room as their data. The Deployer leaves 512 MB of the disk free.
 - **Keep the key elsewhere** if you can: mount it from your secret store and name it in `DRAFTMESH_DEPLOYER_KEY_FILE`. Then a backup of
   the data alone reveals none of this.
 - **Save a recovery copy of the key, apart from the data.** Without the key, the SSH keys and the Terraform state can't be read, and nothing can update or delete your deployments for you.
@@ -656,7 +695,7 @@ ones that the Deployer can check itself.
 5. **Give it narrow cloud keys.** Use a separate cloud account or project for what it manages, and a key that can do only what the Deployer needs. Then a
    break-in ends there. Replace the keys regularly, and set a budget alert at the provider.
 6. **Watch it from outside.** Send the container's output to your log system. Alert on `"action":"signIn","ok":false` in numbers, on any
-   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `setAiTools`, `connectApp`, `disconnectApp`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
+   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `saveBackup`, `setAiTools`, `connectApp`, `disconnectApp`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
    cloud provider's own audit log too: whoever takes over this server can change its log, but not that one.
 7. **Protect the machine.** Nothing else should run on it. Limit who can sign in to it, encrypt its disk, and install updates of the system, the container
    and the Deployer soon after they appear.

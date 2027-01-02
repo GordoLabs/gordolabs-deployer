@@ -56,6 +56,25 @@ export interface ProductInfo {
   dataFolder: string;
 }
 
+/** The data of a deployment in one file, which the Deployer keeps. It outlives the deployment. */
+export interface BackupView {
+  id: string;
+  product: ProductId;
+  productName: string;
+  /** The address the deployment had. */
+  domain: string;
+  target: TargetId;
+  createdAt: string;
+  bytes: number;
+  /** Where the product came from, for a new deployment with this data. */
+  repository: string;
+  branch: string;
+  /** What is not in it, because it is at a place of the user's own. */
+  without: ("database" | "files")[];
+  /** The deployment that waits for this data, by name. */
+  neededBy: string | null;
+}
+
 /** A file the user picked in a dialog main opened. Main keeps the path; the renderer gets a handle. */
 export interface PickedFile {
   ref: string;
@@ -378,6 +397,8 @@ export interface Finishing {
   };
   install: { state: StepState; lines: string[] };
   site: { state: StepState; log: LogLine[] };
+  /** The data of a backup (DeploymentView.restoring) goes on the server once the site is up. "done": it is there. null: no backup. */
+  restore: { state: StepState; log: LogLine[] } | null;
   /** A one-time setup link has been read. The link itself never reaches the renderer. */
   setupLinkReady: boolean;
 }
@@ -461,8 +482,12 @@ export interface DeploymentView {
   move: { to: string; state: "sending" | "waiting" | "done"; silent: boolean } | null;
   /** stage "off". "partly": turning it off or on stopped half-way, and either can be tried again. */
   off: "off" | "partly" | null;
-  /** stage "applying" (or "planning"), while it is being turned off or on. */
-  turning: "off" | "on" | null;
+  /** stage "applying" (or "planning"), while it is being turned off or on, or backed up. */
+  turning: "off" | "on" | "backup" | null;
+  /** backUp() can be used for it once it is ready. */
+  canBackUp: boolean;
+  /** It gets the data of this backup, which is not there yet. */
+  restoring: { domain: string; createdAt: string } | null;
   /** turnOff() can be used for it, now or once it is at rest. */
   canTurnOff: boolean;
   /** It is off, and turning it on makes a new server. Until then its settings can still change. */
@@ -646,8 +671,11 @@ export interface DeployerApi {
   /** Forgets that DraftMesh and the sign-ins to it. What was saved there stays. */
   disconnectDraftmesh(): Promise<Result<null>>;
 
-  /** `source`: a repository or branch for this deployment alone. `usage`: the settings start with what suits it. */
-  create(target: TargetId, product?: ProductId, environment?: Environment, source?: SourceInput, usage?: Usage): Promise<Result<DeploymentView>>;
+  /**
+   * `source`: a repository or branch for this deployment alone. `usage`: the settings start with what suits it. `backup`: they start with
+   * the ones in this backup, and its data goes on the server once that runs.
+   */
+  create(target: TargetId, product?: ProductId, environment?: Environment, source?: SourceInput, usage?: Usage, backup?: string): Promise<Result<DeploymentView>>;
   /** Changes the label at once. Nothing on the server changes. */
   setEnvironment(id: string, environment: Environment | null): Promise<Result<null>>;
   pickFile(purpose: "gcp-key" | "ssh-key"): Promise<PickedFile | null>;
@@ -712,6 +740,19 @@ export interface DeployerApi {
    * yet, such as settings that changed meanwhile.
    */
   turnOn(id: string): Promise<Result<null>>;
+  /**
+   * Stops the product, copies its data here, checks the copy and starts the product again; follow the view. With `deleteDomain`, which must equal
+   * the domain, the product stays stopped and the deployment is deleted, but only once the backup has been checked.
+   */
+  backUp(id: string, deleteDomain?: string): Promise<Result<null>>;
+  /** The newest first. */
+  backups(): Promise<BackupView[]>;
+  /** Saves a copy where the user wants it. Nothing happens when they choose no place. */
+  saveBackup(backup: string): Promise<Result<null>>;
+  /** Takes in a file that saveBackup() made, here or elsewhere. null: no file was chosen. */
+  addBackup(): Promise<Result<BackupView | null>>;
+  /** Deletes it for good. Refused while a deployment waits for it. */
+  removeBackup(backup: string): Promise<Result<null>>;
   /** Deletes everything, documents included. `confirmDomain` must equal the domain. */
   destroy(id: string, confirmDomain: string): Promise<Result<null>>;
   /**

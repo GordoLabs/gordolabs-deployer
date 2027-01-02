@@ -8,6 +8,7 @@ import { createDnsProviders } from "../dns";
 import { fetchCloudflareRanges } from "../dns/cloudflare-ranges";
 import { detectDns } from "../dns/detect";
 import { createDraftmesh, type DraftmeshOptions } from "../draftmesh";
+import { createBackups } from "../engine/backups";
 import { createSource } from "../engine/source";
 import { createShelf } from "../engine/shelf";
 import { createStore } from "../engine/store";
@@ -18,6 +19,7 @@ import type { SecretBox } from "../shared/internal";
 import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY, RELEASE_BRANCH, RELEASE_COMMIT, RELEASE_REPOSITORY } from "../shared/release";
 import { createWorkosSetup } from "../signin/workos";
 import { createSsh } from "../ssh/client";
+import { createCopier } from "../ssh/copier";
 import { createFinisher } from "../ssh/finisher";
 import { createOnboarding } from "../ssh/onboarding";
 import { createTargets, extraEnv, validateSettings } from "../targets";
@@ -29,7 +31,7 @@ const TIDY_AFTER_MS = 10 * 60_000;
 
 export interface Host extends Pick<
   ManagerDeps,
-  "edition" | "version" | "platform" | "awsProfiles" | "picker" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved"
+  "edition" | "version" | "platform" | "awsProfiles" | "picker" | "placeForBackup" | "chooseBackup" | "openExternal" | "copyText" | "revealFolder" | "onChange" | "onRemoved"
 > {
   /** The folder for deployments, tools and settings. */
   data: string;
@@ -75,6 +77,8 @@ export function buildManager(host: Host): Manager {
     detectDns: (domain) => detectDns(resolveNs, domain),
     onboarding: createOnboarding(),
     finisher: createFinisher({ ssh: createSsh() }),
+    copier: createCopier(createSsh()),
+    backups: createBackups({ dir: join(data, "backups"), box: host.edition === "server" ? box : null }),
     validateSettings,
     extraEnv,
     resolve4,

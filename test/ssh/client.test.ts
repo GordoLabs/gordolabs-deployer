@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { Readable, Writable } from "node:stream";
 import { afterEach, expect, test } from "vitest";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
@@ -117,4 +119,22 @@ test("keeps the end of a long output", async () => {
   const { stdout } = await createSsh().exec(target(), "x");
   expect(stdout.length).toBeLessThanOrEqual(256 * 1024);
   expect(stdout.endsWith("the end")).toBe(true);
+});
+
+test("streams much more than it keeps, in both directions, and says why a command stopped", async () => {
+  server = await startServer({ password: PASSWORD, real: true });
+  const sent = randomBytes(12 * 1024 ** 2);
+  const got: Buffer[] = [];
+  const slow = new Writable({ highWaterMark: 1024, write: (chunk: Buffer, _encoding, done) => { got.push(chunk); setImmediate(done); } });
+  const result = await createSsh().exec(target(), "cat; echo done >&2; exit 4", { input: Readable.from([sent.subarray(0, 5_000_000), sent.subarray(5_000_000)]), output: slow });
+  expect(result).toEqual({ code: 4, stdout: "", stderr: "done\n" });
+  expect(Buffer.concat(got).equals(sent)).toBe(true);
+  // It does not read what it gets.
+  expect(await createSsh().exec(target(), "echo full >&2; exit 5", { input: Readable.from([sent]) })).toMatchObject({ code: 5, stderr: "full\n" });
+});
+
+test("ends the command when what it prints can't be kept", async () => {
+  server = await startServer({ password: PASSWORD, real: true });
+  const full = new Writable({ write: (_chunk, _encoding, done) => done(new Error("No space left")) });
+  await expect(createSsh().exec(target(), "yes", { output: full })).rejects.toThrow("No space left");
 });

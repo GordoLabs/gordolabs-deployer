@@ -70,7 +70,7 @@ export interface Runtime {
   limitable: boolean;
   /** The same, for the project tag on AWS. */
   taggable: boolean;
-  /** While it is being turned off or on. */
+  /** While it is being turned off or on, or backed up. */
   turning: DeploymentView["turning"];
   /** The Deployer server it goes to did not answer the last time. */
   moveSilent: boolean;
@@ -134,8 +134,12 @@ export const canSetProject = ({ record: { target }, taggable, pending }: Runtime
  * On the user's own server it would save nothing. A Deployer that updated itself would come back from its disk as the older one that is
  * recorded here, and might not read its own data any more.
  */
-export const canTurnOff = ({ target, product, applied, removing, move }: DeploymentRecord): boolean =>
-  target !== "server" && applied && !removing && move === null && !(product === DEPLOYER.id && target === "digitalocean");
+export const canTurnOff = ({ target, product, applied, removing, move, restore }: DeploymentRecord): boolean =>
+  target !== "server" && applied && !removing && move === null && restore === null && !(product === DEPLOYER.id && target === "digitalocean");
+
+/** Not for a Deployer: its data holds the keys to everything it manages. Nor with DynamoDB, whose tables would be missing from the backup, and be deleted after it. */
+export const canBackUp = ({ product, applied, ready, removing, move, off, restore, settings }: DeploymentRecord): boolean =>
+  product !== DEPLOYER.id && settings.database?.kind !== "dynamodb" && applied && ready && !removing && move === null && off === null && restore === null;
 
 /** It is off, and turning it on makes a new server. */
 export const rebuilds = ({ off, target }: DeploymentRecord): boolean => off === "off" && target === "digitalocean";
@@ -148,7 +152,7 @@ export function canAbandon({ record, stage, givenUp }: Runtime): boolean {
 }
 
 /** `newest`: what a first deployment or an update would install. */
-export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: Pick<DeploymentView, "dataServers" | "dataServer" | "sharesData">): DeploymentView {
+export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: Pick<DeploymentView, "dataServers" | "dataServer" | "sharesData" | "restoring">): DeploymentView {
   const { record, pending } = rt;
   const isDraft = !record.hasResources && newest.commit !== null;
   return structuredClone({
@@ -172,6 +176,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: 
     off: record.off,
     turning: rt.turning,
     canTurnOff: canTurnOff(record) && data.sharesData.length === 0,
+    canBackUp: canBackUp(record),
     rebuilds: rebuilds(record),
     move: record.move && { to: record.move.to, state: record.move.state, silent: rt.moveSilent },
     keyDue: record.takeover?.keyDue ?? false,

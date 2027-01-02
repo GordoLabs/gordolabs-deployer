@@ -1,7 +1,8 @@
+import { PassThrough, Readable } from "node:stream";
 import { apiOf, createSource } from "../../src/engine/source";
 import type { DeploymentView, DnsHost, DnsProviderId, FieldErrors, SettingsInput, TargetId } from "../../src/shared/contract";
 import type {
-  AddressRecord, DeploymentRecord, DeploymentSecrets, DeploymentStore, DnsProvider, Finisher, FinishUpdate, PlannedChange, ProxyLead, ServerOnboarding, TargetAdapter,
+  AddressRecord, Backup, BackupContents, Backups, Copier, DeploymentRecord, DeploymentSecrets, DeploymentStore, DnsProvider, Finisher, FinishUpdate, PlannedChange, ProxyLead, ServerOnboarding, TargetAdapter,
   Shelf, Source, Terraform, TerraformRun,
 } from "../../src/shared/internal";
 import type { MoveAnswer } from "../../src/move/seal";
@@ -43,7 +44,7 @@ export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
     version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", environment: null, usage: null, createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
     releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", ownSource: false, privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
-    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, share: null, sharedData: null, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
+    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, restore: null, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, share: null, sharedData: null, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
     outputs: { publicIp: "203.0.113.50", url: `https://${DOMAIN}` }, ...over,
   };
 }
@@ -80,6 +81,10 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     outputs: { public_ip: "203.0.113.50" } as Record<string, string>,
     fields: {} as FieldErrors,
     prepared: [] as DeploymentRecord[],
+    /** How the next copy off a server, and onto one, goes. `lost`: nobody knows how the server is. `fault`: what a look at the file finds. */
+    backup: { problem: null, running: true, lost: null, fault: null, restoreProblem: null, wait: undefined } as {
+      problem: DeployError | null; running: boolean; lost: Error | null; fault: Error | null; restoreProblem: Error | null; wait: Promise<void> | undefined;
+    },
     powerError: null as Error | null,
     /** The address records at the DNS provider, by name. */
     dns: {} as Record<string, AddressRecord[]>,
@@ -247,8 +252,8 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     bootLogCommand: id === "server" ? null : "read the log",
   });
   const finisher: Finisher = {
-    follow: async ({ onUpdate, ssh }) => {
-      log.push("follow");
+    follow: async ({ onUpdate, ssh, rerunInstall }) => {
+      log.push(rerunInstall ? "follow, install again" : "follow");
       ssh.onHostKey?.("SHA256:new");
       onUpdate(update());
     },
@@ -267,9 +272,41 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     addKey: async (_target, key) => void log.push(`add ${key.publicKey}`),
     dropKey: async (_target, key) => void log.push(`drop ${key}`),
   };
+  const backups: Backups & { kept: Map<string, Backup> } = {
+    kept: new Map(),
+    list: () => [...backups.kept.values()],
+    get: (id) => backups.kept.get(id) ?? null,
+    async add(fill, onBytes) {
+      const chunks: Buffer[] = [];
+      const out = new PassThrough();
+      out.on("data", (chunk: Buffer) => { chunks.push(chunk); onBytes?.(5 * 1024 ** 2); });
+      await fill(out);
+      log.push("keep backup");
+      if (state.backup.fault) throw state.backup.fault;
+      const backup: Backup = { ...JSON.parse(Buffer.concat(chunks).toString()) as BackupContents, id: `backup-${backups.kept.size + 1}`, bytes: 5 * 1024 ** 2 };
+      backups.kept.set(backup.id, backup);
+      return backup;
+    },
+    open: (id) => Readable.from([Buffer.from(JSON.stringify(backups.kept.get(id)))]),
+    remove: (id) => void backups.kept.delete(id),
+  };
+  const copier: Copier = {
+    async backUp({ contents, keepStopped, out }) {
+      log.push(`copy data${keepStopped ? " and stay stopped" : ""}`);
+      await state.backup.wait;
+      if (state.backup.lost) throw state.backup.lost;
+      if (!state.backup.problem) out.end(JSON.stringify(contents));
+      return { running: state.backup.problem ? state.backup.running : !keepStopped, problem: state.backup.problem };
+    },
+    async restore({ contents }) {
+      log.push(`restore ${contents.domain}`);
+      if (state.backup.restoreProblem) throw state.backup.restoreProblem;
+    },
+  };
   const released: string[] = [];
   const deps: ManagerDeps = {
-    store, source, deployerSource, shelf, openSource, terraform, finisher, onboarding,
+    store, source, deployerSource, shelf, openSource, terraform, finisher, onboarding, backups, copier,
+    placeForBackup: async () => null, chooseBackup: async () => null,
     targets: { digitalocean: adapter("digitalocean"), aws: adapter("aws"), gcp: adapter("gcp"), server: adapter("server") },
     dns: providers,
     workos: {
@@ -312,5 +349,5 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
   };
   const manager = createManager(deps);
   const view = async (id = "one"): Promise<DeploymentView> => (await manager.list()).find((v) => v.id === id)!;
-  return { manager, deps, log, saved, secrets, views, removed, opened, released, runs, state, view };
+  return { manager, deps, backups, log, saved, secrets, views, removed, opened, released, runs, state, view };
 }
