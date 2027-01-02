@@ -347,10 +347,16 @@ export function Connect({ api, runner, view, info, back, onDone }: {
               <p><b>Lost it?</b> Azure can't show it again. Create a new one, and delete the old one when nothing uses it.</p>
             </Help>
           </Instruction>
-          <Instruction title="Let it use your subscription">
-            <p>Open your subscription, then <b>Access control (IAM)</b>. Choose <b>Add role assignment</b>, pick <b>Contributor</b> under <b>Privileged administrator roles</b>, and select deployer as the member. It can take a few minutes to work.</p>
+          <Instruction title="Let the app registration use your subscription">
+            <p>Open your subscription, then <b>Access control (IAM)</b>. Choose <b>Add</b>, then <b>Add role assignment</b>. Under <b>Privileged administrator roles</b>, pick <b>Contributor</b> and choose <b>Next</b>.</p>
+            <p>The member is the app registration you made in step 2, so there is no user to create. Keep <b>User, group, or service principal</b>, choose <b>Select members</b> and type its name, deployer: Azure lists it only when you search for it. Select it, then choose <b>Review + assign</b>. It can take a few minutes to work.</p>
             <LinkButton api={api} link="azure-subscriptions" runner={runner}>Open the subscriptions page</LinkButton>
             <TextField label="Subscription ID" {...azureId("subscriptionId")} />
+            <Help question="Can't find deployer among the members?">
+              <p>Type the whole name you gave the app registration. Azure shows people and groups at first, and applications only once you search for them.</p>
+              <p><b>Still not there?</b> The app registration may be in another directory than the subscription. Its <b>Directory (tenant) ID</b> has to be the one that the subscription belongs to.</p>
+              <p><b>Can't choose Add role assignment?</b> Only somebody who may give out roles can do this, such as an Owner of the subscription. Ask them to do this step.</p>
+            </Help>
             <Help question="Why Contributor, and can I limit it?">
               <p>The app makes a resource group for each deployment and everything in it, which needs this role for the whole subscription. It can't let other people in: that takes the role Owner, which you should not give it.</p>
               <p>To keep the app away from everything else you have, create a subscription only for the Deployer. That costs nothing by itself.</p>

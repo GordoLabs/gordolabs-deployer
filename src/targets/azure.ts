@@ -88,7 +88,7 @@ function errorFor(reply: Reply): DeployError {
   if (status === 403 || code === "SubscriptionNotFound") {
     return fail(
       "This app registration is not allowed to do what a deployment needs.",
-      "In the Azure portal, open the subscription, then Access control (IAM), and give the app registration the role Contributor. Check the subscription ID too. A new role can take a few minutes to work.",
+      "In the Azure portal, open the subscription, then Access control (IAM), and give the app registration the role Contributor. Azure lists it among the members only when you search for its name. Check the subscription ID too. A new role can take a few minutes to work.",
     );
   }
   if (status === 404) return fail("Azure could not find something this deployment needs.", "Check the subscription and the region, then try again.");

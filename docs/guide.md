@@ -30,7 +30,7 @@ It can set up:
 |---|---|
 | DigitalOcean | An account, and an API token the app asks for |
 | AWS | An account, and an access key or a profile already on this computer |
-| Microsoft Azure | A subscription, and an app registration with a client secret. The app shows how to make it |
+| Microsoft Azure | A subscription, and an app registration with a client secret and the role Contributor in the subscription. The app shows how to make it. The role goes to the app registration itself, so there is no user to create |
 | Google Cloud | A project with billing on, and a service account: with a key file, or [without one](#google-cloud-without-a-key-file) |
 | A Linux server you have | Its address, and a user name with a password or key file. The user must be root, or able to use `sudo` without a password. The server needs systemd (as Ubuntu and Debian have), 2 GB of memory (4 GB for some products), and ports 80 and 443 free and open to the internet |
 
