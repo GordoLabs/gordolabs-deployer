@@ -46,7 +46,7 @@ Rules that hold everywhere:
 - A name, path or setting of one product belongs in its settings file, not in the code. A page asks `view.about`, the main process `productOf(record)`.
 - A deployment keeps the settings file of the release it runs. It changes with an update only.
 - After any change under `terraform/` or `locks/`, run `node scripts/known-templates.mjs`. A Deployer server takes over only deployments whose templates are in the list it writes. A test fails when a file is missing there.
-- With no `product` variable, `terraform/` must render the same script as before, to the byte: another one replaces running servers.
+- With no `product` variable, `terraform/` must render the same script as before, to the byte: another one runs again on every server that is there.
 
 ## Run and test
 

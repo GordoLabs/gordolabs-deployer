@@ -1,5 +1,5 @@
 # DraftMesh on Google Cloud: one Compute Engine VM, a separate persistent data disk and a static
-# address. Changing the image or a setting replaces the VM; the data disk and the address stay.
+# address. Changing the image or a setting leaves the VM (terraform_data.install). When it is replaced, the data disk and the address stay.
 
 locals {
   # The name in descriptions. A new description replaces some of the resources, so it never changes for DraftMesh.
@@ -442,13 +442,13 @@ resource "google_compute_instance" "this" {
 
   # Without a key, signing in is left to the project (`gcloud compute ssh`, OS Login). OS Login
   # ignores keys in metadata, so naming a key turns it off for this VM.
-  metadata = var.ssh_public_key == "" ? null : {
+  #
+  # The startup script runs on every boot (it is safe to repeat), so the VM always has the newest one. In
+  # metadata_startup_script, a changed one would replace the VM. terraform_data.install runs it without a reboot.
+  metadata = merge({ startup-script = module.bootstrap.script }, var.ssh_public_key == "" ? {} : {
     ssh-keys       = "draftmesh:${var.ssh_public_key}"
     enable-oslogin = "FALSE"
-  }
-
-  # Runs on every boot (the script is safe to repeat); a changed script replaces the VM.
-  metadata_startup_script = module.bootstrap.script
+  })
 
   shielded_instance_config {
     enable_secure_boot = true
@@ -456,6 +456,11 @@ resource "google_compute_instance" "this" {
 
   # What the product reaches from its first start on.
   depends_on = [google_compute_forwarding_rule.database, google_storage_bucket_iam_member.files]
+}
+
+# What the server should run. When this changes and the server stays, the Deployer runs the script on it: see docs/guide.md, "What an update does".
+resource "terraform_data" "install" {
+  input = sha256(module.bootstrap.script)
 }
 
 # --- DNS (optional) --------------------------------------------------------

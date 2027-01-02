@@ -154,8 +154,10 @@ function FinishingTasks(props: Props & { info: AppInfo | null; finishing: Finish
     <>
       <Dns {...props} />
       <section className="panel task">
-        <h2><StateMark state={install.state} /> Install {name}</h2>
-        {install.state === "active" && <p>The server is installing {name}. This can take up to 15 minutes.</p>}
+        <h2><StateMark state={install.state} /> {view.updating ? "Update" : "Install"} {name}</h2>
+        {install.state === "active" && (view.updating
+          ? <p>The server prepares the change while {name} keeps running. This can take up to 15 minutes. Then the new one takes its place.</p>
+          : <p>The server is installing {name}. This can take up to 15 minutes.</p>)}
         {install.state === "failed" && (
           <p>
             The installation stopped.{install.lines.length > 0 && " The logs show where."}
@@ -206,16 +208,17 @@ export function Finish(props: Props & { info: AppInfo | null; onChange: () => vo
   const { api, runner, view, onChange, onDelete, onTurnOff, onDiscard, onAbandon } = props;
   const { finishing } = view;
   const { ownerLink } = view.about;
+  const say = useSay();
   // With the data of a backup comes its owner.
   const restoring = view.restoring !== null || Boolean(finishing?.restore);
   const up = !restoring && finishing?.site.state === "done" && (finishing.setupLinkReady || !ownerLink);
   return (
     <Page
-      title="Finish setting up" error={runner.error ?? view.problem}
+      title={view.updating ? `Updating ${whatOf(view).name}` : "Finish setting up"} error={runner.error ?? view.problem}
       lead={finishing && finishing.dns.state === "proxied" && !finishing.dns.problem
         ? "Check two settings in Cloudflare. The rest happens by itself."
         : !finishing || finishing.dns.state === "resolved" || (finishing.dns.automatic && !finishing.dns.problem)
-        ? "Nothing to do for now. The app checks each part and tells you when it is ready."
+        ? view.updating ? say("Nothing to do for now. Keep this app open until it is done.") : "Nothing to do for now. The app checks each part and tells you when it is ready."
         : "One part needs you: the address record. The rest happens by itself."}
       back={{ label: "Change settings", onClick: onChange, disabled: runner.busy !== null }}
       primary={{
@@ -244,17 +247,17 @@ export function Finish(props: Props & { info: AppInfo | null; onChange: () => vo
 const UNKNOWN: UserError = { title: "Something stopped the last step.", hint: "Try again. If it stops at the same place, change the settings." };
 
 export function Failed(props: Props & {
-  onRetry: () => void; onChange: () => void; onDelete: () => void; onTurnOff: () => void; onAllow: () => void; onOpen: () => void; onDiscard: () => void; onConnect: () => void;
+  onRetry: () => void; onReplace: () => void; onChange: () => void; onDelete: () => void; onTurnOff: () => void; onAllow: () => void; onOpen: () => void; onDiscard: () => void; onConnect: () => void;
   onAbandon: () => void; info: AppInfo | null;
 }) {
-  const { api, runner, view, onRetry, onChange, onDelete, onTurnOff, onAllow, onOpen, onDiscard, onConnect, onAbandon } = props;
+  const { api, runner, view, onRetry, onReplace, onChange, onDelete, onTurnOff, onAllow, onOpen, onDiscard, onConnect, onAbandon } = props;
   const busy = runner.busy !== null;
   const say = useSay();
   if (view.removalFailed) return <RemovalFailed {...props} />;
   if (isDeleted(view)) return <DnsLeft {...props} />;
   return (
     <Page
-      title={view.finishing?.restore?.state === "failed" ? "The data is not back yet" : view.finishing ? "The site is not up yet" : view.hasResources ? "The last step did not finish" : "The plan could not be checked"}
+      title={view.finishing?.restore?.state === "failed" ? "The data is not back yet" : view.updating && view.finishing ? "The update did not finish" : view.finishing ? "The site is not up yet" : view.hasResources ? "The last step did not finish" : "The plan could not be checked"}
       error={runner.error ?? view.problem}
       back={{ label: "Change settings", onClick: onChange, disabled: busy }}
       primary={{ label: "Try again", onClick: onRetry, disabled: busy }}
@@ -266,6 +269,12 @@ export function Failed(props: Props & {
         <Panel title="If the app can't reach the server">
           <p>{say("Your internet address may have changed, for example because you moved to another network. The server only lets the app in from the address it knows.")}</p>
           <Button onClick={onAllow} disabled={busy}>{say("Allow this computer")}</Button>
+        </Panel>
+      )}
+      {view.updating && (
+        <Panel title="If trying again does not help">
+          <p>Let the app replace the server with a new one. {whatOf(view).holds} move to it. The site is down for a few minutes meanwhile. You see the plan first.</p>
+          <Button onClick={onReplace} disabled={busy}>Plan a new server</Button>
         </Panel>
       )}
       {view.finishing && isClosed(view) && (

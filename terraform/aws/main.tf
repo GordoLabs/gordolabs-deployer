@@ -1,5 +1,5 @@
 # DraftMesh on AWS: one EC2 instance in its own small VPC, a separate encrypted EBS data disk and
-# an Elastic IP. Changing the image or a setting replaces the instance; the data disk and the
+# an Elastic IP. Changing the image or a setting leaves the instance (terraform_data.install). When it is replaced, the data disk and the
 # address stay.
 
 data "aws_availability_zones" "available" {
@@ -568,7 +568,7 @@ resource "aws_instance" "this" {
   key_name               = aws_key_pair.this.key_name
   tags                   = { Name = var.name }
 
-  # cloud-init runs user data once per instance, so a changed script means a new instance.
+  # cloud-init runs it once per instance, so a changed script is for new ones. terraform_data.install brings it to this one.
   user_data                   = module.bootstrap.script
   user_data_replace_on_change = true
 
@@ -583,11 +583,16 @@ resource "aws_instance" "this" {
   }
 
   lifecycle {
-    # A newer Ubuntu image alone does not replace a running server.
-    ignore_changes = [ami]
+    # Neither a newer Ubuntu image nor a newer script replaces a running server.
+    ignore_changes = [ami, user_data]
   }
 
   depends_on = [aws_route_table_association.public]
+}
+
+# What the server should run. When this changes and the server stays, the Deployer runs the script on it: see docs/guide.md, "What an update does".
+resource "terraform_data" "install" {
+  input = sha256(module.bootstrap.script)
 }
 
 resource "aws_volume_attachment" "data" {

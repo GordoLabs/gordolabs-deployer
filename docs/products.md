@@ -68,12 +68,15 @@ A field the Deployer does not know is refused, so a spelling mistake shows when 
 The Deployer puts Caddy in front, which gets the certificate and passes requests on. So the file:
 
 - publishes no ports, and has no service called `caddy`. The service in `install.service` stays on the default network.
-- keeps everything that must last under `${DEPLOYER_DATA_DIR}`, which is on the data disk. An update replaces a cloud server;
+- keeps everything that must last under `${DEPLOYER_DATA_DIR}`, which is on the data disk. The Deployer can replace a cloud server;
   only that disk stays. Named volumes are lost.
 - takes its values from these variables: `DEPLOYER_DOMAIN`, `DEPLOYER_DATA_DIR`, the answers, `env`, and the generated secrets.
   A service gets only what its `environment` names, such as `DB_PASSWORD: ${DB_PASSWORD:?}`.
 - can run jobs first, such as migrations, with `depends_on` and `condition: service_completed_successfully`. They run again on
   every update and settings change, so they must be safe to repeat.
+- starts quickly. An update builds or downloads the new version first, then stops the old containers and starts the new ones. Caddy holds requests for up to a minute meanwhile.
+  Jobs that run before the product count towards that.
+- stays the same between updates where the product does. Docker starts only containers anew whose image or settings changed, so a database beside the product keeps running.
 
 Paths in the file are relative to the file, as usual. Requests carry the visitor's address in `X-Forwarded-For`.
 

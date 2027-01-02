@@ -747,10 +747,24 @@ describe("settings", () => {
     const api = await openView(preview("ready"));
     await press("Update");
     await screen.findByText("Will be changed");
-    expect(screen.getByText("The site will be down for a few minutes")).toBeTruthy();
+    expect(screen.getByText("The site stays up")).toBeTruthy();
     await press("Cancel the changes");
     await heading("Your server is ready");
     expect(called(api, "discardPlan")).toHaveLength(1);
+  });
+
+  it("offers a new server instead of a change in place, before it and after it failed", async () => {
+    const api = await openView(preview("ready"));
+    await press("Update");
+    await press("Plan a new server");
+    expect(await screen.findByText("The site will be down for a few minutes")).toBeTruthy();
+    expect(called(api, "plan")).toEqual([["d1", true]]);
+    cleanup();
+    const failed = await openView(preview("update-failed"));
+    await heading("The update did not finish");
+    await press("Plan a new server");
+    expect(await screen.findByText("The site will be down for a few minutes")).toBeTruthy();
+    expect(called(failed, "plan")).toEqual([["d1", true]]);
   });
 
   it("asks for a client secret that is gone, then comes back", async () => {

@@ -38,6 +38,29 @@ export const rerunInstall = (product: Product): string => {
   ].join("; "))}`);
 };
 
+/**
+ * Takes a new version of the whole script from its input and runs it, detached, with its output where rerunInstall has it. Asking twice is safe: a
+ * run of the same script goes on. Another run has to end first. The script may be cut off on the way, so `sum`, its SHA-256, has to fit.
+ */
+export const installCommand = (product: Product, sum: string): string => {
+  const [folder, log] = [foldersOf(product).install, rerunLogOf(product)];
+  const [given, kept] = [`${folder}/install.new`, `${folder}/install.sh`];
+  return rootSh(`$S sh -c ${quote([
+    `umask 077`,
+    `[ -d ${folder} ] || { echo "rerun=missing"; exit 0; }`,
+    `cat > ${given} || exit 1`,
+    `echo "${sum}  ${given}" | sha256sum -c >/dev/null 2>&1 || { rm -f ${given}; echo "rerun=cut"; exit 0; }`,
+    `if ${installing(product)}; then if cmp -s ${given} ${kept}; then echo "rerun=started"; else echo "rerun=busy"; fi; exit 0; fi`,
+    `mv -f ${given} ${kept}`,
+    `rm -f ${log}`,
+    `: > ${log} || exit 1`,
+    `trap "" HUP`,
+    `setsid sh -c ${quote(`bash ${kept} || echo "exit status $?"`)} >> ${log} 2>&1 < /dev/null & echo "rerun=started"`,
+  ].join("; "))}`);
+};
+/** It did not take the script this time: another run goes on, or the connection broke. */
+export const mustAskAgain = (stdout: string): boolean => /^rerun=(busy|cut)\s*$/m.test(stdout);
+
 /** `booting`: the first boot's own run is still going, so its log is the one to follow. */
 export const rerunState = (stdout: string): "started" | "booting" | "missing" | null =>
   (/^rerun=(started|booting|missing)\s*$/m.exec(stdout)?.[1] as "started" | "booting" | "missing" | undefined) ?? null;

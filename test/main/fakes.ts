@@ -44,7 +44,7 @@ export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
     version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", environment: null, usage: null, createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
     releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", ownSource: false, privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
-    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, restore: null, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, share: null, sharedData: null, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
+    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, restore: null, installFailed: false, installDue: null, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, share: null, sharedData: null, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
     outputs: { publicIp: "203.0.113.50", url: `https://${DOMAIN}` }, ...over,
   };
 }

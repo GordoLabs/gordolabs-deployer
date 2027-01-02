@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { MACHINE_AT } from "../../src/main/view";
 
 const REPO_ROOT = resolve(__dirname, "../..");
 const readRepoFile = (file: string) => readFileSync(join(REPO_ROOT, file), "utf8");
@@ -94,6 +95,12 @@ describe("another product than DraftMesh", () => {
     expect(download).not.toContain("--object-format=sha1");
   });
 
+  it.each([["DraftMesh", bootstrap], ["another product", install]])("%s: a new version is ready before the old one stops, and Caddy knows the change", (_, script) => {
+    const at = ["docker compose build", "caddy reload", "docker compose up -d", "docker image rm"].map((step) => script.lastIndexOf(step));
+    expect(at.every((position, i) => position > (at[i - 1] ?? 0) || (i === 0 && script === bootstrap))).toBe(true);
+    expect(readRepoFile(`${FILES}/Caddyfile`)).toMatch(/^\t\tlb_try_duration 60s$/m);
+  });
+
   it("keeps the secrets it generates on the data disk, for root only, and never replaces one", () => {
     expect(install).toContain('secrets="$DRAFTMESH_DATA_DIR/secrets.env"');
     expect(install).toContain('chmod 600 "$secrets"');
@@ -137,6 +144,18 @@ describe("the configurations", () => {
   it.each(ROOTS)("%s uses the shared bootstrap module", (root) => {
     expect(readRepoFile(`${TF}/${root}/main.tf`)).toContain('source = "../modules/bootstrap"');
     expect(readRepoFile(`${TF}/README.md`)).toContain(`[\`${root}/\`](${root})`);
+  });
+
+  it.each(ROOTS.filter((root) => root !== "server"))("%s: another script leaves the server alone, and the Deployer knows that it is due", (root) => {
+    const main = readRepoFile(`${TF}/${root}/main.tf`);
+    expect(main).toMatch(/^resource "terraform_data" "install" \{\n  input = sha256\(/m);
+    expect(readRepoFile(`${TF}/${root}/outputs.tf`)).toMatch(/^output "install_script" \{\n(  .*\n)*?  sensitive +=\s*true/m);
+    const machine = MACHINE_AT[root as keyof typeof MACHINE_AT]!.split(".");
+    const block = main.split(`\nresource "${machine[0]}" "${machine[1]}" {\n`)[1]!.split("\n}\n")[0]!;
+    // Google runs the script at every start, so that one has to be the newest.
+    if (root === "gcp") expect(block).toMatch(/metadata +=[^\n]*\n?[^\n]*startup-script/);
+    else expect(block).toMatch(/ignore_changes = \[[^\]]*(user_data|custom_data)\]/);
+    expect(block).not.toMatch(/^ *metadata_startup_script/m);
   });
 
   it("gcp: closing SSH to others is opt-in", () => {

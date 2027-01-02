@@ -147,6 +147,14 @@ describe.skipIf(!unix)("running terraform", () => {
     await failure(plan(["delete", "create"], { database: true, files: true }));
   });
 
+  it("plans a new machine in the place of the old one when asked to", async () => {
+    const t = setup({ show: shown(["aws_instance.this", ["delete", "create"]]) });
+    writeFileSync(join(t.folder, "templates", "aws", ".terraform.lock.hcl"), "");
+    await t.terraform.plan({ ...t.run, replace: "aws_instance.this" }, t.onEvent);
+    await t.terraform.plan(t.run, t.onEvent);
+    expect(calls().filter((c) => c.args.includes("plan")).map((c) => c.args.includes("-replace=aws_instance.this"))).toEqual([true, false]);
+  });
+
   it("drops an earlier plan when planning fails", async () => {
     const t = setup({ plan: { code: 1 } });
     writeFileSync(join(t.folder, "plan.bin"), "older");

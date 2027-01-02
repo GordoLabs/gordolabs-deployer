@@ -31,7 +31,7 @@ Never publish anything: no `npm publish`, `docker push` or release.
   the `draftmesh-deployer` markers on servers and `DraftMesh is running at` in the server's output come from the Deployer's first name.
   Installed apps and running servers look for them.
 - **The Dockerfile's `FROM … AS deployer` line.** The Deployer looks for it in a repository before it deploys itself from there.
-- **`terraform/` with no `product`** must render the same script to the byte. Another one replaces running servers.
+- **`terraform/` with no `product`** must render the same script to the byte. Another one runs again on every server that is there, and nothing may break when it does.
 - **A data server at DigitalOcean is made anew when its deployment is turned on.** Its disk may have been set up by an older script in `terraform/modules/data-server/`, so a new
   one has to work with the data that the older ones made.
 - **`src/move/known-templates.json`** lists every version of the Terraform files. Run `node scripts/known-templates.mjs` after a change under `terraform/`

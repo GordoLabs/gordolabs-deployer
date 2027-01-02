@@ -70,8 +70,8 @@ describe("arguments", () => {
     expect(argumentsFromJson("setEnvironment", ["d1", null])).toEqual(["d1", null]);
     expect(argumentsFromJson("create", ["aws", null, "dev"])).toEqual(["aws", undefined, "dev"]);
     // Still refused: too many, and none where one is needed.
-    expect(() => parseArguments("plan", argumentsFromJson("plan", ["d1", null]))).toThrow();
-    expect(() => parseArguments("plan", argumentsFromJson("plan", [null]))).toThrow();
+    expect(() => parseArguments("apply", argumentsFromJson("apply", ["d1", null]))).toThrow();
+    expect(() => parseArguments("apply", argumentsFromJson("apply", [null]))).toThrow();
   });
 
   it("treats a missing optional argument as undefined", () => {

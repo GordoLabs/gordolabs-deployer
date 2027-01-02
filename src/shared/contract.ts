@@ -362,6 +362,10 @@ export interface PlanReview {
   remove: { label: string; count: number }[];
   /** The machine is replaced: a few minutes of downtime, documents kept. */
   replacesMachine: boolean;
+  /** The product is changed on the server it has: visitors wait for some seconds. */
+  inPlace: boolean;
+  /** The server stays, but restarts with another size. The site is down meanwhile. */
+  resizes: boolean;
   /** The server's price from the provider's API (the documents disk is extra); null when unknown. */
   monthlyUsd: number | null;
   /** Where to look up prices when monthlyUsd is null. */
@@ -499,6 +503,8 @@ export interface DeploymentView {
   off: "off" | "partly" | null;
   /** stage "applying" (or "planning"), while it is being turned off or on, or backed up. */
   turning: "off" | "on" | "backup" | null;
+  /** A new version or changed settings are on their way to a server that stays. The product runs as before until the swap. */
+  updating: boolean;
   /** backUp() can be used for it once it is ready. */
   canBackUp: boolean;
   /** It gets the data of this backup, which is not there yet. */
@@ -716,8 +722,8 @@ export interface DeployerApi {
   /** The domains at a provider in `dnsConnected`. */
   dnsZones(id: string, provider: DnsProviderId): Promise<Result<DnsZone[]>>;
 
-  /** Starts planning; follow the view. Also how a failed or ready deployment is changed. */
-  plan(id: string): Promise<Result<null>>;
+  /** Starts planning; follow the view. Also how a failed or ready deployment is changed. `anew`: with a new server in the place of the old one. */
+  plan(id: string, anew?: boolean): Promise<Result<null>>;
   /** Carries out the reviewed plan. Refused unless the stage is "review". */
   apply(id: string): Promise<Result<null>>;
   /** Leaves "review" (or a failed plan) without applying, and drops edits that were not deployed. */

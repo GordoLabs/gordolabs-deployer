@@ -43,10 +43,10 @@ interface Group {
   log: LogLine[];
 }
 
-export function createResourceSteps(labelOf: (type: string) => string, planned: PlannedChange[], now: () => Date = () => new Date()): ResourceSteps {
+export function createResourceSteps(labelOf: (type: string, address: string) => string, planned: PlannedChange[], now: () => Date = () => new Date()): ResourceSteps {
   const groups = new Map<string, Group>();
   const add = (address: string, type: string, operations: number): Group => {
-    const label = labelOf(type);
+    const label = labelOf(type, address);
     let group = groups.get(label);
     if (!group) groups.set(label, (group = { label, left: new Map(), seconds: 0, state: "pending", log: [] }));
     if (!group.left.has(address)) {

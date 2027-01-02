@@ -54,5 +54,17 @@ done
 log "building it"
 docker compose build -q || die "could not build it"
 docker compose pull -q --ignore-buildable || die "could not download the images it uses"
+# What ran until now, to tidy up after the swap: a server that stays would fill up with old images.
+images() { docker compose ps -aq | xargs -r docker inspect -f '{{.Image}}' | sort -u; }
+before="$(images)" || before=''
+# The Caddy that runs takes up a changed Caddyfile before the swap, without dropping a connection.
+restart=''
+if [ -n "$(docker compose ps -q --status running caddy)" ]; then
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || restart=caddy
+fi
 docker compose up -d --remove-orphans || die "could not start it"
+[ -z "$restart" ] || docker compose restart caddy
+# Only what this product used before and does not use now. Docker refuses to remove what another container uses.
+comm -23 <(echo "$before") <(images) | xargs -r docker image rm >/dev/null 2>&1 || true
+[ -z "${DM_DATA_DEVICE:-}" ] || docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
 log "started"

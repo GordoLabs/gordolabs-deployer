@@ -208,7 +208,7 @@ const BLANK: DeploymentSettings = {
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
     id: "d1", environment: null, usage: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
-    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer" && change.settings?.database?.kind !== "dynamodb", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
+    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, updating: false, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer" && change.settings?.database?.kind !== "dynamodb", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
     canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: false, dataMoves: change.diskFixed && change.settings ? { database: change.settings.database, storage: change.settings.storage } : null, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
@@ -319,6 +319,12 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   planning: () => [fakeView({ ...settled, stage: "planning", progress: planSteps(1) })],
   review: () => [fakeView({ ...settled, stage: "review", canDiscard: true, review: reviewFor("digitalocean", false) })],
   replace: () => [fakeView({ ...created("session"), stage: "review", canDiscard: true, diskFixed: true, review: reviewFor("digitalocean", true) })],
+  update: () => [fakeView({ ...created("session"), stage: "review", canDiscard: true, diskFixed: true, sshOpen: false, review: updateFor("DraftMesh") })],
+  updating: () => [fakeView({ ...created("session"), stage: "finishing", updating: true, diskFixed: true, finishing: finishing() })],
+  "update-failed": () => [fakeView({
+    ...created("session"), stage: "failed", updating: true, diskFixed: true, error: { title: "The server cannot be reached", hint: "The site may still run as before." },
+    finishing: finishing({ install: { state: "failed", lines: [] } }),
+  })],
   applying: () => [fakeView({ ...created("session"), stage: "applying", progress: steps(applyLabels("digitalocean"), 2) })],
   finishing: () => [fakeView({ ...created("session"), stage: "finishing", diskFixed: true, finishing: finishing() })],
   "wrong-dns": () => [fakeView({
@@ -410,12 +416,19 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   removing: () => [fakeView({ ...created("session"), stage: "removing", progress: steps(["Delete the server", "Delete the data disk"], 0) })],
 };
 
+/** A new version, or changed settings, on the server that is there. */
+function updateFor(name: string): NonNullable<DeploymentView["review"]> {
+  return { ...reviewFor("digitalocean", true)!, change: [{ label: "Firewall", count: 1 }, { label: `${name} on the server`, count: 1 }], replacesMachine: false, inPlace: true };
+}
+
 function reviewFor(target: TargetId, replaces: boolean): DeploymentView["review"] {
   return {
     create: replaces ? [] : RESOURCES[target].map((label) => ({ label, count: 1 })),
     change: replaces ? [{ label: "Server", count: 1 }] : [],
     remove: [],
     replacesMachine: replaces,
+    inPlace: false,
+    resizes: false,
     monthlyUsd: target === "digitalocean" ? 24 : null,
     pricingUrl: target === "aws" || target === "azure" || target === "gcp" ? "https://example.com/pricing" : null,
     dns: null,
@@ -512,7 +525,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
   const ownOf = (common: SourceView, { repository, branch, token }: SourceInput): SourceView =>
     ({ ...common, repository, branch, isDefault: false, token: token ? "saved" : "none", commit: STAGED, checkedAt: new Date().toISOString(), problem: null });
 
-  async function runPlan(id: string) {
+  async function runPlan(id: string, anew = false) {
     for (let i = 0; i < planLabels.length; i++) {
       patch(id, { stage: "planning", progress: planSteps(i), error: null, problem: null, review: null, finishing: null });
       await pause();
@@ -524,7 +537,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     const dns = dnsHost && !view.ownsDnsRecord ? { provider: dnsHost.provider, domain, replaces: null, proxied: dnsHost.proxied, proxyOnly: false } : null;
     const wanted = view.settings.project;
     const project = wanted && view.target === "digitalocean" ? { name: wanted.name, create: wanted.id === "" } : null;
-    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project, source: sourceChange(view), moves: view.dataMoves && movingTo(view.dataMoves, view.settings) } });
+    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...(view.hasResources && !anew ? updateFor(view.about.name) : reviewFor(view.target, view.hasResources)!), dns, project, source: sourceChange(view), moves: view.dataMoves && movingTo(view.dataMoves, view.settings) } });
   }
 
   function sourceChange({ id, repository, branch, releaseCommit }: DeploymentView): PlanReview["source"] {
@@ -799,12 +812,12 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     async dnsZones(id, provider) {
       return views.get(id)?.dnsConnected.includes(provider) ? { ok: true, value: dnsZones } : reconnect;
     },
-    async plan(id) {
+    async plan(id, anew) {
       const view = views.get(id);
       if (!view) return gone;
       if (view.credentials === "missing") return reconnect;
-      if (view.removalFailed || (view.dnsLeft.length > 0 && !view.hasResources) || !["draft", "failed", "ready", "finishing", "off"].includes(view.stage)) return wrongStage;
-      void runPlan(id);
+      if (view.removalFailed || (view.dnsLeft.length > 0 && !view.hasResources) || !["draft", "failed", "ready", "finishing", "off", "review"].includes(view.stage)) return wrongStage;
+      void runPlan(id, anew);
       return done;
     },
     async apply(id) {

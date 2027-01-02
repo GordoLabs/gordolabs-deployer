@@ -151,6 +151,11 @@ export interface DeploymentRecord {
   restore: { backup: string; begun: boolean; /** It is this deployment's own data, on the way to the places in the settings. */ moving?: Moving } | null;
   /** The first-boot install failed, so the next follow() has to run it again. */
   installFailed: boolean;
+  /**
+   * A server that stays has to run a new script (the output `install_script`): the next follow() brings it there. Saved before the apply, and
+   * kept until the site runs with it. `closes`: remote access was off before, and goes off again after it.
+   */
+  installDue: { closes: boolean } | null;
   /** The site answered and the finishing steps completed. */
   ready: boolean;
   /** The user's address SSH is open to ("203.0.113.7/32"), or "" when closed. */
@@ -356,6 +361,8 @@ export interface TerraformRun {
   inUse?: boolean;
   /** Except one that these go away from: the app has a copy, or makes one before it applies the plan. */
   leaves?: Moving;
+  /** The address of a resource to make anew, also when nothing else asks for it. */
+  replace?: string;
   signal?: AbortSignal;
 }
 
@@ -622,6 +629,11 @@ export interface Finisher {
     bootLogCommand: string | null;
     /** Run the installed bootstrap.sh again first, and follow that run's log instead. */
     rerunInstall: boolean;
+    /**
+     * Bring this script to a server that runs already, and follow its run. The old version answers meanwhile, so only the server can say that
+     * it is done: without SSH this fails.
+     */
+    script?: string;
     signal: AbortSignal;
     onUpdate: (u: FinishUpdate) => void;
   }): Promise<void>;

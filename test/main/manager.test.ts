@@ -572,6 +572,118 @@ describe("upgrade", () => {
   });
 });
 
+/** What the plan of an update says about a cloud server that stays. */
+const INSTALL = { address: "terraform_data.install", type: "terraform_data", action: "create" as const };
+
+describe("an update of a cloud server that stays", () => {
+  const open = (over: Partial<DeploymentRecord> = {}) => {
+    const s = setup([record(over)], { releaseCommit: NEWER });
+    s.state.outputs = { public_ip: "203.0.113.50", install_script: "the new script" };
+    const ssh = () => s.saved.get("one")!.sshCidr;
+    // As Terraform would: the script differs until it is applied, and so does the firewall.
+    let [applied, firewall] = [false, ssh()];
+    s.deps.terraform.plan = async (run) => {
+      s.runs.push(run);
+      if (run.replace) return [change("digitalocean_droplet", "replace"), INSTALL];
+      return [...(applied ? [] : [INSTALL]), ...(run.vars.ssh === firewall ? [] : [change("digitalocean_firewall", "update")])];
+    };
+    s.deps.terraform.apply = async (run) => { s.log.push(`apply ssh=${String(run.vars.ssh) || "closed"}`); [applied, firewall] = [true, String(run.vars.ssh)]; };
+    const scripts: (string | undefined)[] = [];
+    const follow = s.deps.finisher.follow;
+    const world = { broken: false };
+    s.deps.finisher.follow = async (options) => {
+      scripts.push(options.script);
+      if (world.broken) throw boom("The installation failed.");
+      return follow(options);
+    };
+    return { ...s, scripts, world };
+  };
+  const upgrade = async (s: ReturnType<typeof open>) => {
+    expect((await s.manager.upgrade("one")).ok).toBe(true);
+    await s.manager.idle("one");
+  };
+  const apply = async (s: ReturnType<typeof open>) => {
+    expect((await s.manager.apply("one")).ok).toBe(true);
+    await s.manager.idle("one");
+  };
+
+  it("sends the server the new script, and says in the review that the site stays up", async () => {
+    const s = open();
+    await upgrade(s);
+    expect(await s.view()).toMatchObject({ stage: "review", review: { inPlace: true, replacesMachine: false, create: [], change: [{ label: "DraftMesh on the server", count: 1 }] } });
+    await apply(s);
+    expect(s.scripts).toEqual(["the new script"]);
+    // The same server, so its key stays pinned until it shows another one.
+    expect(s.log.filter((line) => line.startsWith("apply"))).toEqual(["apply ssh=203.0.113.7/32"]);
+    expect(s.saved.get("one")).toMatchObject({ ready: true, installDue: null, releaseCommit: NEWER });
+    expect(JSON.stringify([s.views, [...s.saved.values()]])).not.toContain("the new script");
+  });
+
+  it("opens remote access for it and closes it again", async () => {
+    const s = open({ sshCidr: "" });
+    await upgrade(s);
+    await apply(s);
+    expect(s.log.filter((line) => line.startsWith("apply"))).toEqual(["apply ssh=203.0.113.7/32", "apply ssh=closed"]);
+    expect(s.saved.get("one")).toMatchObject({ ready: true, installDue: null, sshCidr: "" });
+  });
+
+  it("goes on after a failure and a restart of the app, and closes remote access then", async () => {
+    const s = open({ sshCidr: "" });
+    await upgrade(s);
+    s.world.broken = true;
+    await apply(s);
+    expect(s.saved.get("one")).toMatchObject({ ready: false, installDue: { closes: true }, sshCidr: "203.0.113.7/32" });
+    expect(await s.view()).toMatchObject({ updating: true, error: { title: "The installation failed." } });
+
+    const again = open(s.saved.get("one")!);
+    again.deps.terraform.plan = async (run) => (again.runs.push(run), [change("digitalocean_firewall", "update")]);
+    await again.manager.idle("one");
+    expect(again.scripts).toEqual(["the new script"]);
+    expect(again.saved.get("one")).toMatchObject({ ready: true, installDue: null, sshCidr: "" });
+  });
+
+  it("gives way to a new server when the user asks for one", async () => {
+    const s = open();
+    await upgrade(s);
+    s.world.broken = true;
+    await apply(s);
+    s.world.broken = false;
+    expect((await s.manager.plan("one", true)).ok).toBe(true);
+    await s.manager.idle("one");
+    expect(s.runs.at(-1)!.replace).toBe("digitalocean_droplet.this");
+    expect(await s.view()).toMatchObject({ review: { inPlace: false, replacesMachine: true, change: [{ label: "Server", count: 1 }] } });
+    await apply(s);
+    // It runs the script by itself.
+    expect(s.scripts).toEqual(["the new script", undefined]);
+    expect(s.saved.get("one")).toMatchObject({ ready: true, installDue: null });
+  });
+
+  it("does not promise a site that stays up when the server gets another size", async () => {
+    const s = open();
+    const { plan } = s.deps.terraform;
+    s.deps.terraform.plan = async (run, onEvent) => [change("digitalocean_droplet", "update"), ...(await plan(run, onEvent))];
+    await upgrade(s);
+    // Other things of the server change without a restart, such as Google's copy of the script.
+    expect((await s.view()).review).toMatchObject({ inPlace: true, resizes: false });
+    await s.manager.discardPlan("one");
+    await s.manager.saveSettings("one", input({ size: "s-4vcpu-8gb" }));
+    await s.manager.plan("one");
+    await s.manager.idle("one");
+    expect((await s.view()).review).toMatchObject({ resizes: true });
+  });
+
+  it("offers no new server where there is none to replace", async () => {
+    for (const over of [OWN, NOTHING, { off: "off" as const }]) expect(problem(await open(over).manager.plan("one", true))).toContain("no server to replace");
+  });
+
+  it("needs no click on staging, also when remote access is closed", async () => {
+    const s = open({ sshCidr: "", environment: "staging" });
+    expect(await s.manager.updateAfterChecks("one", NEWER, "staging")).toEqual({ ok: true, value: { state: "deploying", why: null } });
+    await s.manager.idle("one");
+    expect(s.saved.get("one")).toMatchObject({ releaseCommit: NEWER, ready: true, sshCidr: "" });
+  });
+});
+
 describe("an update after the checks passed", () => {
   const staging = (over: Partial<DeploymentRecord> = {}) => record({ environment: "staging", ...over });
   const REPLACED = [change("digitalocean_droplet", "replace"), change("digitalocean_reserved_ip_assignment", "replace"), change("digitalocean_firewall", "update")];

@@ -117,7 +117,7 @@ describe("a Deployer server", () => {
     expect((await ada.post("call/plan", ["d1"])).value).toEqual({ ok: true, value: null });
     // An argument that was left out.
     await ada.post("call/create", ["aws", null]);
-    expect(calls.filter(([name]) => name !== "list")).toEqual([["plan", ["d1"]], ["create", ["aws", undefined, undefined, undefined, undefined, undefined]]]);
+    expect(calls.filter(([name]) => name !== "list")).toEqual([["plan", ["d1", undefined]], ["create", ["aws", undefined, undefined, undefined, undefined, undefined]]]);
     expect((await ada.post("call/plan", ["../../etc"])).value.ok).toBe(false);
     for (const name of ["shutdown", "revealFolder", "copyText", "constructor", "list/x"]) expect((await ada.post(`call/${name}`, ["d1"])).status).toBe(404);
     expect(calls).toHaveLength(4);
