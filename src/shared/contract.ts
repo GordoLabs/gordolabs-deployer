@@ -132,6 +132,8 @@ export interface Choice {
   /** US dollars per month, only when the provider's API gave it. */
   monthlyUsd?: number;
   memoryMb?: number;
+  /** A server whose processor is not shared, or not limited to bursts. */
+  steady?: boolean;
 }
 
 /** The pick lists for the settings step. An empty list means the target has no such setting. */
@@ -402,8 +404,23 @@ export const ENVIRONMENTS = ["dev", "staging", "production"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 export const ENVIRONMENT_NAMES: Record<Environment, string> = { dev: "Dev", staging: "Staging", production: "Production" };
 
+/** What somebody said about how they will use a product. It decides what the setup suggests (suggest.ts), and nothing else. */
+export const USAGE = {
+  /** 1, 2 to 10, 11 to 50, 51 to 250, more. */
+  people: ["one", "few", "team", "company", "large"],
+  /** AI agents and other programs. */
+  agents: ["none", "some", "many"],
+  /** How bad it is to lose a day of work. */
+  loss: ["trial", "bearable", "critical"],
+  files: ["few", "many"],
+  has: ["none", "aws", "gcp", "server"],
+} as const;
+export type Usage = { -readonly [K in keyof typeof USAGE]: (typeof USAGE)[K][number] };
+
 export interface DeploymentView {
   id: string;
+  /** null: not said. */
+  usage: Usage | null;
   /** null: not said. */
   environment: Environment | null;
   product: ProductId;
@@ -608,8 +625,8 @@ export interface DeployerApi {
   /** Forgets that DraftMesh and the sign-ins to it. What was saved there stays. */
   disconnectDraftmesh(): Promise<Result<null>>;
 
-  /** `source`: a repository or branch for this deployment alone. */
-  create(target: TargetId, product?: ProductId, environment?: Environment, source?: SourceInput): Promise<Result<DeploymentView>>;
+  /** `source`: a repository or branch for this deployment alone. `usage`: the settings start with what suits it. */
+  create(target: TargetId, product?: ProductId, environment?: Environment, source?: SourceInput, usage?: Usage): Promise<Result<DeploymentView>>;
   /** Changes the label at once. Nothing on the server changes. */
   setEnvironment(id: string, environment: Environment | null): Promise<Result<null>>;
   pickFile(purpose: "gcp-key" | "ssh-key"): Promise<PickedFile | null>;

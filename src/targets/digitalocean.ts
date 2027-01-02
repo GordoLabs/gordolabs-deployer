@@ -191,6 +191,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           detail: `${s.vcpus} vCPU, ${s.memory / 1024} GB memory`,
           monthlyUsd: s.price_monthly,
           memoryMb: s.memory,
+          ...(s.slug.startsWith("g-") ? { steady: true } : {}),
         }));
       return {
         regions: regions.map((r) => ({ value: r.slug, label: r.name, detail: r.slug })),

@@ -4,8 +4,9 @@ import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
 import { answerField, OLDER_FIELD } from "../shared/contract";
 import type {
   AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
-  Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, UserError,
+  Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, Usage, UserError,
 } from "../shared/contract";
+import { startingWith } from "../shared/suggest";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
 import type { AiTools, Arrival, Me, Updates } from "../shared/server-contract";
@@ -187,7 +188,7 @@ const BLANK: DeploymentSettings = {
 
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
-    id: "d1", environment: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
+    id: "d1", environment: null, usage: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false,
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
@@ -195,6 +196,9 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
+
+const startOf = (target: TargetId, product: string, usage: Usage | undefined): DeploymentSettings =>
+  (usage ? { ...BLANK, ...startingWith(usage, INFO.get(product)!, target) } : BLANK);
 
 const settled: Partial<DeploymentView> = {
   settings: { ...BLANK, domain: "docs.example.com", region: "nyc3", size: "s-2vcpu-4gb" },
@@ -604,13 +608,13 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       removed.add(listener);
       return () => void removed.delete(listener);
     },
-    async create(target, product = "draftmesh", environment, input) {
+    async create(target, product = "draftmesh", environment, input, usage) {
       const common = product === "draftmesh" ? source : addedSource(product);
       if (input) await pause();
       const problem = input && unreadable(input);
       if (problem) return problem;
       const { repository, branch } = input ?? common;
-      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, repository, branch, ownSource: input ? ownOf(common, input) : null });
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: startOf(target, product, usage), repository, branch, ownSource: input ? ownOf(common, input) : null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },

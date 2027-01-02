@@ -68,8 +68,8 @@ const SIZES: Choice[] = [
   { value: "t3.small", label: "Smallest (t3.small)", detail: "2 vCPU, 2 GB memory", memoryMb: 2048 },
   { value: "t3.medium", label: "Small (t3.medium)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
   { value: "t3.large", label: "Medium (t3.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
-  { value: "m6i.large", label: "Steady (m6i.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
-  { value: "c7i.large", label: "Fast processor (c7i.large)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
+  { value: "m6i.large", label: "Steady (m6i.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, steady: true },
+  { value: "c7i.large", label: "Fast processor (c7i.large)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096, steady: true },
 ];
 
 /** PostgreSQL in Amazon RDS, in one zone. Every region with these has them in two zones at least. */

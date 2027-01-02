@@ -1768,6 +1768,15 @@ describe("a database and files outside the server", () => {
   };
   const DRAFT = { hasResources: false, applied: false, everApplied: false, ready: false };
 
+  it("start where the answers about the use suggest, in a new deployment", async () => {
+    const s = library();
+    const usage = { people: "company", agents: "none", loss: "critical", files: "many", has: "aws" } as const;
+    const made = [await s.manager.create("aws", "tracker", undefined, undefined, usage), await s.manager.create("gcp", "tracker", undefined, undefined, usage), await s.manager.create("aws", "tracker")];
+    expect(made.map((r) => r.ok && [r.value.usage, r.value.settings.diskGb, r.value.settings.database, r.value.settings.storage])).toEqual([
+      [usage, 50, { kind: "managed", size: "" }, { kind: "managed" }], [usage, 250, null, null], [null, 20, null, null],
+    ]);
+  });
+
   it("need their passwords, which are kept only for the same account and never shown", async () => {
     const s = library(DRAFT);
     expect(await s.manager.saveSettings("one", input({ database, storage }))).toMatchObject({ ok: false, fields: { "answer.databasePassword": expect.any(String), "answer.storageSecret": expect.any(String) } });
