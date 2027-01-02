@@ -96,11 +96,13 @@ export interface ServerPicture {
   sshPort: number;
   signIn: string | null;
   mail: string | null;
+  /** Data that is not on the server. */
+  elsewhere: string[];
 }
 
 /** One server: how visitors reach it, what runs there, and where the data is. */
 export function drawServer(s: ServerPicture): Picture {
-  const outside = s.signIn !== null || s.mail !== null;
+  const outside = s.signIn !== null || s.mail !== null || s.elsewhere.length > 0;
   const left = 280;
   const inner = s.proxied ? left + 290 : left + 110;
   const right = inner + 440;
@@ -123,5 +125,6 @@ export function drawServer(s: ServerPicture): Picture {
     arrow([[left, 387], [inner, 387]]),
     ...(s.signIn !== null ? [box({ x: right + 80, y: 105, w: 270, h: 66, title: "Sign-in", lines: [s.signIn] }), arrow([[inner + 420, 130], [right + 80, 130]])] : []),
     ...(s.mail !== null ? [box({ x: right + 80, y: 225, w: 270, h: 66, title: "Email", lines: [s.mail] }), arrow([[inner + 420, 155], [right + 40, 155], [right + 40, 258], [right + 80, 258]])] : []),
+    ...(s.elsewhere.length > 0 ? [box({ x: right + 80, y: 345, w: 270, h: 84, title: "Data elsewhere", lines: s.elsewhere }), arrow([[inner + 420, 163], [right + 20, 163], [right + 20, 387], [right + 80, 387]])] : []),
   ]);
 }

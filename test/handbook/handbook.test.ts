@@ -5,6 +5,7 @@ import { writeHandbook, type HandbookInput } from "../../src/handbook";
 import { PLACES } from "../../src/handbook/places";
 import { packDocumentation } from "../../src/renderer/save-documentation";
 import type { DeploymentRecord } from "../../src/shared/internal";
+import { LIBRARY } from "../../src/renderer/fake-api";
 import { DNS_TOKEN, input, PRIVATE_KEY, record, setup, TOKEN, TRACKER, TRACKER_REPOSITORY, ZONE } from "../main/fakes";
 
 const DOCS = record({
@@ -70,6 +71,23 @@ describe("the documentation", () => {
     const [first, later] = ["2026-12-31", "2027-01-05"].map((day) => write([DOCS, ISSUES], { now: new Date(day) }).pages);
     expect(later!.slice(1)).toEqual(first!.slice(1));
     expect(later![0]).not.toEqual(first![0]);
+  });
+
+  it("says which data is not on the server, and that its backup is another one", () => {
+    const library = (target: "aws" | "digitalocean", over: Parameters<typeof input>[0]) =>
+      all(write([record({ id: "library", product: "library", definition: LIBRARY, target, settings: input({ name: "library", region: "eu-west-1", ...over }) })]));
+    const here = library("aws", {});
+    expect(here).toContain("| **Database** | On this server |");
+    expect(here).toContain("Everything worth a backup is in `/var/lib/deployer/library`.");
+    const made = library("aws", { database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
+    expect(made).toContain("| Database (RDS) | `library-db` |");
+    expect(made).toContain("**That is not everything: the database and the files are somewhere else.**");
+    expect(made).toContain("**Not here:** the database and the files");
+    expect(made).not.toContain("Everything worth a backup");
+    expect(library("digitalocean", { database: { kind: "managed", size: "db-s-1vcpu-1gb" } })).toContain("https://cloud.digitalocean.com/databases");
+    const own = library("digitalocean", { database: { kind: "own", engine: "mysql", host: "db.example.com", port: 3306, name: "library", username: "app", tls: true } });
+    expect(own).toContain("MySQL at `db.example.com:3306`, database `library`, user `app`, with TLS");
+    expect(all(write([DOCS]))).not.toContain("| **Database** |");
   });
 
   it("says where each one is, and how to get in and back it up", () => {

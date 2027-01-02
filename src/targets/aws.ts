@@ -72,6 +72,13 @@ const SIZES: Choice[] = [
   { value: "c7i.large", label: "Fast processor (c7i.large)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
 ];
 
+/** PostgreSQL in Amazon RDS, in one zone. Every region with these has them in two zones at least. */
+const DATABASE_SIZES: Choice[] = [
+  { value: "db.t4g.micro", label: "Small (db.t4g.micro)", detail: "2 vCPU, 1 GB memory", memoryMb: 1024 },
+  { value: "db.t4g.small", label: "Medium (db.t4g.small)", detail: "2 vCPU, 2 GB memory", memoryMb: 2048 },
+  { value: "db.t4g.medium", label: "Large (db.t4g.medium)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
+];
+
 const DEFAULT_SIZE = "t3.medium";
 
 const REGION_NAMES: Record<string, string> = {
@@ -210,6 +217,7 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
         projects: { choices: await projectTags(c, picked.value).catch((): Choice[] => []), usual: null },
         zones: [],
         sizes: SIZES,
+        databases: DATABASE_SIZES,
         dnsZones,
         defaults: { region: picked.value, zone: "", size: DEFAULT_SIZE },
         notices,
@@ -291,6 +299,15 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
       aws_route_table_association: "Network routes connection",
       aws_key_pair: "Remote access key",
       aws_route53_record: "DNS record",
+      aws_db_instance: "Database",
+      aws_db_subnet_group: "Database network",
+      terraform_data: "Database password",
+      aws_s3_bucket: "File storage (S3 bucket)",
+      aws_s3_bucket_public_access_block: "File storage protection",
+      aws_s3_bucket_cors_configuration: "File storage access from the site",
+      aws_iam_user: "User for the file storage",
+      aws_iam_user_policy: "Permissions for the file storage",
+      aws_iam_access_key: "Access key for the file storage",
     },
     pricingUrl: "https://aws.amazon.com/ec2/pricing/on-demand/",
     bootLogCommand: `sudo -n tail -n ${BOOT_LINES} /var/log/cloud-init-output.log`,

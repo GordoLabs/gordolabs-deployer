@@ -223,7 +223,7 @@ export function Connect({ api, runner, view, info, back, onDone }: {
                 <ul className="scopes">
                   {["droplet", "block_storage", "block_storage_action", "reserved_ip", "firewall", "ssh_key"].map((s) => <li key={s}>{s}</li>)}
                 </ul>
-                <p>Allow reading for <b>account</b>, <b>regions</b> and <b>sizes</b>. To let the app create the address record for you, allow everything under <b>domain</b> too. To choose a project for the server, allow everything under <b>project</b>.</p>
+                <p>Allow reading for <b>account</b>, <b>regions</b> and <b>sizes</b>. To let the app create the address record for you, allow everything under <b>domain</b> too. To choose a project for the server, allow everything under <b>project</b>.{view.about.database && <> To let the app create a managed database, allow everything under <b>database</b> and <b>tag</b>.</>}</p>
               </details>
             </Instruction>
             <Instruction title="Copy the token and paste it here">

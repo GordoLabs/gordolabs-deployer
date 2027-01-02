@@ -71,7 +71,7 @@ const size = (value: string, cpu: number, gb: number, monthlyUsd?: number): Choi
 
 function optionsFor(target: TargetId, region: string | undefined, zones: Choice[]): TargetOptions {
   const none: TargetOptions = {
-    regions: [], zones: [], sizes: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, notices: [],
+    regions: [], zones: [], sizes: [], dnsZones: [], databases: [], defaults: { region: "", zone: "", size: "" }, projects: null, notices: [],
   };
   switch (target) {
     case "digitalocean":
@@ -87,6 +87,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
           size("s-8vcpu-16gb", 8, 16, 96),
         ],
         dnsZones: zones,
+        databases: [size("db-s-1vcpu-1gb", 1, 1), size("db-s-2vcpu-4gb", 2, 4)],
         defaults: { region: "nyc3", zone: "", size: "s-2vcpu-4gb" },
         projects: { choices: [{ value: "p-docs", label: "Docs" }, { value: "p-first", label: "first-project" }], usual: { value: "p-first", label: "first-project" } },
       };
@@ -98,6 +99,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         ],
         sizes: [size("t3.small", 2, 2), size("t3.medium", 2, 4), size("t3.large", 2, 8)],
         dnsZones: zones.map((z, i) => ({ value: `Z0EXAMPLE${i}`, label: z.label })),
+        databases: [size("db.t4g.micro", 2, 1), size("db.t4g.small", 2, 2)],
         defaults: { region: "us-east-1", zone: "", size: "t3.medium" },
         projects: { choices: [{ value: "Website", label: "Website" }], usual: null },
       };
@@ -163,7 +165,14 @@ export const TRACKER = parseProduct({
     { id: "password", env: "OWNER_PASSWORD", label: "Your password", type: "password", minLength: 12 },
   ],
 });
-const INFO = new Map([DRAFTMESH, DEPLOYER, TRACKER].map((product) => [product.id, infoOf(product)]));
+/** One that can keep its data elsewhere. */
+export const LIBRARY = parseProduct({
+  format: 1, id: "library", name: "Example Library", summary: "Keeps what people upload.", data: "Your uploads", exampleDomain: "library.example.com", health: "/healthz",
+  install: { compose: "compose.yaml", service: "web", port: 8080 },
+  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" } },
+  storage: { purpose: "Pictures and attachments that people upload.", env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
+});
+const INFO = new Map([DRAFTMESH, DEPLOYER, TRACKER, LIBRARY].map((product) => [product.id, infoOf(product)]));
 
 const PUBLIC_SOURCE: SourceView = {
   product: "draftmesh",
@@ -173,7 +182,7 @@ const PUBLIC_SOURCE: SourceView = {
 
 const BLANK: DeploymentSettings = {
   domain: "", name: "draftmesh", region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
-  signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
+  signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null,
 };
 
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
@@ -182,7 +191,7 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false,
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
-    canAbandon: false, canDiscard: false, diskFixed: false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
+    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
@@ -237,6 +246,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   "deployer-finishing": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "finishing", diskFixed: true, finishing: finishing() })],
   "deployer-ready": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "ready", diskFixed: true, finishing: finished, upgradeAvailable: true })],
   "tracker-questions": () => [fakeView({ product: "tracker", ...settled, stage: "draft", settings: { ...settled.settings!, domain: "issues.example.com" } })],
+  "library-draft": () => [fakeView({ product: "library", ...settled, target: "aws", stage: "draft", settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium" } })],
+  "library-ready": () => [fakeView({
+    ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "ready", diskFixed: true, finishing: { ...finished, setupLinkReady: false },
+    settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
+  })],
   "tracker-ready": () => [fakeView({
     ...created("session"), product: "tracker", url: "https://issues.example.com", stage: "ready", diskFixed: true, answered: ["password"],
     settings: { ...settled.settings!, domain: "issues.example.com", name: "tracker", answers: { email: "you@example.com" } }, finishing: { ...finished, setupLinkReady: false },

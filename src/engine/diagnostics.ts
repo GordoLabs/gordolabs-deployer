@@ -48,13 +48,18 @@ const KNOWN: { match: RegExp; title: string; hint: string }[] = [
     hint: "Turn on the Compute Engine API for your project in the Google Cloud console, wait a few minutes, then try again.",
   },
   {
+    match: /FreeTierRestriction|free tier customers|free plan/i,
+    title: "The free plan of your AWS account does not allow this.",
+    hint: "A database in Amazon RDS with backups needs a paid plan. Upgrade the plan in the AWS console, or keep the database on the server. Then try again.",
+  },
+  {
     match: /quota|LimitExceeded|exceed your \S+ limit|limit (has been )?(exceeded|reached)|maximum number of/i,
     title: "Your cloud account has reached one of its limits.",
     hint: "Delete something you no longer use, pick a smaller size or another region, or ask the provider to raise the limit. Then try again.",
   },
   {
-    match: /InsufficientInstanceCapacity|ZONE_RESOURCE_POOL_EXHAUSTED|requested (instance type|configuration)[^\n]*not supported|size is (not available|unavailable)|not available in (this|the) (region|zone)/i,
-    title: "This machine size is not available in the chosen region right now.",
+    match: /InsufficientInstanceCapacity|ZONE_RESOURCE_POOL_EXHAUSTED|requested (instance type|configuration)[^\n]*not supported|does not support creating a DB instance|size is (not available|unavailable)|not available in (this|the) (region|zone)/i,
+    title: "This size is not available in the chosen region right now.",
     hint: "Pick another size, or another region, and try again.",
   },
   {

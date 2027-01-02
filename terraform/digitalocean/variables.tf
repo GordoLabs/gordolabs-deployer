@@ -42,6 +42,17 @@ variable "product" {
     port    = number
     prepare = string
     secrets = list(string)
+    overlay = optional(string, "")
+  })
+  default = null
+}
+
+variable "database" {
+  description = "A managed PostgreSQL cluster to make for the product: the PostgreSQL version, the size, and the product's settings for it, with placeholders such as {host}. Null makes none."
+  type = object({
+    version = string
+    size    = string
+    env     = map(string)
   })
   default = null
 }

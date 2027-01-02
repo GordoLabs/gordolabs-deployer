@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { EmailSettings, SettingsInput, SignInSettings } from "../../src/shared/contract";
+import { TARGET_IDS, type EmailSettings, type SettingsInput, type SignInSettings, type TargetId } from "../../src/shared/contract";
+import { LIBRARY } from "../../src/renderer/fake-api";
 import { extraEnv, listAwsProfiles, validateSettings } from "../../src/targets/index";
 import { settings } from "./helpers";
 
@@ -254,5 +255,41 @@ describe("email", () => {
     expect(sent(smtp({ username: "" }))).toEqual({
       DRAFTMESH_EMAIL_HOST: "smtp.example.com", DRAFTMESH_EMAIL_PORT: "2525", DRAFTMESH_EMAIL_SECURITY: "starttls", DRAFTMESH_EMAIL_FROM: "docs@example.com",
     });
+  });
+});
+
+describe("data that is not on the server", () => {
+  const database = { kind: "own" as const, engine: "postgres" as const, host: "db.example.com", port: 5432, name: "library", username: "app", tls: true };
+  const storage = { kind: "own" as const, endpoint: "https://s3.example.com", region: "us-east-1", bucket: "uploads", accessKeyId: "AKIAEXAMPLE" };
+  const errors = (over: Partial<SettingsInput>, target: TargetId = "digitalocean") => Object.keys(validateSettings(target, settings(over), LIBRARY));
+
+  it("takes a database and a storage of the user's own, on any target", () => {
+    for (const target of TARGET_IDS) expect(errors({ database, storage, ...(target === "gcp" ? { zone: "nyc3-a" } : {}) }, target)).toEqual([]);
+    expect(errors({ database: { ...database, host: "10.0.0.5" }, storage: { ...storage, endpoint: "http://10.0.0.6:3900" } })).toEqual([]);
+  });
+
+  it.each<[string, Partial<SettingsInput>, string]>([
+    ["an address instead of a name", { database: { ...database, host: "https://db.example.com" } }, "databaseHost"],
+    ["the product's own container", { database: { ...database, host: "localhost" } }, "databaseHost"],
+    ["a port that is none", { database: { ...database, port: 0 } }, "databasePort"],
+    ["no name", { database: { ...database, name: "" } }, "databaseName"],
+    ["a quote in the user name", { database: { ...database, username: "a'b" } }, "databaseUsername"],
+    ["a quote in the password", { database, secretAnswers: { databasePassword: "a'b" } }, "answer.databasePassword"],
+    ["another kind than the product knows", { database: { ...database, engine: "mongodb" } }, "database"],
+    ["an endpoint with the bucket", { storage: { ...storage, endpoint: "https://s3.example.com/uploads" } }, "storageEndpoint"],
+    ["an endpoint in the container", { storage: { ...storage, endpoint: "http://127.0.0.1:9000" } }, "storageEndpoint"],
+    ["a bucket in capitals", { storage: { ...storage, bucket: "Uploads" } }, "storageBucket"],
+    ["a managed storage where the app makes none", { storage: { kind: "managed" } }, "storage"],
+  ])("refuses %s", (_what, over, field) => expect(errors(over)).toEqual([field]));
+
+  it("makes databases only at DigitalOcean and AWS, and storage only at AWS", () => {
+    const managed = { database: { kind: "managed" as const, size: "db-s-1vcpu-1gb" }, storage: { kind: "managed" as const }, zone: "nyc3-a" };
+    expect(errors(managed, "aws")).toEqual([]);
+    expect(errors(managed, "gcp")).toEqual(["database", "storage"]);
+    expect(errors(managed, "server")).toEqual(["database", "storage"]);
+  });
+
+  it("does not ask about it for a product that can't use it", () => {
+    expect(validateSettings("digitalocean", settings({ database: { ...database, host: "" }, storage: { kind: "managed" } }))).toEqual({});
   });
 });

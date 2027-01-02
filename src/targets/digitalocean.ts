@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Choice, ProjectSettings, UserError } from "../shared/contract";
+import type { Choice, DeploymentSettings, ProjectSettings, UserError } from "../shared/contract";
 import { DeployError, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
@@ -21,6 +21,23 @@ interface Size {
   disk: number;
 }
 interface Droplet { id: number; name: string; region: { slug: string }; size_slug: string; disk: number }
+
+interface Cluster { id: string; name: string }
+/** Of /databases/options, for PostgreSQL. */
+interface DatabaseOffer { regions?: string[]; layouts?: { num_nodes: number; sizes: string[] }[] }
+
+/** For a single node. The API lists many more, under these names and without a description. */
+const DATABASE_SIZES: Choice[] = [
+  { value: "db-s-1vcpu-1gb", label: "Small (db-s-1vcpu-1gb)", detail: "1 vCPU, 1 GB memory", memoryMb: 1024 },
+  { value: "db-s-1vcpu-2gb", label: "Medium (db-s-1vcpu-2gb)", detail: "1 vCPU, 2 GB memory", memoryMb: 2048 },
+  { value: "db-s-2vcpu-4gb", label: "Large (db-s-2vcpu-4gb)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
+];
+/** As in terraform/digitalocean. */
+const clusterOf = ({ name }: DeploymentSettings): string => `${name}-db`;
+const databasesIn = ({ regions = [], layouts = [] }: DatabaseOffer, region: string): Choice[] => {
+  const sizes = layouts.find((l) => l.num_nodes === 1)?.sizes ?? [];
+  return regions.includes(region) ? DATABASE_SIZES.filter((s) => sizes.includes(s.value)) : [];
+};
 
 interface Volume { id: string; name: string; region: { slug: string } }
 interface Project { id: string; name: string; is_default: boolean }
@@ -102,16 +119,21 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     return reply.body.project;
   }
 
-  /** The server and its disk, by the names projects know them by. */
-  async function resourcesOf({ all }: Api, { settings: { name, region } }: DeploymentRecord): Promise<string[]> {
+  const offerOf = async ({ ok }: Api): Promise<DatabaseOffer> => (await ok("/databases/options"))?.options?.pg ?? {};
+
+  /** The server, its disk and its database, by the names projects know them by. */
+  async function resourcesOf({ all }: Api, { settings }: DeploymentRecord): Promise<string[]> {
+    const { name, region, database } = settings;
     const q = encodeURIComponent;
-    const [droplets, volumes] = await Promise.all([
+    const [droplets, volumes, clusters] = await Promise.all([
       all<Droplet>(`/droplets?name=${q(name)}`, "droplets"),
       all<Volume>(`/volumes?name=${q(`${name}-data`)}&region=${q(region)}`, "volumes"),
+      database?.kind === "managed" ? all<Cluster>("/databases", "databases") : [],
     ]);
     return [
       ...droplets.filter((d) => d.name === name && d.region?.slug === region).map((d) => `do:droplet:${d.id}`),
       ...volumes.filter((v) => v.name === `${name}-data` && v.region?.slug === region).map((v) => `do:volume:${v.id}`),
+      ...clusters.filter((c) => c.name === clusterOf(settings)).map((c) => `do:dbaas:${c.id}`),
     ];
   }
 
@@ -131,10 +153,11 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     },
 
     async options(credentials, region) {
-      const { all } = api(credentials);
+      const client = api(credentials);
+      const { all } = client;
       const notices: string[] = [];
       let projectsProblem: UserError | undefined;
-      const [allRegions, allSizes, domains, projects] = await Promise.all([
+      const [allRegions, allSizes, domains, projects, offer] = await Promise.all([
         all<Region>("/regions", "regions"),
         all<Size>("/sizes", "sizes"),
         all<{ name: string }>("/domains", "domains").catch(() => {
@@ -146,6 +169,8 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           projectsProblem = error.user;
           return [];
         }),
+        // A token may not allow databases, and most products need none.
+        offerOf(client).catch((): DatabaseOffer => ({})),
       ]);
       const choiceOf = ({ id, name }: Project): Choice => ({ value: id, label: name });
       const usual = projects.find((p) => p.is_default);
@@ -168,6 +193,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
       return {
         regions: regions.map((r) => ({ value: r.slug, label: r.name, detail: r.slug })),
         zones: [],
+        databases: databasesIn(offer, picked.slug),
         sizes: offered,
         dnsZones: domains.map((d) => ({ value: d.name, label: d.name })).sort((a, b) => a.label.localeCompare(b.label)),
         defaults: {
@@ -186,8 +212,9 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     validate: (s) => ({ ...validateCloud(s), ...projectError(s.project, 175), ...zoneNameError(s.domain, s.dnsZone) }),
 
     async prepare({ credentials, record, keyPair }) {
-      const { all, call, ok, error } = api(credentials);
-      const { name, region, size, dnsZone, domain } = record.settings;
+      const client = api(credentials);
+      const { all, call, ok, error } = client;
+      const { name, region, size, dnsZone, domain, database } = record.settings;
       const q = encodeURIComponent;
       if (isFresh(record)) {
         const named = (items: { name: string }[], wanted: string) => items.some((i) => i.name === wanted);
@@ -199,6 +226,14 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
         if (named(droplets, name)) throw nameTaken(VENDOR, "server", name);
         if (named(volumes, `${name}-data`)) throw nameTaken(VENDOR, "disk", `${name}-data`);
         if (named(firewalls, name)) throw nameTaken(VENDOR, "firewall", name);
+      }
+      if (!record.applied && database?.kind === "managed") {
+        if (!databasesIn(await offerOf(client), region).some((s) => s.value === database.size)) {
+          throw fail("DigitalOcean does not offer this database in the region you chose.", "Choose another size for the database or another region, or keep the database on the server.");
+        }
+        // After a deployment that stopped half-way, it can be the one made then.
+        const cluster = clusterOf(record.settings);
+        if (isFresh(record) && (await all<Cluster>("/databases", "databases")).some((c) => c.name === cluster)) throw nameTaken(VENDOR, "database", cluster);
       }
       if (mustCheckRecord(record)) {
         // DigitalOcean would accept a second record, and people would reach either server.
@@ -299,6 +334,9 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
       digitalocean_reserved_ip_assignment: "Fixed address connection",
       digitalocean_firewall: "Firewall",
       digitalocean_record: "DNS record",
+      digitalocean_database_cluster: "Database",
+      digitalocean_database_firewall: "Database firewall",
+      digitalocean_tag: "Tag that lets the server into the database",
     },
     pricingUrl: "https://www.digitalocean.com/pricing",
     bootLogCommand: `sudo -n tail -n ${BOOT_LINES} /var/log/cloud-init-output.log`,

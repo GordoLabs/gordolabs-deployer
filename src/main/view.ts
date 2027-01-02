@@ -166,6 +166,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
     canAbandon: canAbandon(rt),
     canDiscard: canDiscard(rt),
     diskFixed: record.target !== "server" && record.everApplied,
+    dataFixed: record.everApplied,
     sshOpen: record.target !== "server" && record.hasResources && record.sshCidr !== "",
     webLimit: webLimitState(rt),
     canLimitWeb: record.target !== "server" && (rt.limitable || pending?.release !== undefined),

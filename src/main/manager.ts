@@ -23,13 +23,14 @@ import type {
   AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
   Result, SavedKeys, SettingsInput, SourceInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
-import { ANSWER_FIELD, answerField, DNS_NAMES, EMAIL_PASSWORD, OLDER_FIELD } from "../shared/contract";
+import { ANSWER_FIELD, answerField, DATABASE_PASSWORD, DNS_NAMES, EMAIL_PASSWORD, OLDER_FIELD, STORAGE_SECRET } from "../shared/contract";
 import { CLOUDFLARE_IPV4 } from "../dns/cloudflare-ranges";
 import { secretsOf as dnsSecretsOf } from "../dns/common";
 import { isPublicIpv4 } from "../dns/public-ip";
 import { nextStep, removeOwn, sameName } from "../dns/record";
+import { databaseAccount, storageAccount } from "../shared/data-services";
 import { accountOf, needsPassword } from "../shared/email";
-import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, productOf, type Product } from "../products";
+import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, ownSecrets, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
 import type { Draftmesh } from "../draftmesh";
 import { isDocumented, writeHandbook } from "../handbook";
@@ -137,6 +138,10 @@ class InvalidSettings extends DeployError {
     super(user);
   }
 }
+
+/** Without a database or a storage that the product can't use. */
+const supported = (settings: DeploymentSettings, product: Product): DeploymentSettings =>
+  ({ ...settings, database: product.database ? settings.database : null, storage: product.storage ? settings.storage : null });
 
 const refuse = (title: string, hint: string): DeployError => new DeployError({ title, hint });
 
@@ -986,6 +991,7 @@ export function createManager(deps: ManagerDeps): Manager {
         ...(record.privateRepository && gitToken ? { TF_VAR_git_token: gitToken } : {}),
       },
       redact: [...adapter.secretsOf(credentials), ...(clientSecret ? [clientSecret] : []), ...(gitToken ? [gitToken] : []), ...Object.values(answers), keyPair.privateKey],
+      inUse: record.everApplied,
       ...(signal ? { signal } : {}),
     };
   }
@@ -1153,6 +1159,24 @@ export function createManager(deps: ManagerDeps): Manager {
     return saved ? {} : { [answerField(EMAIL_PASSWORD)]: "Enter the password that belongs to this user name." };
   }
 
+  /** The passwords of a database and a storage that the user has. `given`: what is in the form. */
+  async function dataNeeds(rt: Entry, next: DeploymentSettings, given: Record<string, string>): Promise<FieldErrors> {
+    const before = rt.pending?.settings ?? rt.record.settings;
+    const saved = await secretAnswersOf(rt);
+    const lacks = (secret: string, account: string, earlier: string): boolean => account !== "" && !given[secret] && !(account === earlier && saved[secret]);
+    return {
+      ...(lacks(DATABASE_PASSWORD, databaseAccount(next.database), databaseAccount(before.database)) ? { [answerField(DATABASE_PASSWORD)]: "Enter the password that belongs to this user name." } : {}),
+      ...(lacks(STORAGE_SECRET, storageAccount(next.storage), storageAccount(before.storage)) ? { [answerField(STORAGE_SECRET)]: "Enter the secret access key that belongs to this access key ID." } : {}),
+    };
+  }
+
+  /** What is in a database or a bucket stays there. A version that can't use it any more would start with nothing. */
+  function lostData({ record }: Entry, product: Product): FieldErrors {
+    if (!record.everApplied) return {};
+    const lost = ([["database", "a database outside its server"], ["storage", "file storage outside its server"]] as const).filter(([key]) => record.settings[key] !== null && !product[key]);
+    return Object.fromEntries(lost.map(([key, what]) => [key, `This version of ${product.name} can't use ${what}, and this deployment has its data there.`]));
+  }
+
   async function checkPlan(rt: Entry): Promise<void> {
     notRemoving(rt);
     notTaken(rt, rt.record.server);
@@ -1163,6 +1187,7 @@ export function createManager(deps: ManagerDeps): Manager {
       ...deps.validateSettings(rt.record.target, settings, product),
       ...Object.fromEntries(missingAnswers(product, await secretAnswersOf(rt)).map((id) => [answerField(id), "This needs an answer."])),
       ...(await emailNeeds(rt, product.email ? settings.email : null, undefined)),
+      ...(await dataNeeds(rt, supported(settings, product), {})), ...lostData(rt, product),
     };
     if (Object.keys(fields).length > 0) {
       throw new InvalidSettings({ title: "Some settings still need your attention.", hint: "Go back to the settings and correct them." }, fields);
@@ -1527,9 +1552,15 @@ export function createManager(deps: ManagerDeps): Manager {
 
   /** What an existing machine cannot take: it would lose the documents or strand the machine. */
   function fixedSettings(rt: Entry, next: DeploymentSettings): FieldErrors {
-    if (!rt.record.hasResources || !isCloud(rt)) return {};
     const now = rt.record.settings;
     const fields: FieldErrors = {};
+    if (rt.record.everApplied) {
+      const place = (s: DeploymentSettings["database"] | DeploymentSettings["storage"]): string => (s === null ? "" : "engine" in s ? s.engine : s.kind);
+      for (const [key, what] of [["database", "database"], ["storage", "files"]] as const) {
+        if (place(next[key]) !== place(now[key])) fields[key] = `Where the ${what} ${key === "database" ? "is" : "are"} can't change after the deployment, because the app does not move the data. Set up a new deployment instead.`;
+      }
+    }
+    if (!rt.record.hasResources || !isCloud(rt)) return fields;
     const message = "This cannot change once the server exists. Set up a new deployment instead.";
     for (const key of ["name", "region", "zone"] as const) if (next[key] !== now[key]) fields[key] = message;
     if (!canSetProject(rt) && !isDeepStrictEqual(next.project, now.project)) fields.project = "This server runs an earlier version. Update it first, then choose a project.";
@@ -1744,7 +1775,7 @@ export function createManager(deps: ManagerDeps): Manager {
           settings: {
             domain: "", name, region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
             signIn: signIn.builtin || !signIn.oidc ? { kind: "builtin" } : { kind: "oidc", issuer: "", clientId: "", name: "" },
-            image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
+            image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null,
           },
           accountLabel: null,
           accountId: null,
@@ -1874,19 +1905,24 @@ export function createManager(deps: ManagerDeps): Manager {
       // An answer to another question than the product has, such as one from an earlier version, is not kept.
       settings.answers = Object.fromEntries(Object.entries(settings.answers).filter(([id]) => known.has(`false ${id}`)));
       if (!product.email) settings.email = null;
-      if (product.email) known.add(`true ${EMAIL_PASSWORD}`);
+      Object.assign(settings, supported(settings, product));
+      for (const id of ownSecrets(product)) known.add(`true ${id}`);
       const answers = Object.fromEntries(Object.entries(secretAnswers).filter(([id]) => known.has(`true ${id}`)));
       const missing = missingAnswers(product, { ...(await secretAnswersOf(rt)), ...answers });
       const fields = {
         ...Object.fromEntries(missing.map((id) => [answerField(id), "This needs an answer."])),
         ...deps.validateSettings(rt.record.target, input, product), ...fixedSettings(rt, settings), ...(await workosNeeds(rt, input)),
-        ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])),
+        ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])), ...(await dataNeeds(rt, settings, answers)),
       };
       if (Object.keys(fields).length > 0) {
         throw new InvalidSettings({ title: "Some settings need your attention.", hint: "Correct the marked fields, then save again." }, fields);
       }
       // A password for an account that is no longer used is not kept.
-      if (!(settings.email && needsPassword(settings.email)) && (await secretAnswersOf(rt))[EMAIL_PASSWORD]) answers[EMAIL_PASSWORD] = "";
+      const stored = await secretAnswersOf(rt);
+      const unused = [
+        ...(settings.email && needsPassword(settings.email) ? [] : [EMAIL_PASSWORD]), ...(databaseAccount(settings.database) ? [] : [DATABASE_PASSWORD]), ...(storageAccount(settings.storage) ? [] : [STORAGE_SECRET]),
+      ];
+      for (const id of unused) if (stored[id]) answers[id] = "";
       const secretKnown = clientSecret !== undefined || rt.secretAsked || !rt.record.hasResources ||
         rt.record.settings.signIn.kind === "builtin";
       if (rt.record.hasResources) {

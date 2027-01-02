@@ -25,7 +25,7 @@ function record(id: string, extra: Partial<DeploymentRecord> = {}): DeploymentRe
     version: 1, id, product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-01T00:00:00.000Z", accountLabel: null, accountId: null,
     settings: {
       domain: "docs.example.com", name: "draftmesh", region: "nyc3", zone: "", size: "s", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
-      signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
+      signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null,
     },
     releaseCommit: "0".repeat(40), repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main", ownSource: false, privateRepository: false, hasResources: false, applied: false, everApplied: false, deployedDns: null, attemptedDns: null, dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false,
     removing: false, installFailed: false, ready: false, sshCidr: "", webLimit: [], webSelf: "", webCheck: false, move: null, takeover: null, bootKey: null, server: null, hostKey: null, outputs: null,

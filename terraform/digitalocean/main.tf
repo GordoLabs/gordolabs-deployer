@@ -7,6 +7,21 @@ locals {
 
   # Everyone may connect, not only the ranges of a proxy in front of the site.
   web_open = contains(var.web_allowed_cidrs, "0.0.0.0/0")
+
+  services = [for db in digitalocean_database_cluster.this : {
+    env = var.database.env
+    values = {
+      engine   = "postgres"
+      host     = db.private_host
+      port     = tostring(db.port)
+      name     = db.database
+      username = db.user
+      password = db.password
+      tls      = "true"
+      sslmode  = "require"
+      url      = "postgres://${urlencode(db.user)}:${urlencode(db.password)}@${db.private_host}:${db.port}/${db.database}"
+    }
+  }]
 }
 
 resource "digitalocean_reserved_ip" "this" {
@@ -31,8 +46,41 @@ module "bootstrap" {
   product        = var.product
   git_token      = var.git_token
   extra_env      = var.extra_env
+  services       = local.services
   data_device    = "/dev/disk/by-id/scsi-0DO_Volume_${digitalocean_volume.data.name}"
 }
+
+# --- Database (optional) ---------------------------------------------------
+
+resource "digitalocean_tag" "database" {
+  count = var.database == null ? 0 : 1
+
+  name = "${var.name}-database"
+}
+
+resource "digitalocean_database_cluster" "this" {
+  count = var.database == null ? 0 : 1
+
+  name       = "${var.name}-db"
+  engine     = "pg"
+  version    = var.database.version
+  size       = var.database.size
+  region     = var.region
+  node_count = 1
+}
+
+# Only the Droplet gets in, by its tag: a cluster without a rule takes connections from anywhere.
+resource "digitalocean_database_firewall" "this" {
+  count = var.database == null ? 0 : 1
+
+  cluster_id = digitalocean_database_cluster.this[0].id
+  rule {
+    type  = "tag"
+    value = digitalocean_tag.database[0].name
+  }
+}
+
+# --- Server ----------------------------------------------------------------
 
 resource "digitalocean_droplet" "this" {
   name       = var.name
@@ -41,6 +89,7 @@ resource "digitalocean_droplet" "this" {
   image      = "ubuntu-24-04-x64"
   ssh_keys   = var.ssh_key_fingerprints
   volume_ids = [digitalocean_volume.data.id]
+  tags       = var.database == null ? null : [digitalocean_tag.database[0].name]
   # cloud-init runs user data once per Droplet, so a changed script means a new Droplet.
   user_data = module.bootstrap.script
 

@@ -36,7 +36,7 @@ export const NEW_MACHINE = [change("digitalocean_volume"), change("digitalocean_
 
 export const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({
   domain: DOMAIN, name: "draftmesh", region: "nyc3", zone: "", size: "s-2vcpu-4gb", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: false,
-  signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, ...over,
+  signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null, ...over,
 });
 
 export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
@@ -221,7 +221,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     id,
     verify: async () => state.account,
     options: async () => ({
-      regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, notices: [],
+      regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], notices: [],
       sizes: [{ value: "s-2vcpu-4gb", label: "Basic", monthlyUsd: 24 }],
     }),
     validate: () => ({}),

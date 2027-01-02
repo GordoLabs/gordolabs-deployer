@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DeploymentView, SettingsInput, Stage, TargetOptions } from "../../src/shared/contract";
-import { fakeView } from "../../src/renderer/fake-api";
+import { fakeView, LIBRARY } from "../../src/renderer/fake-api";
+import { infoOf } from "../../src/products";
 import {
   cleanDomain, firstIncomplete, matchZone, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, usableSizes,
   withClientSecret,
@@ -11,15 +12,32 @@ const options: TargetOptions = {
   regions: [zone("East", "east"), zone("West", "west")],
   zones: [],
   sizes: [{ value: "small", label: "2 GB", memoryMb: 2048 }, { value: "medium", label: "4 GB", memoryMb: 4096 }],
-  dnsZones: [], defaults: { region: "west", zone: "", size: "small" }, projects: null, notices: [],
+  dnsZones: [], defaults: { region: "west", zone: "", size: "small" }, projects: null, databases: [], notices: [],
 };
 
 describe("steps", () => {
   it("skips the server step for a server the user has", () => {
-    expect(stepsFor("server")).not.toContain("server");
-    expect(neighbour("server", "address", 1)).toBe("signin");
-    expect(neighbour("aws", "address", 1)).toBe("server");
-    expect(neighbour("aws", "where", -1)).toBeNull();
+    expect(stepsFor("server", null)).not.toContain("server");
+    expect(neighbour(fakeView({ target: "server" }), "address", 1)).toBe("signin");
+    expect(neighbour(fakeView({ target: "aws" }), "address", 1)).toBe("server");
+    expect(neighbour(fakeView({ target: "aws" }), "where", -1)).toBeNull();
+  });
+
+  it("asks where the data is only for a product that leaves the choice", () => {
+    const library = { about: infoOf(LIBRARY) };
+    expect(stepsFor("aws", fakeView().about)).not.toContain("data");
+    expect(neighbour(fakeView({ ...library, target: "aws" }), "server", 1)).toBe("data");
+    expect(neighbour(fakeView({ ...library, target: "server" }), "signin", -1)).toBe("data");
+    expect(sortErrors(fakeView(library), { "answer.databasePassword": "a", "answer.password": "b" })).toEqual({ step: "data", unknown: [] });
+    expect(sortErrors(fakeView(), { database: "a" })).toEqual({ step: null, unknown: ["a"] });
+  });
+
+  it("keeps the size of a database to what the region has, until it exists", () => {
+    const settings = { ...fakeView().settings, database: { kind: "managed" as const, size: "gone" } };
+    const offered = { ...options, databases: [zone("Small", "db-small")] };
+    expect(mergeSettings(fakeView({ settings }), {}, offered).database).toEqual({ kind: "managed", size: "db-small" });
+    expect(mergeSettings(fakeView({ settings, hasResources: true }), {}, offered).database).toEqual(settings.database);
+    expect(mergeSettings(fakeView({ settings }), {}, options).database).toEqual(settings.database);
   });
 
   it("lets the snapshot's stage decide, and ignores a visit while the app is at work", () => {
@@ -88,9 +106,9 @@ describe("steps", () => {
   });
 
   it("finds the earliest step with an error and keeps errors no screen shows", () => {
-    expect(sortErrors("aws", { image: "a", region: "b" })).toEqual({ step: "server", unknown: [] });
-    expect(sortErrors("server", { region: "hidden", image: "a" })).toEqual({ step: "signin", unknown: ["hidden"] });
-    expect(sortErrors("aws", { other: "x" })).toEqual({ step: null, unknown: ["x"] });
+    expect(sortErrors(fakeView({ target: "aws" }), { image: "a", region: "b" })).toEqual({ step: "server", unknown: [] });
+    expect(sortErrors(fakeView({ target: "server" }), { region: "hidden", image: "a" })).toEqual({ step: "signin", unknown: ["hidden"] });
+    expect(sortErrors(fakeView({ target: "aws" }), { other: "x" })).toEqual({ step: null, unknown: ["x"] });
   });
 
   it("cleans a pasted address", () => {

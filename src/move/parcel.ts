@@ -24,11 +24,12 @@ export interface Parcel {
   secrets: CarriedSecrets;
 }
 
-const PROVIDERS: Record<TargetId, string> = {
-  digitalocean: 'provider["registry.terraform.io/digitalocean/digitalocean"]',
-  aws: 'provider["registry.terraform.io/hashicorp/aws"]',
-  gcp: 'provider["registry.terraform.io/hashicorp/google"]',
-  server: 'provider["terraform.io/builtin/terraform"]',
+const PROVIDERS: Record<TargetId, string[]> = {
+  digitalocean: ['provider["registry.terraform.io/digitalocean/digitalocean"]'],
+  // The second is part of Terraform, and keeps the password of a database.
+  aws: ['provider["registry.terraform.io/hashicorp/aws"]', 'provider["terraform.io/builtin/terraform"]'],
+  gcp: ['provider["registry.terraform.io/hashicorp/google"]'],
+  server: ['provider["terraform.io/builtin/terraform"]'],
 };
 /** Without these there is no configuration. The lock file keeps Terraform to the providers it names. */
 const needed = (target: TargetId): string[] =>
@@ -130,7 +131,7 @@ function readState(value: unknown, target: TargetId): string {
     return bad("state");
   }
   if (state.version !== 4 || !Array.isArray(state.resources) || state.resources.length === 0) bad("state");
-  for (const resource of state.resources as unknown[]) if (fields(resource, "state").provider !== PROVIDERS[target]) bad("state: provider");
+  for (const resource of state.resources as unknown[]) if (!PROVIDERS[target].includes(fields(resource, "state").provider as string)) bad("state: provider");
   return value;
 }
 

@@ -1,6 +1,7 @@
 import { answerErrors, DRAFTMESH } from "../../src/products";
 import { describe, expect, it, vi } from "vitest";
 import type { Credentials, Result, SettingsInput } from "../../src/shared/contract";
+import { LIBRARY } from "../../src/renderer/fake-api";
 import { validateSettings } from "../../src/targets";
 import { DeployError, NothingFoundError, type DeploymentRecord } from "../../src/shared/internal";
 import { DEPLOYER_REPOSITORY } from "../../src/shared/release";
@@ -1750,6 +1751,60 @@ describe("email", () => {
     await s.manager.saveSettings("one", withPassword({ answers: { email: "a@example.com" }, secretAnswers: { password: "a long password", emailPassword: PASSWORD } }));
     expect(s.saved.get("one")?.settings.email).toBeNull();
     expect((await s.view()).answered).toEqual(["password"]);
+  });
+});
+
+describe("a database and files outside the server", () => {
+  const database = { kind: "own" as const, engine: "postgres" as const, host: "db.example.com", port: 5432, name: "library", username: "app", tls: true };
+  const storage = { kind: "own" as const, endpoint: "https://s3.example.com", region: "us-east-1", bucket: "uploads", accessKeyId: "AKIAEXAMPLE" };
+  const PRODUCT = { ...TRACKER, questions: [], database: LIBRARY.database!, storage: LIBRARY.storage! };
+  const library = (over: Partial<DeploymentRecord> = {}) => {
+    const s = setup([record({ product: "tracker", definition: PRODUCT, repository: TRACKER_REPOSITORY, ...over })], {
+      validateSettings: (target, given, product) => validateSettings(target, given, product),
+    });
+    s.state.shelved = true;
+    s.state.tracker = PRODUCT;
+    return s;
+  };
+  const DRAFT = { hasResources: false, applied: false, everApplied: false, ready: false };
+
+  it("need their passwords, which are kept only for the same account and never shown", async () => {
+    const s = library(DRAFT);
+    expect(await s.manager.saveSettings("one", input({ database, storage }))).toMatchObject({ ok: false, fields: { "answer.databasePassword": expect.any(String), "answer.storageSecret": expect.any(String) } });
+    const secretAnswers = { databasePassword: "example-database", storageSecret: "example-storage" };
+    expect((await s.manager.saveSettings("one", input({ database, storage, secretAnswers }))).ok).toBe(true);
+    expect((await s.manager.saveSettings("one", input({ database: { ...database, name: "other" }, storage }))).ok).toBe(true);
+    expect(await s.manager.saveSettings("one", input({ database: { ...database, host: "evil.example.com" }, storage }))).toMatchObject({ ok: false, fields: { "answer.databasePassword": expect.any(String) } });
+    expect(JSON.stringify([await s.view(), [...s.saved.values()]])).not.toMatch(/example-(database|storage)/);
+    expect((await s.manager.saveSettings("one", input())).ok).toBe(true);
+    expect((await s.deps.store.secrets("one")).answers).toEqual({});
+  });
+
+  it("stay where they are once something is deployed, but their details can change", async () => {
+    const s = library({ settings: input({ database }) });
+    await s.deps.store.setAnswers("one", { databasePassword: "x" });
+    expect((await s.view()).dataFixed).toBe(true);
+    for (const next of [null, { kind: "managed" as const, size: "db-s-1vcpu-1gb" }, { ...database, engine: "mysql" as const }]) {
+      expect(await s.manager.saveSettings("one", input({ database: next, secretAnswers: { databasePassword: "x" } }))).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't change") } });
+    }
+    expect(await s.manager.saveSettings("one", input({ database, storage, secretAnswers: { storageSecret: "x" } }))).toMatchObject({ ok: false, fields: { storage: expect.any(String) } });
+    expect((await s.manager.saveSettings("one", input({ database: { ...database, host: "db2.example.com" }, secretAnswers: { databasePassword: "y" } }))).ok).toBe(true);
+    expect((await s.manager.plan("one")).ok).toBe(true);
+    await vi.waitFor(() => expect(s.runs).not.toEqual([]));
+    expect(s.runs[0]!.inUse).toBe(true);
+  });
+
+  it("can move after a first deployment that did not finish", async () => {
+    const s = library({ settings: input({ database: { kind: "managed", size: "db-s-1vcpu-1gb" } }), applied: false, everApplied: false, ready: false });
+    expect((await s.manager.saveSettings("one", input())).ok).toBe(true);
+  });
+
+  it("stop an update to a version that can't use them", async () => {
+    const s = library({ settings: input({ database: { kind: "managed", size: "db-s-1vcpu-1gb" } }) });
+    s.state.tracker = { ...TRACKER, questions: [] };
+    s.state.source.commit = NEWER;
+    expect(await s.manager.upgrade("one")).toMatchObject({ ok: false, fields: { database: expect.stringContaining("has its data there") } });
+    expect(s.runs).toEqual([]);
   });
 });
 

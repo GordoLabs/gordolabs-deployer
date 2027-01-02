@@ -42,6 +42,7 @@ variable "product" {
     port    = number
     prepare = string
     secrets = list(string)
+    overlay = optional(string, "")
   })
   default = null
 }

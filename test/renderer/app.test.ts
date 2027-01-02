@@ -4,11 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DeployerApi, DeploymentView, DnsHost, SettingsInput } from "../../src/shared/contract";
+import { infoOf } from "../../src/products";
 import type { Updates } from "../../src/shared/server-contract";
 import { App } from "../../src/renderer/app";
 import { Documentation } from "../../src/renderer/screens/documentation";
 import { checksOf, Gate } from "../../src/renderer/screens/people";
-import { createFakeApi, createFakeServer, FAKE_FINGERPRINT, fakeView, PREVIEWS, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
+import { createFakeApi, createFakeServer, FAKE_FINGERPRINT, fakeView, PREVIEWS, LIBRARY, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
 
 // Many test files run at once, and the default second is short then.
 configure({ asyncUtilTimeout: 5000 });
@@ -1578,6 +1579,69 @@ describe("another product", () => {
     });
     expect(document.body.textContent).toContain("From docs@example.com");
     expect(document.body.textContent).not.toContain("example password");
+  });
+
+  const library = (over: Partial<DeploymentView> = {}) => {
+    const base = preview("tracker-questions");
+    return fakeView({ ...base, product: "library", about: infoOf(LIBRARY), answered: [], ...over });
+  };
+
+  it("lets the cloud run the database, and says what that means", async () => {
+    const api = await openView(library({ target: "aws" }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect((screen.getAllByRole("radio", { name: "On the server" })[0] as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole("radio", { name: "Amazon RDS for PostgreSQL" }));
+    await user.click(screen.getByRole("radio", { name: "2 GB memory" }));
+    await user.click(screen.getByRole("radio", { name: "Amazon S3" }));
+    expect(screen.getByText("Your AWS user needs more permissions").parentElement!.textContent).toContain("AmazonRDSFullAccess, AmazonS3FullAccess and IAMFullAccess");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
+  });
+
+  it("connects to a database and a storage that the user has", async () => {
+    const api = await openView(library({ target: "server", accountLabel: "ada@203.0.113.9" }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect(screen.queryByRole("radio", { name: /RDS|DigitalOcean Managed|Amazon S3$/ })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "A database of your own" }));
+    await user.selectOptions(screen.getByLabelText("Kind of database"), "MySQL");
+    expect((screen.getByLabelText("Port") as HTMLInputElement).value).toBe("3306");
+    await user.type(screen.getByLabelText("Server"), " db.example.com ");
+    await user.type(screen.getByLabelText("Name of the database"), "library");
+    await user.type(screen.getByLabelText("User name"), "app");
+    await user.type(screen.getByLabelText("Password"), "example password");
+    await user.click(screen.getByRole("radio", { name: "A storage of your own" }));
+    await user.type(screen.getByLabelText("Endpoint"), "https://s3.example.com/");
+    await user.type(screen.getByLabelText("Bucket"), "uploads");
+    await user.type(screen.getByLabelText("Access key ID"), "AKIAEXAMPLE");
+    await user.type(screen.getByLabelText("Secret access key"), "example key");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({
+      database: { kind: "own", engine: "mysql", host: "db.example.com", port: 3306, name: "library", username: "app", tls: true },
+      storage: { kind: "own", endpoint: "https://s3.example.com", region: "us-east-1", bucket: "uploads", accessKeyId: "AKIAEXAMPLE" },
+      secretAnswers: { databasePassword: "example password", storageSecret: "example key" },
+    });
+    expect(document.body.textContent).not.toMatch(/example (password|key)/);
+  });
+
+  it("fixes the place of the data after the deployment, and says what a deletion takes along", async () => {
+    await openView(preview("library-ready"));
+    await press("Delete…");
+    expect(screen.getByRole("dialog").textContent).toContain("The app also deletes the database and the files that it made in your account, with everything in them.");
+    expect(screen.getByRole("dialog").textContent).toContain("one last snapshot of the data disk and of the database");
+    await press("Keep it");
+    await press("Change settings");
+    await press("Edit files");
+    await screen.findByText(/The place can't change any more/);
+    expect((screen.getAllByRole("radio", { name: "On the server" })[0]!.closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
+    expect((screen.getByRole("radio", { name: "2 GB memory" }).closest("fieldset") as HTMLFieldSetElement).disabled).toBe(false);
   });
 
   it("answers the questions a choice raises, and only what fits this server", async () => {

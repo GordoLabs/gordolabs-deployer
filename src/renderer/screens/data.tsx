@@ -1,0 +1,208 @@
+// Where the database and the files of a product are kept: on its server, in the same cloud account, or somewhere of the user's own.
+import { useState } from "react";
+import { answerField, DATABASE_PASSWORD, STORAGE_SECRET } from "../../shared/contract";
+import type { DatabaseEngine, DatabaseSettings, DeploymentView, StorageSettings } from "../../shared/contract";
+import { databaseAccount, ENGINES, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../../shared/data-services";
+import { TARGETS, whatOf } from "../steps";
+import { Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField } from "../ui";
+import type { SettingsProps } from "./settings";
+
+type OwnDatabase = Extract<DatabaseSettings, { kind: "own" }>;
+type OwnStorage = Extract<StorageSettings, { kind: "own" }>;
+type Place = "here" | "managed" | "own";
+
+const trimDatabase = (database: DatabaseSettings | null): DatabaseSettings | null =>
+  database?.kind === "own" ? { ...database, host: database.host.trim(), name: database.name.trim(), username: database.username.trim() } : database;
+const trimStorage = (storage: StorageSettings | null): StorageSettings | null =>
+  storage?.kind === "own"
+    ? { ...storage, endpoint: storage.endpoint.trim().replace(/\/+$/, ""), region: storage.region.trim(), bucket: storage.bucket.trim(), accessKeyId: storage.accessKeyId.trim() } : storage;
+
+/** Also keeps what was typed for a place while another one is looked at. */
+function useSecret({ view, form, edit, errors }: Pick<SettingsProps, "view" | "form" | "edit" | "errors">, id: string, sameAccount: boolean) {
+  const set = (value: string) => {
+    const { [id]: _old, ...others } = form.secretAnswers ?? {};
+    edit({ secretAnswers: value === "" ? others : { ...others, [id]: value } });
+  };
+  return { value: form.secretAnswers?.[id] ?? "", error: errors[answerField(id)], kept: view.answered.includes(id) && sameAccount, set };
+}
+
+/** The same words for both, so that the choice is learned once. */
+const ownText = (view: DeploymentView, what: string) => `You already have ${what}. The app only connects ${whatOf(view).name} to it.`;
+
+function DatabaseChoice(props: SettingsProps) {
+  const { api, runner, view, form, edit, options, errors } = props;
+  const { database } = form;
+  const { engines } = view.about.database!;
+  const { name, Name } = whatOf(view);
+  const managed = engines.includes("postgres") ? MANAGED_DATABASE[view.target] : null;
+  const sizes = options.value?.databases ?? [];
+  const saved = view.settings.database;
+  const [own, setOwn] = useState<OwnDatabase>(
+    database?.kind === "own" ? database : saved?.kind === "own" ? saved
+      : { kind: "own", engine: engines[0]!, host: "", port: ENGINES[engines[0]!].port, name: "", username: "", tls: true },
+  );
+  const password = useSecret(props, DATABASE_PASSWORD, databaseAccount(saved) === databaseAccount(trimDatabase(database)));
+  const change = (part: Partial<OwnDatabase>) => {
+    const next = { ...own, ...part };
+    setOwn(next);
+    edit({ database: next });
+  };
+  const choices: { value: Place; title: string; text: string; badge?: string }[] = [
+    { value: "here", title: "On the server", badge: "Recommended", text: `${Name} runs its own database there. Nothing else to set up or pay for.` },
+    ...(managed && (sizes.length > 0 || database?.kind === "managed")
+      ? [{ value: "managed" as const, title: managed, text: `The app creates it in your ${TARGETS[view.target].account}. ${TARGETS[view.target].name} keeps it up to date and makes backups. Costs extra every month.` }] : []),
+    { value: "own", title: "A database of your own", text: ownText(view, engines.length === 1 ? `a ${ENGINES[engines[0]!].name} server` : "a database server") },
+  ];
+  return (
+    <>
+      <RadioCards
+        legend="Database" value={database === null ? "here" : database.kind} error={errors.database} disabled={view.dataFixed} choices={choices}
+        hint={managed && options.value && sizes.length === 0 && database?.kind !== "managed" ? `The app can't offer ${managed} here: the region has none, or your account's sign-in details don't allow it.` : undefined}
+        onChange={(place) => {
+          // A password typed for one place is never sent to another.
+          password.set("");
+          edit({ database: place === "here" ? null : place === "own" ? own : { kind: "managed", size: sizes[0]?.value ?? "" } });
+        }}
+      />
+      <Help question="Where should the database be?">
+        <p><b>On the server</b> is enough for most teams. The database is on the data disk, and the backup of that disk covers it. Somebody has to make those backups.</p>
+        {managed && <p><b>{managed}:</b> Choose it if losing a day of work would hurt. It has daily backups of its own, and goes on working when the server is replaced. It is a second thing on the bill.</p>}
+        <p><b>A database of your own:</b> Choose it if your organization has a database server that somebody looks after. Ask them for an empty database and a user that owns it.</p>
+        <p><b>This can't be changed after the deployment,</b> because the app does not move the data.</p>
+      </Help>
+      {database?.kind === "managed" && (
+        <Panel title={managed ?? "Managed database"}>
+          <RadioCards
+            legend="Size of the database" dense value={database.size} error={errors.databaseSize} onChange={(size) => edit({ database: { kind: "managed", size } })}
+            hint={`The smallest suits a small team. You can change it later${view.target === "digitalocean" ? " to a larger one" : ""}.`}
+            choices={sizes.map((s) => ({ value: s.value, title: s.label, text: s.detail }))}
+          />
+          <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : "do-database-pricing"} runner={runner}>See the prices</LinkButton>
+          <p>Only the server can connect to it{view.target === "aws" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>
+        </Panel>
+      )}
+      {database?.kind === "own" && (
+        <Panel title="Your database">
+          <Help question="What does the database need?">
+            <p><b>An empty database</b> that only {name} uses, and <b>a user that may create tables</b> in it.</p>
+            <p><b>A way in.</b> The server of {name} has to reach it. If a firewall protects the database, let that server's address in. You see the address once the server exists, so the first installation can fail until then. Trying again is safe.</p>
+            <p>If both are in one private network, use the address there. It is faster and safer than over the internet.</p>
+            {view.target === "digitalocean" && <p><b>At DigitalOcean,</b> the server connects from an address that is not the fixed one the app shows, and that an update can change. So connect over the private network there, and let the Droplet in by its name.</p>}
+          </Help>
+          {engines.length > 1 && (
+            <SelectField
+              label="Kind of database" value={own.engine} error={undefined} disabled={view.dataFixed} choices={engines.map((value) => ({ value, label: ENGINES[value].name }))}
+              onChange={(value) => change({ engine: value as DatabaseEngine, ...(own.port === ENGINES[own.engine].port ? { port: ENGINES[value as DatabaseEngine].port } : {}) })}
+            />
+          )}
+          <TextField label="Server" placeholder="db.example.com" value={own.host} error={errors.databaseHost} onChange={(host) => change({ host })} />
+          <TextField
+            label="Port" type="number" min={1} value={Number.isNaN(own.port) ? "" : String(own.port)} error={errors.databasePort}
+            onChange={(text) => change({ port: text === "" ? Number.NaN : Number(text) })}
+          />
+          <TextField label="Name of the database" value={own.name} error={errors.databaseName} onChange={(text) => change({ name: text })} />
+          <TextField label="User name" value={own.username} error={errors.databaseUsername} onChange={(username) => change({ username })} />
+          <TextField
+            label="Password" secret value={password.value} error={password.error} onChange={password.set}
+            hint={password.kept ? "A password is saved. Leave this empty to keep it." : undefined}
+          />
+          <Checkbox
+            label="Connect with encryption (TLS)" checked={own.tls} onChange={(tls) => change({ tls })}
+            hint="Turn it off only for a database in the same private network that does not offer it."
+          />
+        </Panel>
+      )}
+    </>
+  );
+}
+
+function StorageChoice(props: SettingsProps) {
+  const { view, form, edit, errors } = props;
+  const { storage } = form;
+  const { Name, name } = whatOf(view);
+  const { purpose } = view.about.storage!;
+  const managed = MANAGED_STORAGE[view.target];
+  const saved = view.settings.storage;
+  const [own, setOwn] = useState<OwnStorage>(
+    storage?.kind === "own" ? storage : saved?.kind === "own" ? saved : { kind: "own", endpoint: "", region: "us-east-1", bucket: "", accessKeyId: "" },
+  );
+  const secret = useSecret(props, STORAGE_SECRET, storageAccount(saved) === storageAccount(trimStorage(storage)));
+  const change = (part: Partial<OwnStorage>) => {
+    const next = { ...own, ...part };
+    setOwn(next);
+    edit({ storage: next });
+  };
+  const choices: { value: Place; title: string; text: string; badge?: string }[] = [
+    { value: "here", title: "On the server", badge: "Recommended", text: `${Name} keeps them on its own server.` },
+    ...(managed ? [{ value: "managed" as const, title: managed, text: `The app creates a private bucket in your ${TARGETS[view.target].account}. It grows by itself, and you pay for what is in it.` }] : []),
+    { value: "own", title: "A storage of your own", text: ownText(view, "a storage with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage") },
+  ];
+  return (
+    <>
+      <RadioCards
+        legend="Files" value={storage === null ? "here" : storage.kind} error={errors.storage} disabled={view.dataFixed} choices={choices} hint={purpose ?? undefined}
+        onChange={(place) => {
+          secret.set("");
+          edit({ storage: place === "here" ? null : place === "own" ? own : { kind: "managed" } });
+        }}
+      />
+      <Help question="Where should the files be?">
+        <p><b>On the server</b> suits most teams. The disk has a fixed size, so start with more if you expect large files.</p>
+        {managed && <p><b>{managed}</b> has no size to choose, and suits many or large files. The server gets a key for this bucket alone.</p>}
+        <p><b>A storage of your own:</b> Anything that programs can use like Amazon S3. Make an empty bucket for {name} there, with a key that can read and write it.</p>
+        <p><b>This can't be changed after the deployment,</b> because the app does not move the files.</p>
+      </Help>
+      {storage?.kind === "own" && (
+        <Panel title="Your storage">
+          <Help question="Where do I find these?">
+            <p>Look for <b>S3</b> in the settings or help pages of your storage. It names an endpoint and a region, and lets you create an access key.</p>
+            <p><b>Amazon S3:</b> The endpoint has the region in it, such as https://s3.eu-west-1.amazonaws.com. Create the access key for a user that can only use this bucket.</p>
+            <p>Some products let browsers send files straight to the storage. The bucket then has to allow that for the address of {name} (a CORS rule).</p>
+          </Help>
+          <TextField
+            label="Endpoint" placeholder="https://s3.example.com" value={own.endpoint} error={errors.storageEndpoint} onChange={(endpoint) => change({ endpoint })}
+            hint="Without the name of the bucket."
+          />
+          <TextField label="Region" value={own.region} error={errors.storageRegion} hint="If your storage has none, leave us-east-1." onChange={(region) => change({ region })} />
+          <TextField label="Bucket" value={own.bucket} error={errors.storageBucket} onChange={(bucket) => change({ bucket })} />
+          <TextField label="Access key ID" value={own.accessKeyId} error={errors.storageAccessKeyId} onChange={(accessKeyId) => change({ accessKeyId })} />
+          <TextField
+            label="Secret access key" secret value={secret.value} error={secret.error} onChange={secret.set}
+            hint={secret.kept ? "A key is saved. Leave this empty to keep it." : undefined}
+          />
+        </Panel>
+      )}
+    </>
+  );
+}
+
+/** What the connect step asks for is enough for the server alone. */
+const AWS_POLICIES = { database: "AmazonRDSFullAccess", storage: "AmazonS3FullAccess and IAMFullAccess" };
+
+export function Data(props: SettingsProps) {
+  const { runner, view, form, options, saveLabel, back, onSave } = props;
+  const { database, storage } = view.about;
+  const waits = view.target !== "server" && !options.value;
+  const needs = [form.database?.kind === "managed" && AWS_POLICIES.database, form.storage?.kind === "managed" && AWS_POLICIES.storage].filter(Boolean).join(", ");
+  return (
+    <Page
+      title={`Choose where the ${[database && "database", storage && "files"].filter(Boolean).join(" and the ")} ${storage ? "are" : "is"}`} back={back}
+      lead={view.dataFixed ? undefined : "If you are not sure, keep the suggested choices. This can't be changed after the deployment."}
+      error={runner.error ?? options.error} errorAction={!runner.error && options.error ? { label: "Try again", onClick: options.retry } : undefined}
+      primary={{ label: saveLabel, onClick: () => onSave({ database: trimDatabase(form.database), storage: trimStorage(form.storage) }), disabled: runner.busy !== null || waits }}
+    >
+      {view.dataFixed && <Panel tone="note"><p>The place can't change any more, because the app does not move the data. Details such as a password or a size can.</p></Panel>}
+      {waits ? options.loading && <p className="muted" role="status">Loading the choices from your account…</p> : (
+        <>
+          {database && <DatabaseChoice {...props} />}
+          {storage && <StorageChoice {...props} />}
+          {view.target === "aws" && needs !== "" && !view.dataFixed && (
+            <Panel tone="note" title="Your AWS user needs more permissions">
+              <p>For what you chose, attach these policies to the user in IAM as well: <b>{needs}</b>. Otherwise the deployment stops part-way.</p>
+            </Panel>
+          )}
+        </>
+      )}
+    </Page>
+  );
+}

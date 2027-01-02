@@ -29,11 +29,12 @@ export const PLACES: Record<TargetId, Place> = {
   digitalocean: {
     name: "DigitalOcean",
     user: "root",
-    parts: ({ settings: { name, project }, outputs }) => [
+    parts: ({ settings: { name, project, database }, outputs }) => [
       { what: "Server (Droplet)", name, link: "https://cloud.digitalocean.com/droplets" },
       { what: "Data disk (volume)", name: `${name}-data`, link: "https://cloud.digitalocean.com/volumes" },
       { what: "Fixed address (reserved IP)", name: outputs?.publicIp ?? "none yet", link: "https://cloud.digitalocean.com/networking/reserved_ips" },
       { what: "Firewall", name, link: "https://cloud.digitalocean.com/networking/firewalls" },
+      ...(database?.kind === "managed" ? [{ what: "Database (managed PostgreSQL)", name: `${name}-db`, link: "https://cloud.digitalocean.com/databases" }] : []),
       { what: "Project", name: project?.name ?? "the default project of the account" },
     ],
     snapshot: {
@@ -53,7 +54,7 @@ export const PLACES: Record<TargetId, Place> = {
   aws: {
     name: "Amazon Web Services",
     user: "ubuntu",
-    parts({ settings: { name, region, project }, outputs }) {
+    parts({ settings: { name, region, project, database, storage }, outputs }) {
       const ec2 = (page: string): string => `https://console.aws.amazon.com/ec2/home?region=${q(region)}#${page}:`;
       return [
         { what: "Server (EC2 instance)", name, link: ec2("Instances") },
@@ -61,6 +62,11 @@ export const PLACES: Record<TargetId, Place> = {
         { what: "Fixed address (Elastic IP)", name: `${name}, ${outputs?.publicIp ?? "none yet"}`, link: ec2("Addresses") },
         { what: "Firewall (security group)", name: `${name}, its group name starts with ${name}-`, link: ec2("SecurityGroups") },
         { what: "Network (VPC)", name, link: `https://console.aws.amazon.com/vpcconsole/home?region=${q(region)}#vpcs:` },
+        ...(database?.kind === "managed" ? [{ what: "Database (RDS)", name: `${name.replace(/-+/g, "-")}-db`, link: `https://console.aws.amazon.com/rds/home?region=${q(region)}#databases:` }] : []),
+        ...(storage?.kind === "managed" ? [
+          { what: "Files (S3 bucket)", name: `its name starts with ${name.slice(0, 30).replace(/-$/, "")}-files-`, link: `https://s3.console.aws.amazon.com/s3/buckets?region=${q(region)}` },
+          { what: "The server's user for the files (IAM)", name: `${name}-files-${region}`, link: "https://console.aws.amazon.com/iam/home#/users" },
+        ] : []),
         ...(project ? [{ what: "Tag named Project", name: project.name }] : []),
       ];
     },

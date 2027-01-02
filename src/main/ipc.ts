@@ -1,7 +1,7 @@
 // The calls the renderer may make: one table of argument validators, used by the preload script (for
 // the method names) and by main (for the checks). Pure, because the preload script is sandboxed.
 import {
-  DNS_PROVIDER_IDS, ENVIRONMENTS, LINK_IDS, TARGET_IDS,
+  DATABASE_ENGINES, DNS_PROVIDER_IDS, ENVIRONMENTS, LINK_IDS, TARGET_IDS,
   type Credentials, type DeployerApi, type DnsCredentials, type DnsHost, type FieldErrors, type Result, type SettingsInput,
 } from "../shared/contract";
 import { APP_ORIGIN } from "./origin";
@@ -98,6 +98,8 @@ const dnsCredentials: Check<DnsCredentials> = any(
   obj({ provider: oneOf("porkbun"), apiKey: secret, secretKey: secret }),
 );
 const none: Check<null> = (v) => (v === null ? null : invalid());
+/** A Deployer from before the setting existed hands over settings without it. */
+const absent: Check<null> = (v) => (v === null || v === undefined ? null : invalid());
 const dnsHost: Check<DnsHost | null> = any(none, obj({ provider: dnsProvider, zone: obj({ id: str(300), name: str(253) }), proxied: bool }));
 
 const settings: Check<SettingsInput> = obj({
@@ -126,9 +128,19 @@ const settings: Check<SettingsInput> = obj({
     obj({ kind: oneOf("ses"), region: text, username: text, from: text, endpoint: optional(text) }),
     obj({ kind: oneOf("smtp"), host: text, port: num, security: oneOf("starttls", "tls"), username: text, from: text }),
   ),
+  database: any(
+    absent,
+    obj({ kind: oneOf("managed"), size: text }),
+    obj({ kind: oneOf("own"), engine: oneOf(...DATABASE_ENGINES), host: text, port: num, name: text, username: text, tls: bool }),
+  ),
+  storage: any(
+    absent,
+    obj({ kind: oneOf("managed") }),
+    obj({ kind: oneOf("own"), endpoint: text, region: text, bucket: text, accessKeyId: text }),
+  ),
   clientSecret: optional(secret),
-  // One more than a product may ask: the password for email.
-  secretAnswers: optional(record(21, question, text)),
+  // More than a product may ask: the passwords for email, the database and the storage.
+  secretAnswers: optional(record(23, question, text)),
 });
 
 /** Settings from another Deployer, checked like the ones from a form. Throws when they are not settings. */

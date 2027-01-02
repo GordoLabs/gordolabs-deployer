@@ -8,7 +8,7 @@ import KNOWN from "../../src/move/known-templates.json";
 import { readParcel, type Parcel } from "../../src/move/parcel";
 import { TARGET_IDS } from "../../src/shared/contract";
 import { DeployError } from "../../src/shared/internal";
-import { record, TRACKER } from "../main/fakes";
+import { input, record, TRACKER } from "../main/fakes";
 import { deployed, PROVIDER, realStore, state } from "./helpers";
 
 let dir: string;
@@ -52,6 +52,20 @@ it("keeps a source of its own, and takes an app that does not know of one", () =
   expect(readParcel(changed((p) => { p.record.ownSource = true; })).record.ownSource).toBe(true);
   expect(readParcel(changed((p) => { delete p.record.ownSource; })).record.ownSource).toBe(false);
   refused(changed((p) => { p.record.ownSource = "yes"; }));
+});
+
+it("takes the password of a database at AWS, which Terraform keeps itself, and the settings of both", async () => {
+  const database = { kind: "managed" as const, size: "db.t4g.small" };
+  const own = record({ target: "aws", settings: input({ database, storage: { kind: "managed" } }) });
+  const { templates } = await (await deployed(join(dir, "aws-data"), own)).pack("one");
+  const both = JSON.stringify({ version: 4, resources: ['provider["registry.terraform.io/hashicorp/aws"]', 'provider["terraform.io/builtin/terraform"]'].map((provider) => ({ provider })) });
+  const read = readParcel(JSON.stringify({ ...parcel, record: own, files: { ...parcel.files, templates, state: both } }));
+  expect(read.record.settings).toMatchObject({ database, storage: { kind: "managed" } });
+  refused(changed((p) => { p.files.state = both; }));
+});
+
+it("takes settings from a Deployer that knows no database", () => {
+  expect(readParcel(changed((p) => { delete p.record.settings.database; delete p.record.settings.storage; })).record.settings).toMatchObject({ database: null, storage: null });
 });
 
 it.each(TARGET_IDS)("packs a configuration for %s that is known", async (target) => {

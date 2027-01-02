@@ -42,6 +42,25 @@ variable "product" {
     port    = number
     prepare = string
     secrets = list(string)
+    overlay = optional(string, "")
+  })
+  default = null
+}
+
+variable "database" {
+  description = "A PostgreSQL database in Amazon RDS to make for the product: the PostgreSQL version, the size, and the product's settings for it, with placeholders such as {host}. Null makes none."
+  type = object({
+    version = string
+    size    = string
+    env     = map(string)
+  })
+  default = null
+}
+
+variable "storage" {
+  description = "An S3 bucket to make for the product's files: the product's settings for it, with placeholders such as {bucket}. Null makes none."
+  type = object({
+    env = map(string)
   })
   default = null
 }

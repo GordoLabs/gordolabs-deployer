@@ -51,14 +51,16 @@ is created until you delete it. The app shows a monthly price when the provider 
 4. **Server.** Region, size and disk. A server you already have skips this step. The app builds the
    product on the server, which needs at least 2 GB of memory, and more for some products. It suggests 4 GB: choose
    less to save money on a test server or for a small team.
-5. **Sign-in.** What the product offers: email and password, your own identity provider (OpenID Connect), or
+5. **Data.** Only for a product that leaves the choice: where its database and its files are. See
+   [Keeping the data somewhere else](#keeping-the-data-somewhere-else).
+6. **Sign-in.** What the product offers: email and password, your own identity provider (OpenID Connect), or
    [WorkOS](https://workos.com/docs/authkit/users-organizations). For WorkOS, the app adds the server's redirect addresses to your WorkOS
    environment when you deploy. It never removes one, also not when you change the address or delete the server.
    Here you also choose how the server sends email; see [Sending email](#sending-email).
-6. **Review.** What will be created, changed or removed. No server has been created or changed up to here,
+7. **Review.** What will be created, changed or removed. No server has been created or changed up to here,
    and none is until you agree.
-7. **Deploy.** The app creates the server.
-8. **Finish.** If DNS is yours to set, the app shows the address to put in the A record. Then it waits for the
+8. **Deploy.** The app creates the server.
+9. **Finish.** If DNS is yours to set, the app shows the address to put in the A record. Then it waits for the
    installation and the certificate, which takes several minutes, and opens the page where you create the
    owner account.
 
@@ -75,7 +77,8 @@ taken out first. Each step keeps its newest 200 lines, and only while the app is
 Later, the same window can change the settings, open or close SSH on a cloud server, update the server to the
 newest version in [the repository you chose](#choosing-where-a-product-comes-from), [switch it to another repository or branch](#another-repository-or-branch-for-one-server), or delete it. Deleting removes the product's data too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with that data in it, and charges for it until you
-delete it in the AWS console. On a server you already have, the app stops the product and leaves its data where it is.
+delete it in the AWS console. A database and a bucket that the app made in your cloud account are deleted as well, and AWS keeps a last
+snapshot of the database too. A database or storage of your own stays as it is. On a server you already have, the app stops the product and leaves its data where it is.
 
 ### Sending email
 
@@ -97,6 +100,31 @@ If the product does not work without email, the app asks for a mail service befo
 
 To add email to a server that runs, update it first, then change its settings. The app does not test the details: do
 something in the product that sends an email, such as asking for a password link, to see whether it arrives. If none comes, the server's log says why.
+
+### Keeping the data somewhere else
+
+A product keeps its data on its own server, unless you choose something else. That is enough for most teams. Some products can also
+use a database, or storage for files, that is somewhere else. Setup then has a **Data** step with these choices:
+
+| | Database | Files |
+|---|---|---|
+| **On the server** | The product's own, on the data disk | On the data disk |
+| **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
+| **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
+| **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
+
+- **Choose before you deploy.** The app does not move data, so the place can't be changed afterwards. To move, set up a new deployment and
+  bring the data over the way the product offers. Passwords, sizes and the address of a database of your own can change later.
+- **What the app makes costs extra** every month. The price in the plan is for the server only.
+- **Only the server gets in.** The database takes connections from the server alone, over the private network, and the key for the bucket opens
+  nothing else. The app makes up the passwords. They are in its records and on the server.
+- **Backups.** DigitalOcean and Amazon RDS back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
+  deployment's page in the [documentation](#documentation-for-your-team) says where each part is and how to back it up.
+- **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, and `AmazonS3FullAccess`
+  and `IAMFullAccess` for the bucket, to the user the app connects with. The free plan of an AWS account does not allow a database with these backups.
+- **A database of your own** has to let the server in. Create an empty database, and a user that may create tables in it. The server's address is
+  only known once it exists, so the first installation may fail until you let it in: then choose **Try again**. A server at DigitalOcean connects from
+  another address than its fixed one. Use the private network there.
 
 ### Dev, staging and production
 

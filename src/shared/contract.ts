@@ -48,6 +48,10 @@ export interface ProductInfo {
   questions: Question[];
   /** It can send email (DeploymentSettings.email); null when it can't. `required`: it does not work without. `purpose`: what it sends. */
   email: { required: boolean; purpose: string | null } | null;
+  /** Its database can be somewhere else than on its server (DeploymentSettings.database); null when it can't. */
+  database: { engines: DatabaseEngine[] } | null;
+  /** So can its files (DeploymentSettings.storage). `purpose`: what they are. */
+  storage: { purpose: string | null } | null;
   /** The folder on the server that holds everything worth a backup. */
   dataFolder: string;
 }
@@ -146,6 +150,8 @@ export interface TargetOptions {
    * target has none.
    */
   projects: { choices: Choice[]; usual: Choice | null; problem?: UserError } | null;
+  /** The sizes of a managed database in the region. Empty where the app can't make one. */
+  databases: Choice[];
   /** Problems worth showing that do not stop the user (such as "could not list DNS zones"). */
   notices: string[];
 }
@@ -173,6 +179,23 @@ export type EmailSettings =
   | { kind: "smtp"; host: string; port: number; security: "starttls" | "tls"; username: string; from: string };
 /** Among the secret answers. No product that can send email may have a question with this id. */
 export const EMAIL_PASSWORD = "emailPassword";
+
+export const DATABASE_ENGINES = ["postgres", "mysql", "mongodb"] as const;
+export type DatabaseEngine = (typeof DATABASE_ENGINES)[number];
+/** A database that is not on the product's server. The password travels as the secret answer DATABASE_PASSWORD. */
+export type DatabaseSettings =
+  /** A PostgreSQL that the app has the cloud make and run, in the account and region of the server. `size`: a TargetOptions.databases value. */
+  | { kind: "managed"; size: string }
+  | { kind: "own"; engine: DatabaseEngine; host: string; port: number; name: string; username: string; tls: boolean };
+/** Object storage for files, with the S3 interface. The secret access key travels as the secret answer STORAGE_SECRET. */
+export type StorageSettings =
+  /** A bucket that the app makes in the account and region of the server. */
+  | { kind: "managed" }
+  /** `endpoint`: such as "https://s3.example.com". */
+  | { kind: "own"; endpoint: string; region: string; bucket: string; accessKeyId: string };
+/** Among the secret answers, as EMAIL_PASSWORD. */
+export const DATABASE_PASSWORD = "databasePassword";
+export const STORAGE_SECRET = "storageSecret";
 
 /** Groups the resources in the account: a project at DigitalOcean, a Project tag at AWS. */
 export interface ProjectSettings {
@@ -213,6 +236,9 @@ export interface DeploymentSettings {
   answers: Record<string, string>;
   /** null: the product sends no email. */
   email: EmailSettings | null;
+  /** null: on the product's server. What is chosen here stays, because nothing moves the data. */
+  database: DatabaseSettings | null;
+  storage: StorageSettings | null;
 }
 
 /**
@@ -227,7 +253,7 @@ export interface SettingsInput extends DeploymentSettings {
 /** Among the FieldErrors of switchSource(): the version may not read the data, so it needs a yes. */
 export const OLDER_FIELD = "older";
 
-/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailEndpoint" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom") to message. */
+/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailEndpoint" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom" | "databaseHost" | "databasePort" | "databaseName" | "databaseUsername" | "databaseSize" | "storageEndpoint" | "storageRegion" | "storageBucket" | "storageAccessKeyId") to message. */
 export type FieldErrors = Record<string, string>;
 
 export interface UserError {
@@ -427,6 +453,8 @@ export interface DeploymentView {
   canDiscard: boolean;
   /** The documents disk can no longer be changed. */
   diskFixed: boolean;
+  /** Nor can the place of the database and the files. */
+  dataFixed: boolean;
   /** Clouds only: SSH is reachable from the user's address. */
   sshOpen: boolean;
   /** Null when the site does not go through Cloudflare's proxy, or its firewall is not the app's. */
@@ -537,7 +565,7 @@ export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
   "gcp-compute-api", "gcp-pricing", "deployment-guide", "deployer-security",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
-  "ses-guide", "ses-identities", "ses-smtp", "ses-account",
+  "ses-guide", "ses-identities", "ses-smtp", "ses-account", "do-database-pricing", "aws-database-pricing",
 ] as const;
 export type LinkId = (typeof LINK_IDS)[number];
 

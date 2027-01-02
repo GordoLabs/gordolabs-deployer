@@ -3,6 +3,7 @@ import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, Li
 import { Rail, type Work } from "./rail";
 import { AiToolsPage } from "./screens/ai-tools";
 import { Connect } from "./screens/connect";
+import { Data } from "./screens/data";
 import { Documentation } from "./screens/documentation";
 import { Arrivals, HERE, MoveDialog, Moved } from "./screens/move";
 import { People, type ServerSession } from "./screens/people";
@@ -333,7 +334,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
   }, [onStatus, underWay, onSeen, id]);
   const connected = view.credentials !== "missing";
   const options = useOptions(
-    api, id, target !== "server" && connected && !working && ["address", "server", "signin", "review"].includes(screen),
+    api, id, target !== "server" && connected && !working && ["address", "server", "data", "signin", "review"].includes(screen),
     edits.region ?? view.settings.region, connection,
   );
   const form = useMemo(() => mergeSettings(view, edits, options.value), [view, edits, options.value]);
@@ -348,7 +349,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
     setVisit(next);
   };
   const leave = (step: ConfigStep) => {
-    const next = neighbour(target, step, 1);
+    const next = neighbour(view, step, 1);
     go(visit?.then !== undefined ? visit.then : next && { step: next });
   };
   const connectFirst = (then: Visit | null) => go({ step: "connect", then });
@@ -359,7 +360,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
 
   /** Shows field errors on the step that owns them. */
   const showErrors = (fields: FieldErrors, error: UserError, then: Visit | null = { step: "review" }) => {
-    const { step, unknown } = sortErrors(target, fields);
+    const { step, unknown } = sortErrors(view, fields);
     if (unknown.length > 0) setError({ ...error, hint: unknown.join(" ") });
     setErrors(fields);
     if (step && step !== screen) setVisit({ step, then });
@@ -390,9 +391,9 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
       return;
     }
     if (!result.fields) return;
-    const { step: owner, unknown } = sortErrors(target, result.fields);
+    const { step: owner, unknown } = sortErrors(view, result.fields);
     // On the way through setup, a later step's blanks are not this step's problem.
-    if (owner && unknown.length === 0 && isBefore(target, step, owner) && visit?.then === undefined) leave(step);
+    if (owner && unknown.length === 0 && isBefore(view, step, owner) && visit?.then === undefined) leave(step);
     else showErrors(result.fields, result.error);
   };
 
@@ -424,7 +425,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
   const canOpen = (step: StepId) => {
     if (runner.busy !== null || working || step === "deploy" || step === "finish") return false;
     if (step === "where" && view.hasResources) return false;
-    const steps = stepsFor(target);
+    const steps = stepsFor(target, view.about);
     return current === null || steps.indexOf(current) > steps.indexOf(step);
   };
 
@@ -433,7 +434,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
       const { then } = visit;
       return { label: "Cancel", onClick: () => { setErrors({}); go(then); } };
     }
-    const before = neighbour(target, step, -1);
+    const before = neighbour(view, step, -1);
     if (!before) return { label: "Back", onClick: onHome };
     if (before === "where" && view.hasResources) return undefined;
     return { label: "Back", onClick: () => { setError(null); setErrors({}); setVisit({ step: before }); } };
@@ -465,6 +466,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
       case "connect": return <Connect {...shared} info={info} back={previous("connect")} onDone={() => { setConnection((n) => n + 1); leave("connect"); }} />;
       case "address": return <Address {...settings("address")} info={info} />;
       case "server": return <Server {...settings("server")} onConnect={() => connectFirst({ step: "server", ...(visit?.then !== undefined ? { then: visit.then } : {}) })} />;
+      case "data": return <Data {...settings("data")} />;
       case "signin": return <SignIn {...settings("signin")} source={source} />;
       case "review":
         return (

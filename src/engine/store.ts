@@ -117,6 +117,8 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
         allowedNetworks: saved.settings.allowedNetworks ?? [],
         answers: saved.settings.answers ?? {},
         email: saved.settings.email ?? null,
+        database: saved.settings.database ?? null,
+        storage: saved.settings.storage ?? null,
       },
       webLimit: saved.webLimit ?? [],
       webSelf: saved.webSelf ?? "",

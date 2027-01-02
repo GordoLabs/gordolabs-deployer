@@ -1,7 +1,7 @@
 // The settings checks. They mirror terraform/modules/bootstrap/variables.tf and the server's
 // own reading of the oidc and workos settings (src/auth/auth-config.ts): a value either one refuses
 // would otherwise fail only after the machine has been paid for.
-import { answerField, EMAIL_PASSWORD, type EmailSettings, type FieldErrors, type SettingsInput } from "../shared/contract";
+import { answerField, DATABASE_PASSWORD, EMAIL_PASSWORD, STORAGE_SECRET, type DatabaseSettings, type EmailSettings, type FieldErrors, type SettingsInput, type StorageSettings } from "../shared/contract";
 import { isMailManager, SES_REGIONS } from "../shared/email";
 import { envFor, productOf } from "../products";
 import type { DeploymentRecord } from "../shared/internal";
@@ -104,6 +104,49 @@ function emailErrors(email: EmailSettings, password: string | undefined): Record
   };
 }
 
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
+/** What a user name, a database or a key may be: one word that the server's env file takes. */
+const wordError = (value: string, missing: string): string | null =>
+  value === "" ? missing : /\s/.test(value) || CONTROL.test(value) || value.length > 255 ? "Use at most 255 characters, without spaces." : envError(value);
+/** From inside a container, this leads to the container. */
+const isLocal = (host: string): boolean => /^(localhost|127(\.\d+){3}|0\.0\.0\.0)$/i.test(host);
+const LOCAL = "This leads to the product itself. Enter a name or an address that the server reaches the other one at.";
+
+function databaseErrors(database: DatabaseSettings, password: string | undefined): Record<string, string | null> {
+  if (database.kind === "managed") return { databaseSize: SLUG.test(database.size) ? null : "Choose a size for the database." };
+  const { host, port, name, username } = database;
+  return {
+    databaseHost: !HOST.test(host) || host.length > 253 ? "Enter only the server's name or address, such as db.example.com or 10.0.0.5." : isLocal(host) ? LOCAL : null,
+    databasePort: Number.isInteger(port) && port >= 1 && port <= 65535 ? null : "Enter a port from 1 to 65535.",
+    databaseName: name !== "" && !/^[A-Za-z0-9_-]{1,63}$/.test(name) ? "Use only letters, digits, dashes and underscores." : name === "" ? "Enter the name of the database." : null,
+    databaseUsername: wordError(username, "Enter the user name that the product signs in to the database with."),
+    [answerField(DATABASE_PASSWORD)]: password ? wordError(password, "") : null,
+  };
+}
+
+function endpointError(endpoint: string): string | null {
+  const message = "Enter the address of the storage, such as https://s3.example.com, with nothing after it.";
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return message;
+  }
+  if (!/^https?:$/.test(url.protocol) || url.origin !== endpoint || !HOST.test(url.hostname)) return message;
+  return isLocal(url.hostname) ? LOCAL : null;
+}
+
+function storageErrors(storage: StorageSettings, secret: string | undefined): Record<string, string | null> {
+  if (storage.kind === "managed") return {};
+  return {
+    storageEndpoint: endpointError(storage.endpoint),
+    storageRegion: SLUG.test(storage.region) ? null : "Enter the region, such as us-east-1.",
+    storageBucket: /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(storage.bucket) ? null : "Enter the name of the bucket: 3 to 63 small letters, digits, dots and dashes.",
+    storageAccessKeyId: wordError(storage.accessKeyId, "Enter the access key ID."),
+    [answerField(STORAGE_SECRET)]: secret ? wordError(secret, "") : null,
+  };
+}
+
 /** Drops the fields with nothing wrong. */
 function collect(checks: Record<string, string | null>): FieldErrors {
   return Object.fromEntries(Object.entries(checks).filter((e): e is [string, string] => e[1] !== null));
@@ -116,6 +159,8 @@ export function validateShared(s: SettingsInput): FieldErrors {
   const workos = signIn.kind === "workos";
   return collect({
     ...(s.email ? emailErrors(s.email, s.secretAnswers?.[EMAIL_PASSWORD]) : {}),
+    ...(s.database ? databaseErrors(s.database, s.secretAnswers?.[DATABASE_PASSWORD]) : {}),
+    ...(s.storage ? storageErrors(s.storage, s.secretAnswers?.[STORAGE_SECRET]) : {}),
     domain: domainError(s.domain),
     // Two owners of one record would undo each other.
     dnsHost: s.dnsHost && s.dnsZone
