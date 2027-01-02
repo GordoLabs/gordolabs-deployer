@@ -4,8 +4,9 @@ import { DEPLOYER_BRANCH, DEPLOYER_REPOSITORY } from "../shared/release";
 import { answerField, OLDER_FIELD } from "../shared/contract";
 import type {
   AppInfo, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
-  Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, UserError,
+  Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, Usage, UserError,
 } from "../shared/contract";
+import { startingWith } from "../shared/suggest";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
 import type { AiTools, Arrival, Me, Updates } from "../shared/server-contract";
@@ -65,7 +66,7 @@ const fail = (title: string, hint: string, fields?: FieldErrors): Result<never> 
 const done: Result<null> = { ok: true, value: null };
 
 const size = (value: string, cpu: number, gb: number, monthlyUsd?: number): Choice => ({
-  value, label: `${gb} GB memory`, detail: `${cpu} vCPU`, memoryMb: gb * 1024,
+  value, label: `${gb} GB memory`, detail: `${cpu} vCPU`, memoryMb: gb * 1024, vcpus: cpu,
   ...(monthlyUsd === undefined ? {} : { monthlyUsd }),
 });
 
@@ -84,10 +85,10 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         ],
         sizes: [
           size("s-1vcpu-2gb", 1, 2, 12), size("s-2vcpu-4gb", 2, 4, 24), size("s-4vcpu-8gb", 4, 8, 48),
-          size("s-8vcpu-16gb", 8, 16, 96),
+          size("s-8vcpu-16gb", 8, 16, 96), size("s-8vcpu-32gb-amd", 8, 32, 168),
         ],
         dnsZones: zones,
-        databases: [size("db-s-1vcpu-1gb", 1, 1), size("db-s-2vcpu-4gb", 2, 4)],
+        databases: [size("db-s-1vcpu-1gb", 1, 1), size("db-s-2vcpu-4gb", 2, 4), size("db-s-4vcpu-8gb", 4, 8)],
         defaults: { region: "nyc3", zone: "", size: "s-2vcpu-4gb" },
         projects: { choices: [{ value: "p-docs", label: "Docs" }, { value: "p-first", label: "first-project" }], usual: { value: "p-first", label: "first-project" } },
       };
@@ -97,9 +98,9 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         regions: [
           { value: "us-east-1", label: "N. Virginia (us-east-1)" }, { value: "eu-west-1", label: "Ireland (eu-west-1)" },
         ],
-        sizes: [size("t3.small", 2, 2), size("t3.medium", 2, 4), size("t3.large", 2, 8)],
+        sizes: [size("t3.small", 2, 2), size("t3.medium", 2, 4), size("t3.large", 2, 8), size("t3.xlarge", 4, 16), size("m6i.2xlarge", 8, 32)],
         dnsZones: zones.map((z, i) => ({ value: `Z0EXAMPLE${i}`, label: z.label })),
-        databases: [size("db.t4g.micro", 2, 1), size("db.t4g.small", 2, 2)],
+        databases: [size("db.t4g.micro", 2, 1), size("db.t4g.small", 2, 2), size("db.t4g.medium", 2, 4), size("db.t4g.large", 2, 8)],
         defaults: { region: "us-east-1", zone: "", size: "t3.medium" },
         projects: { choices: [{ value: "Website", label: "Website" }], usual: null },
       };
@@ -187,7 +188,7 @@ const BLANK: DeploymentSettings = {
 
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
-    id: "d1", environment: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
+    id: "d1", environment: null, usage: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false,
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
@@ -195,6 +196,9 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
+
+const startOf = (target: TargetId, product: string, usage: Usage | undefined): DeploymentSettings =>
+  (usage ? { ...BLANK, ...startingWith(usage, INFO.get(product)!, target) } : BLANK);
 
 const settled: Partial<DeploymentView> = {
   settings: { ...BLANK, domain: "docs.example.com", region: "nyc3", size: "s-2vcpu-4gb" },
@@ -604,13 +608,13 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       removed.add(listener);
       return () => void removed.delete(listener);
     },
-    async create(target, product = "draftmesh", environment, input) {
+    async create(target, product = "draftmesh", environment, input, usage) {
       const common = product === "draftmesh" ? source : addedSource(product);
       if (input) await pause();
       const problem = input && unreadable(input);
       if (problem) return problem;
       const { repository, branch } = input ?? common;
-      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, repository, branch, ownSource: input ? ownOf(common, input) : null });
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: startOf(target, product, usage), repository, branch, ownSource: input ? ownOf(common, input) : null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },

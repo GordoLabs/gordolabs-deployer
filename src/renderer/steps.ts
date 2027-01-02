@@ -4,6 +4,8 @@ import type {
   Choice, DeploymentSettings, DeploymentView, DnsZone, FieldErrors, ProductInfo, SettingsInput, TargetId, TargetOptions,
 } from "../shared/contract";
 
+import { pickSize, suggest, type Suggestion } from "../shared/suggest";
+
 export type ConfigStep = "where" | "connect" | "address" | "server" | "data" | "signin" | "review";
 export type StepId = ConfigStep | "deploy" | "finish";
 
@@ -219,6 +221,10 @@ export function usableSizes(sizes: Choice[], image: DeploymentSettings["image"],
   return sizes.filter((s) => s.memoryMb === undefined || s.memoryMb >= memoryGb * 1000);
 }
 
+/** What the answers about the use lead to. null: not said, or the server exists, which has its own settings. */
+export const suggestionFor = ({ usage, about, target, hasResources }: DeploymentView): Suggestion | null =>
+  (usage && !hasResources ? suggest(usage, about, target) : null);
+
 /** Saved settings, then this session's unsaved edits, with blanks filled from the provider's defaults. */
 export function mergeSettings(
   view: DeploymentView, edits: Partial<SettingsInput>, options: TargetOptions | null,
@@ -235,17 +241,20 @@ export function mergeSettings(
   if (project?.id && !view.hasResources && options.projects && !options.projects.problem && !options.projects.choices.some((c) => c.value === project.id)) merged.project = null;
   merged.region = pick(merged.region, options.regions, defaults.region);
   merged.zone = options.zones.length > 0 ? pick(merged.zone, options.zones, defaults.zone) : merged.zone;
+  const suggested = suggestionFor(view);
   const sizes = usableSizes(options.sizes, merged.image, view.about.memoryGb);
   merged.size = sizes.some((s) => s.value === merged.size) || (view.hasResources && merged.size === view.settings.size && merged.size !== "")
     ? merged.size
-    : pick("", sizes, defaults.size);
+    : suggested ? pickSize(sizes, suggested) ?? defaults.size : pick("", sizes, defaults.size);
   // Another region can have other sizes, and the step may not be seen again.
   const { database } = merged;
-  if (database?.kind === "managed" && !view.hasResources && options.databases[0] && !options.databases.some((c) => c.value === database.size)) {
-    merged.database = { ...database, size: options.databases[0].value };
+  if (database?.kind === "managed" && !view.hasResources && !options.databases.some((c) => c.value === database.size)) {
+    const size = pickSize(options.databases, { memoryGb: suggested?.databaseMemoryGb ?? 0 });
+    // One that was only suggested gives way where there is none.
+    if (size !== undefined || database.size === "") merged.database = size === undefined ? null : { ...database, size };
   }
   if (database?.kind === "machine" && !sizes.some((c) => c.value === database.size) && !view.hasResources) {
-    merged.database = { ...database, size: pick("", sizes, defaults.size) };
+    merged.database = { ...database, size: (suggested && pickSize(sizes, { memoryGb: suggested.databaseMemoryGb })) ?? pick("", sizes, defaults.size) };
   }
   return merged;
 }

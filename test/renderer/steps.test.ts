@@ -47,6 +47,17 @@ describe("steps", () => {
     expect(mergeSettings(fakeView({ settings }), {}, options).database).toEqual(settings.database);
   });
 
+  it("takes the size that suits the answers about the use, until the user picks one", () => {
+    const usage = { people: "team", agents: "many", loss: "critical", files: "few", has: "none" } as const;
+    const size = (value: string, memoryMb: number, steady?: boolean) => ({ value, label: value, memoryMb, ...(steady ? { steady } : {}) });
+    const offered = { ...options, sizes: [size("s", 2048), size("m", 4096), size("l", 8192), size("steady", 8192, true)] };
+    const settings = { ...fakeView().settings, database: { kind: "managed" as const, size: "" } };
+    expect(mergeSettings(fakeView({ usage, settings }), {}, offered).size).toBe("steady");
+    expect(mergeSettings(fakeView({ usage, settings }), { size: "s" }, offered).size).toBe("s");
+    // The region has no managed database.
+    expect(mergeSettings(fakeView({ usage, settings }), {}, offered).database).toBeNull();
+  });
+
   it("lets the snapshot's stage decide, and ignores a visit while the app is at work", () => {
     const visit = { step: "address" } as const;
     const at = (stage: Stage, v: Parameters<typeof screenFor>[1] = visit) => screenFor(fakeView({ stage }), v);

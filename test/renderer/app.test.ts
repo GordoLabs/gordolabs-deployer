@@ -130,6 +130,7 @@ describe("setting up on DigitalOcean", () => {
     await heading("What do you want to set up?");
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "DraftMesh" }).checked).toBe(true);
     await press("Continue");
+    await press("Skip the questions");
     await heading("Where should DraftMesh run?");
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "DigitalOcean" }).checked).toBe(true);
     await press("Continue");
@@ -1503,14 +1504,19 @@ describe("another product", () => {
     expect(await screen.findByText("Add a product here")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Issue tracker source" })).toBeNull();
     await press("Set up Issue tracker");
+    await press("Skip the questions");
     await heading("Where should Issue tracker run?");
     expect(called(api, "addProduct")).toEqual([[{ repository: "https://github.com/GordoLabs/issue-tracker", branch: "main" }]]);
+    await press("Back");
+    await heading("How will you use Issue tracker?");
     await press("Back");
     await press("Get started");
     await user.click(await screen.findByRole("radio", { name: "Issue tracker" }));
     await press("Continue");
+    await press("Skip the questions");
     await heading("Where should Issue tracker run?");
     expect(called(api, "addProduct")).toHaveLength(1);
+    await press("Back");
     await press("Back");
     await press("Products");
     await screen.findByRole("button", { name: "Issue tracker source" });
@@ -1523,6 +1529,7 @@ describe("another product", () => {
     await press("Add a product");
     await user.type(await screen.findByLabelText("Repository"), "example-org/tracker");
     await press("Add");
+    await press("Skip the questions");
     await heading("Where should Example Tracker run?");
   });
 
@@ -1558,6 +1565,7 @@ describe("another product", () => {
     await heading("What do you want to set up?");
     await user.click(screen.getByRole("radio", { name: "Example Tracker" }));
     await press("Continue");
+    await press("Skip the questions");
     await heading("Where should Example Tracker run?");
     await press("Continue");
     await heading("Connect your DigitalOcean account");
@@ -1808,6 +1816,7 @@ describe("dev, staging and production", () => {
     await press("Get started");
     await heading("What do you want to set up?");
     await press("Continue");
+    await press("Skip the questions");
     await user.selectOptions(await screen.findByRole("combobox", { name: "What is it for?" }), "Staging");
     await press("Continue");
     await heading("Connect your DigitalOcean account");
@@ -1871,6 +1880,7 @@ describe("another repository or branch for a new server", () => {
     await press("Get started");
     await user.click(await screen.findByRole("radio", { name: "Example Tracker" }));
     await press("Continue");
+    await press("Skip the questions");
     await user.click(await screen.findByRole("radio", { name: /Another repository or branch/ }));
     expect(wording()).not.toMatch(BANNED);
     await fill("Repository", "team/fork");
@@ -2252,5 +2262,84 @@ describe("moving a deployment to a Deployer server", () => {
     await press("Connect");
     await heading("Connect your DigitalOcean account");
     expect(called(api, "replaceKey")).toEqual([]);
+  });
+});
+
+describe("the questions about the use", () => {
+  const answer = async (name: string | RegExp) => user.click(await screen.findByRole("radio", { name }));
+  const checked = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("radio", { name }).checked;
+  const begin = async (product: string) => {
+    await press("Get started");
+    await answer(product);
+    await press("Continue");
+    await heading(/^How will you use/);
+  };
+
+  it("lead one person to the smallest server, and the draft keeps the answers", async () => {
+    const api = open();
+    await begin("DraftMesh");
+    await answer("Just me");
+    await press("Suggest a setup");
+    expect(screen.getAllByText("Choose the answer that comes closest.")).toHaveLength(4);
+    for (const name of ["No", "It would not matter", "Mostly text", "None of these"]) await answer(name);
+    await press("Suggest a setup");
+    await heading("Where should DraftMesh run?");
+    expect(screen.getByText("2 GB of memory")).toBeTruthy();
+    expect(checked("DigitalOcean")).toBe(true);
+    expect(wording()).not.toMatch(BANNED);
+    await press("Change your answers");
+    await heading("How will you use DraftMesh?");
+    expect(checked("Just me")).toBe(true);
+    await press("Suggest a setup");
+    await press("Continue");
+    await heading("Connect your DigitalOcean account");
+    const usage = { people: "one", agents: "none", loss: "trial", files: "few", has: "none" };
+    expect(called(api, "create")).toEqual([["digitalocean", "draftmesh", undefined, undefined, usage]]);
+    // At another place, the same answers count.
+    await press("Back");
+    await answer("Amazon Web Services");
+    await press("Continue");
+    await heading(/Connect your AWS account/);
+    expect(called(api, "create").at(-1)).toEqual(["aws", "draftmesh", undefined, undefined, usage]);
+  });
+
+  it("are not asked for a Deployer server", async () => {
+    open();
+    await press("Set up a Deployer server");
+    await heading("Where should the Deployer run?");
+  });
+
+  it("are filled in with what was said about another product", async () => {
+    const usage = { people: "team", agents: "many", loss: "critical", files: "few", has: "aws" } as const;
+    open({ deployments: [fakeView({ usage })] });
+    await press("Set up another server");
+    await press("Continue");
+    await screen.findByText(/These are your answers from last time/);
+    expect(checked("A team or a small business")).toBe(true);
+    await press("Suggest a setup");
+    expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Amazon Web Services" })).checked).toBe(true);
+  });
+
+  it("decide the size and the place of the data, which can still be changed", async () => {
+    const usage = { people: "company", agents: "none", loss: "critical", files: "many", has: "aws" } as const;
+    const draft = preview("library-draft");
+    const api = await openView({
+      ...draft, usage, settings: { ...draft.settings, size: "", diskGb: 50, database: { kind: "managed", size: "" }, storage: { kind: "managed" } },
+    });
+    await heading("Choose the server");
+    expect((await screen.findByRole<HTMLInputElement>("radio", { name: "16 GB memory" })).checked).toBe(true);
+    await press("Continue");
+    await heading("Choose where the database and the files are");
+    expect(checked("Amazon RDS for PostgreSQL")).toBe(true);
+    expect(checked("4 GB memory")).toBe(true);
+    expect(checked("Amazon S3")).toBe(true);
+    await user.click(screen.getAllByRole("radio", { name: "On the server" })[0]!);
+    await press("Continue");
+    expect((called(api, "saveSettings").at(-1)![1] as SettingsInput).database).toBeNull();
+    // What was chosen stays.
+    await heading(/^Set up /);
+    await press("Back");
+    await heading("Choose where the database and the files are");
+    expect(screen.getAllByRole<HTMLInputElement>("radio", { name: "On the server" })[0]!.checked).toBe(true);
   });
 });
