@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { DNS_NAMES, type DeployerApi, type DeploymentView, type PlanReview, type TargetOptions } from "../../shared/contract";
 import { when } from "./people";
 import { ENGINES, MANAGED_DATABASE, MANAGED_STORAGE } from "../../shared/data-services";
-import { hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
+import { DATABASE_PRICING, hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
 import { shortRepository } from "./source";
 import { Button, CopyRow, Help, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
 
@@ -163,7 +163,7 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
             These are paid resources in your {TARGETS[view.target].account}. {TARGETS[view.target].name} bills you for them until you delete them.
             {review.monthlyUsd !== null && ` This price is for the server only: the data disk, ${extra}taxes and extra traffic are not included.`}
           </p>
-          {database?.kind === "managed" && <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : view.target === "azure" ? "azure-database-pricing" : "do-database-pricing"} runner={runner}>See the prices of databases</LinkButton>}
+          {database?.kind === "managed" && <LinkButton api={api} link={DATABASE_PRICING[view.target]!} runner={runner}>See the prices of databases</LinkButton>}
           {review.monthlyUsd === null && pricing && <LinkButton api={api} link={pricing} runner={runner}>See the prices</LinkButton>}
         </Panel>
       )}

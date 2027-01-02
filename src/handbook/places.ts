@@ -135,7 +135,7 @@ export const PLACES: Record<TargetId, Place> = {
   gcp: {
     name: "Google Cloud",
     user: "draftmesh",
-    parts({ settings: { name, database }, accountId, outputs, sshCidr, webLimit }) {
+    parts({ settings: { name, database, storage }, accountId, outputs, sshCidr, webLimit }) {
       const at = (page: string): string => `https://console.cloud.google.com/${page}${accountId ? `?project=${q(accountId)}` : ""}`;
       const rules = [`${name}-web`, ...(webLimit.length > 0 ? [`${name}-deny-web`] : []), ...(sshCidr ? [`${name}-ssh`] : []), `${name}-deny-ssh`];
       return [
@@ -146,6 +146,15 @@ export const PLACES: Record<TargetId, Place> = {
           { what: "Data server (VM instance)", name: `${name}-db`, link: at("compute/instances") },
           { what: "Disk of the database", name: `${name}-db-data`, link: at("compute/disks") },
           { what: "Firewall rules of the data server", name: `${name}-db, ${name}-db-deny`, link: at("networking/firewalls/list") },
+        ] : []),
+        ...(database?.kind === "managed" ? [
+          { what: "Database (Cloud SQL)", name: `its name starts with ${name}-db-`, link: at("sql/instances") },
+          { what: "Private address of the database", name: `${name}-db`, link: at("networking/addresses/list") },
+          { what: "Way to the database (Private Service Connect endpoint)", name: `${name}-db`, link: at("net-services/psc/list") },
+        ] : []),
+        ...(storage?.kind === "managed" ? [
+          { what: "Files (Cloud Storage bucket)", name: `its name starts with ${name.slice(0, 30).replace(/-$/, "")}-files-`, link: at("storage/browser") },
+          { what: "The server's account for the files (service account)", name: `its name starts with ${name.slice(0, 15).replace(/-$/, "")}-files-`, link: at("iam-admin/serviceaccounts") },
         ] : []),
         { what: "Firewall rules", name: rules.join(", "), link: at("networking/firewalls/list") },
         { what: "Network", name: "default" },

@@ -229,6 +229,17 @@ describe("secrets", () => {
     expect(await make().secrets("one")).toEqual({});
   });
 
+  it("keeps the key for Google Cloud sealed, whether or not the sign-in is remembered", async () => {
+    const store = make();
+    await store.save(record("one"));
+    await store.setGoogleKey("one", "google-key-value");
+    await store.setCredentials("one", CREDENTIALS, false);
+    expect(await make().secrets("one")).toEqual({ googleKey: "google-key-value" });
+    for (const file of ["secrets.bin", "record.json"]) expect(readFileSync(join(store.folder("one"), file), "latin1")).not.toContain("google-key-value");
+    await store.setGoogleKey("one", "");
+    expect(await make().secrets("one")).toEqual({});
+  });
+
   it("treats secrets it can no longer decrypt as missing", async () => {
     const store = make();
     await store.save(record("one"));

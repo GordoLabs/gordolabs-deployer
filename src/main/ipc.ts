@@ -79,6 +79,7 @@ const credentials: Check<Credentials> = any(
   obj({ target: oneOf("aws"), kind: oneOf("profile"), profile: str(200) }),
   obj({ target: oneOf("azure"), tenantId: text, clientId: text, clientSecret: secret, subscriptionId: text }),
   obj({ target: oneOf("gcp"), keyFileRef: ref }),
+  obj({ target: oneOf("gcp"), identityProvider: text, serviceAccount: text }),
   obj({
     target: oneOf("server"),
     host: str(255),
@@ -181,6 +182,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   pickFile: [oneOf("gcp-key", "ssh-key")],
   awsProfiles: [],
   savedKeys: [id, optional(dnsProvider)],
+  googleKey: [id],
   connect: [id, credentials, bool, optional(bool)],
   connectSaved: [id, id, optional(bool)],
   options: [id, optional(text)],

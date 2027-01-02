@@ -8,7 +8,7 @@ export const ENGINES: Record<DatabaseEngine, { name: string; port: number }> = {
 };
 
 /** What the clouds run for us. Always PostgreSQL. null: the app can't make one there. */
-export const MANAGED_DATABASE: Record<TargetId, string | null> = { digitalocean: "DigitalOcean Managed PostgreSQL", aws: "Amazon RDS for PostgreSQL", azure: "Azure Database for PostgreSQL", gcp: null, server: null };
+export const MANAGED_DATABASE: Record<TargetId, string | null> = { digitalocean: "DigitalOcean Managed PostgreSQL", aws: "Amazon RDS for PostgreSQL", azure: "Azure Database for PostgreSQL", gcp: "Google Cloud SQL for PostgreSQL", server: null };
 /** How many other products fit on one data server, as in terraform/modules/data-server. */
 export const DATA_SHARES = 15;
 /** The database that a product has on the data server of another one. */
@@ -18,7 +18,7 @@ export const sharedDatabase = (engine: DatabaseEngine, { host, port, slot }: { h
 export const DATA_SERVER_DISK_GB = 20;
 /** Where the app can make such a server. */
 export const hasDataServer = (target: TargetId): boolean => target !== "server";
-export const MANAGED_STORAGE: Record<TargetId, string | null> = { digitalocean: null, aws: "Amazon S3", azure: null, gcp: null, server: null };
+export const MANAGED_STORAGE: Record<TargetId, string | null> = { digitalocean: null, aws: "Amazon S3", azure: null, gcp: "Google Cloud Storage", server: null };
 
 /** The one a saved password belongs to. "" when the app needs none. */
 export const databaseAccount = (database: DatabaseSettings | null): string =>

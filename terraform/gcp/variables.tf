@@ -47,6 +47,24 @@ variable "product" {
   default = null
 }
 
+variable "database" {
+  description = "A PostgreSQL database in Cloud SQL to make for the product: the PostgreSQL version, the size, and the product's settings for it, with placeholders such as {host}. Null makes none."
+  type = object({
+    version = string
+    size    = string
+    env     = map(string)
+  })
+  default = null
+}
+
+variable "storage" {
+  description = "A Cloud Storage bucket to make for the product's files: the product's settings for it, with placeholders such as {bucket}. Null makes none."
+  type = object({
+    env = map(string)
+  })
+  default = null
+}
+
 variable "data_server" {
   description = "A second server to make for the product's database, which only the product's server reaches: postgres, mysql or mongodb, the size of the machine and of its data disk in GB, and the product's settings for it, with placeholders such as {host}. Null makes none."
   type = object({

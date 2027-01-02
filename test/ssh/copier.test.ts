@@ -25,14 +25,14 @@ it.each([
 
 const product = parseProduct({ ...TRACKER_FILE, database: { engines: [...DATABASE_ENGINES], env: { DATABASE_URL: "{url}" } }, storage: { env: { B: "{bucket}", K: "{accessKeyId}", S: "{secretAccessKey}", R: "{region}", E: "{endpoint}" } } });
 const target = {} as SshTarget;
-function server(answers: Partial<ExecResult>[], engine: (typeof DATABASE_ENGINES)[number] = "postgres") {
+function server(answers: Partial<ExecResult>[], engine: (typeof DATABASE_ENGINES)[number] = "postgres", endpoint = "https://s3.us-east-1.amazonaws.com") {
   const ran: { command: string; script: string }[] = [];
   const url = databaseValues({ ...own, engine }, PASSWORD).url;
   return {
     ran,
     copier: createCopier({
       async exec(_target, command: string, options: ExecOptions = {}) {
-        if (command.includes(" cat ")) return { code: 0, stderr: "", stdout: `DATABASE_URL='${url}'\nB='files'\nK='AKIAEXAMPLE'\nS='example-storage-key'\nR='us-east-1'\nE='https://s3.us-east-1.amazonaws.com'\n` };
+        if (command.includes(" cat ")) return { code: 0, stderr: "", stdout: `DATABASE_URL='${url}'\nB='files'\nK='AKIAEXAMPLE'\nS='example-storage-key'\nR='us-east-1'\nE='${endpoint}'\n` };
         ran.push({ command, script: options.input ? await text(options.input) : "" });
         (options.output as Writable | undefined)?.end("data");
         return { code: 0, stdout: "", stderr: "", ...answers.shift() };
@@ -47,6 +47,15 @@ const contents = (over: Parameters<typeof input>[0] = {}): BackupContents => {
 const signal = new AbortController().signal;
 /** Without running it. */
 const isScript = (script: string): void => expect(spawnSync("bash", ["-n"], { input: script, encoding: "utf8" })).toMatchObject({ status: 0, stderr: "" });
+
+it.each([
+  ["AWS", "https://s3.us-east-1.amazonaws.com"], ["GCS", "https://storage.googleapis.com"], ["Other", "https://s3.example.com"], ["Other", "https://storage.googleapis.com.example.com"],
+])("tells rclone that it is %s at %s, because each signs its requests in its own way", async (provider, endpoint) => {
+  const { copier, ran } = server([], "postgres", endpoint);
+  await copier.backUp({ ssh: target, product, contents: contents({ storage: { kind: "managed" } }), keepStopped: false, out: new PassThrough(), signal });
+  const files = Array.from(ran[0]!.script.matchAll(/[A-Za-z0-9+/]{40,}={0,2}/g), ([text]) => Buffer.from(text, "base64").toString()).join("") + ran[0]!.script;
+  expect(files).toContain(`RCLONE_CONFIG_S3_PROVIDER=${provider}\n`);
+});
 
 it.each(DATABASE_ENGINES)("copies and restores with %s and a bucket, and shows no password to other programs", async (engine) => {
   const { copier, ran } = server([], engine);

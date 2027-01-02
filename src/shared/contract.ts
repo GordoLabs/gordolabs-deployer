@@ -88,6 +88,8 @@ export type Credentials =
   | { target: "aws"; kind: "profile"; profile: string }
   | { target: "azure"; tenantId: string; clientId: string; clientSecret: string; subscriptionId: string }
   | { target: "gcp"; keyFileRef: string }
+  /** Without a key file. Needs googleKey() first. */
+  | { target: "gcp"; identityProvider: string; serviceAccount: string }
   | {
       target: "server";
       host: string;
@@ -98,6 +100,13 @@ export type Credentials =
       /** The SHA256 host-key fingerprint the user confirmed; absent on the first try. */
       acceptedFingerprint?: string;
     };
+
+/** What the user gives Google Cloud, so that the app can sign in without a key file. Nothing in it is secret. */
+export interface GoogleKey {
+  fileName: string;
+  /** The public key, as the file that Google takes. */
+  json: string;
+}
 
 /** The companies whose DNS the app can write to directly, wherever the server is. */
 export const DNS_PROVIDER_IDS = ["cloudflare", "godaddy", "route53", "digitalocean", "hetzner", "porkbun"] as const;
@@ -629,7 +638,7 @@ export interface DraftmeshSaved {
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
-  "gcp-compute-api", "gcp-pricing", "azure-signup", "azure-apps", "azure-subscriptions", "azure-pricing", "azure-database-pricing", "deployment-guide", "deployer-security",
+  "gcp-compute-api", "gcp-pricing", "gcp-sign-in-apis", "gcp-identity-pools", "gcp-database-apis", "gcp-database-pricing", "gcp-storage-apis", "azure-signup", "azure-apps", "azure-subscriptions", "azure-pricing", "azure-database-pricing", "deployment-guide", "deployer-security",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
   "ses-guide", "ses-identities", "ses-smtp", "ses-account", "do-database-pricing", "aws-database-pricing", "aws-dynamodb-pricing",
 ] as const;
@@ -683,6 +692,8 @@ export interface DeployerApi {
   awsProfiles(): Promise<string[]>;
   /** What the user can pick instead of entering it again: for the cloud account, or for a DNS provider. */
   savedKeys(id: string, provider?: DnsProviderId): Promise<SavedKeys>;
+  /** The public half of the key that this deployment signs in to Google Cloud with. Makes one when there is none. */
+  googleKey(id: string): Promise<Result<GoogleKey>>;
   /** `everywhere`: also for the deployments in `sharedWith`, as far as the new details reach what they have. */
   connect(id: string, credentials: Credentials, remember: boolean, everywhere?: boolean): Promise<Result<ConnectOutcome>>;
   /** Connects with the details of the deployment `from`, checked again first. */

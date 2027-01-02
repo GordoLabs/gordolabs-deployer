@@ -52,6 +52,7 @@ import {
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
 import { workosAddresses } from "../signin/workos";
+import { formsOf, newGoogleKey, publicGoogleKey } from "../targets/gcp-sign-in";
 import type { Calls } from "./ipc";
 import { LINKS } from "./links";
 import type { Picker } from "./picker";
@@ -436,9 +437,10 @@ export function createManager(deps: ManagerDeps): Manager {
     secrets.push(...Object.values(rt.pending?.answers ?? {}).filter(Boolean));
     if (rt.pending?.release?.token) secrets.push(rt.pending.release.token);
     try {
-      const { credentials, oidcClientSecret, answers, gitToken, dns } = await store.secrets(rt.record.id);
+      const { credentials, oidcClientSecret, answers, gitToken, googleKey, dns } = await store.secrets(rt.record.id);
       secrets.push(...Object.values(answers ?? {}));
       if (gitToken) secrets.push(gitToken);
+      if (googleKey) secrets.push(...formsOf(googleKey));
       for (const details of Object.values(dns ?? {})) secrets.push(...dnsSecretsOf(details));
       if (oidcClientSecret) secrets.push(oidcClientSecret);
       // After a move there is none, and this would make one.
@@ -1054,7 +1056,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const keyPair = await providerKey(record);
     const ctx = { credentials, record, keyPair };
     const vars = adapter.vars(ctx, prepare ? await adapter.prepare(ctx) : {});
-    return {
+    return signedIn(rt, {
       root: record.target,
       folder: store.folder(record.id),
       vars,
@@ -1066,7 +1068,13 @@ export function createManager(deps: ManagerDeps): Manager {
       redact: [...adapter.secretsOf(credentials), ...(clientSecret ? [clientSecret] : []), ...(gitToken ? [gitToken] : []), ...Object.values(answers), keyPair.privateKey],
       inUse: record.everApplied,
       ...(signal ? { signal } : {}),
-    };
+    });
+  }
+
+  /** With a sign-in from just now, at a provider where one lasts for an hour: a plan can wait for its review for longer. */
+  async function signedIn(rt: Entry, tfRun: TerraformRun): Promise<TerraformRun> {
+    const session = await adapterOf(rt).session?.(await needCredentials(rt));
+    return session ? { ...tfRun, env: { ...tfRun.env, ...session }, redact: [...tfRun.redact, ...Object.values(session)] } : tfRun;
   }
 
   /** With the edits that are not deployed yet. */
@@ -1557,6 +1565,7 @@ export function createManager(deps: ManagerDeps): Manager {
     rt.setupUrl = null;
     rt.givenUp = false;
     emit(rt);
+    const tfRun = await signedIn(rt, { ...planRun, signal });
     // First, and before anything is recorded: a server that starts without them lets nobody sign in.
     if (workos && workos.add.length > 0) await deps.workos.add(rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ?? "", workos.add);
     await commitPending(rt, release, {
@@ -1567,7 +1576,6 @@ export function createManager(deps: ManagerDeps): Manager {
     });
     tellSharers(rt);
     await store.settleTemplates(rt.record.id).catch(() => undefined);
-    const tfRun = { ...planRun, signal };
     const replaced = changes.filter(({ action }) => action === "replace").map(({ address }) => address);
     const adapter = adapterOf(rt);
     if (adapter.stopToReplace && replaced.length > 0) {
@@ -1598,7 +1606,11 @@ export function createManager(deps: ManagerDeps): Manager {
       throw refuse("This computer cannot store your sign-in details safely.", "Turn off the option to remember them, and connect again.");
     }
     let accepted: StoredCredentials;
-    if (credentials.target === "gcp") {
+    if (credentials.target === "gcp" && "identityProvider" in credentials) {
+      const privateKey = await googleKeyOf(rt);
+      if (!privateKey) throw refuse("The app has no key for Google Cloud yet.", "Download the public key file here first, and give it to the identity provider in Google Cloud.");
+      accepted = { ...credentials, privateKey };
+    } else if (credentials.target === "gcp") {
       const serviceAccountJson = await deps.picker.read(credentials.keyFileRef);
       submitted.push(serviceAccountJson);
       accepted = { target: "gcp", serviceAccountJson };
@@ -1609,8 +1621,16 @@ export function createManager(deps: ManagerDeps): Manager {
       accepted = credentials;
     }
     const outcome = await acceptCloud(rt, accepted, remember, everywhere);
-    if (credentials.target === "gcp") deps.picker.release(credentials.keyFileRef);
+    if ("keyFileRef" in credentials) deps.picker.release(credentials.keyFileRef);
+    // It is with the details now, and goes when they are not to be remembered.
+    if ("privateKey" in accepted) await store.setGoogleKey(rt.record.id, "");
     return outcome;
+  }
+
+  /** The app's own key for Google Cloud: the one it signs in with, or the one that the user is giving to Google. */
+  async function googleKeyOf(rt: Entry): Promise<string | undefined> {
+    const { credentials, googleKey } = await store.secrets(rt.record.id);
+    return googleKey ?? (credentials && "privateKey" in credentials ? credentials.privateKey : undefined);
   }
 
   /** Checks the details and keeps them for this deployment and, if asked, for the others that had the same ones. */
@@ -2067,6 +2087,13 @@ export function createManager(deps: ManagerDeps): Manager {
         sharedWith: (await sharing(rt, keyOf)).map(nameOf),
       };
     },
+
+    googleKey: (id) => run(id, async (rt) => {
+      if (rt.record.target !== "gcp") throw refuse("These details are for another kind of deployment.", "Go back and connect again.");
+      let privateKey = await googleKeyOf(rt);
+      if (!privateKey) await store.setGoogleKey(id, privateKey = newGoogleKey());
+      return publicGoogleKey(privateKey);
+    }),
 
     connect: (id, credentials, remember, everywhere = false) => run(id, async (rt, submitted) => {
       if (credentials.target !== rt.record.target) throw refuse("These details are for another kind of deployment.", "Go back and connect again.");

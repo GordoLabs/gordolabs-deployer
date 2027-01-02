@@ -3,6 +3,7 @@
 import { strToU8, zipSync } from "fflate";
 import { asImage } from "../shared/brand";
 import type { Documentation, DraftmeshPicture } from "../shared/contract";
+import { saveFile } from "./save-file";
 
 /** Sharp on a good screen. */
 const SCALE = 2;
@@ -46,13 +47,7 @@ export async function drawPictures({ pictures }: Documentation, draw = toPng): P
   return drawn;
 }
 
-/** A browser puts it with the downloads, or asks where. So does the app. */
 export async function saveDocumentation(documentation: Documentation): Promise<void> {
   const packed = await packDocumentation(documentation);
-  const url = URL.createObjectURL(new Blob([packed as Uint8Array<ArrayBuffer>], { type: "application/zip" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${documentation.name}.zip`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  saveFile(`${documentation.name}.zip`, packed as Uint8Array<ArrayBuffer>, "application/zip");
 }

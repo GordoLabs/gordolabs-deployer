@@ -135,6 +135,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
       secrets.set(id, { ...secrets.get(id), answers: Object.fromEntries(all) });
     },
     setGitToken: async (id, token) => void secrets.set(id, { ...secrets.get(id), gitToken: token || undefined }),
+    setGoogleKey: async (id, privateKey) => void secrets.set(id, { ...secrets.get(id), googleKey: privateKey || undefined }),
     setDnsCredentials: async (id, credentials) => {
       const now = secrets.get(id);
       secrets.set(id, { ...now, dns: { ...now?.dns, [credentials.provider]: credentials } });
