@@ -578,7 +578,7 @@ export interface SourceView {
 }
 
 export interface SourceInput {
-  /** "owner/name" on github.com, or the address of a repository on github.com or a GitHub Enterprise server. */
+  /** "owner/name" on github.com, or the address of a repository on github.com or a GitHub Enterprise or Forgejo server. */
   repository: string;
   branch: string;
   /** undefined keeps the saved one while the repository stays the same, "" removes it. */

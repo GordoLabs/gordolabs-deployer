@@ -105,7 +105,7 @@ describe("the source", () => {
     expect(open({}, new Error("offline")).source.latest().commit).toBe(long);
     const { source: odd } = open({}, { status: 200, body: { object: { sha: "c".repeat(50) } } });
     await odd.check();
-    expect(odd.view().problem?.title).toBe("github.com did not answer as GitHub does.");
+    expect(odd.view().problem?.title).toBe("github.com did not answer as GitHub or Forgejo does.");
   });
 
   it("has nothing to install without a commit", () => {
@@ -117,7 +117,8 @@ describe("the source", () => {
   it("reads a private repository on GitHub Enterprise, and keeps the token encrypted", async () => {
     const { source, requests } = open();
     await source.save({ repository: "https://github.example.com/team/draftmesh.git", branch: "release/2", token: ` ${TOKEN} ` });
-    expect(requests).toEqual([{ url: "https://github.example.com/api/v3/repos/team/draftmesh/git/ref/heads/release/2", authorization: `Bearer ${TOKEN}` }]);
+    // First, what answers there. That needs no token.
+    expect(requests).toEqual([{ url: "https://github.example.com/api/v1/version", authorization: null }, { url: "https://github.example.com/api/v3/repos/team/draftmesh/git/ref/heads/release/2", authorization: `Bearer ${TOKEN}` }]);
     expect(source.view()).toMatchObject({ repository: "https://github.example.com/team/draftmesh", branch: "release/2", isDefault: false, token: "saved" });
     expect(JSON.stringify(source.view())).not.toContain(TOKEN);
     expect(readFileSync(join(dir, "source.json"), "utf8")).not.toContain(TOKEN);
@@ -130,7 +131,7 @@ describe("the source", () => {
     await source.save({ repository: "team/one", branch: "main", token: TOKEN });
     await source.save({ repository: "team/one", branch: "next" });
     await source.save({ repository: "https://github.example.com/team/one", branch: "main" });
-    expect(requests.map((r) => r.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`, null]);
+    expect(requests.map((r) => r.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`, null, null]);
     expect(source.view().token).toBe("none");
     await source.save({ repository: "team/one", branch: "main", token: TOKEN });
     await source.save({ repository: "team/one", branch: "main", token: "" });
@@ -154,7 +155,7 @@ describe("the source", () => {
     ["no such branch", { status: 404 }, /no branch "main".*private/],
     ["a refused token", { status: 401 }, /did not accept the access token/],
     ["too many requests", { status: 403 }, /too many requests/],
-    ["something that is not GitHub", { status: 200, body: "<html>" }, /did not answer as GitHub does/],
+    ["something that is not GitHub", { status: 200, body: "<html>" }, /did not answer as GitHub or Forgejo does/],
     ["no answer", new Error(`request with ${TOKEN} failed`), /Could not reach github\.com/],
   ])("saves nothing after %s", async (_case, answer, message) => {
     const { source } = open({}, answer);
@@ -183,6 +184,58 @@ describe("the source", () => {
     expect(await source.hasDeployer(release)).toBeNull();
     reply.now = new Error("offline");
     expect(await source.hasDeployer(release)).toBeNull();
+  });
+
+  describe("at a Forgejo", () => {
+    const AT = { repository: "https://git.example.com/team/app", branch: "release/2" };
+    /** Forgejo 15.0.15 answered like this. */
+    const forgejo = (by: Record<string, unknown>, version: [number, unknown] = [200, { version: "15.0.15+gitea-1.22.0" }]) => {
+      const requests: { url: string; authorization: string | null }[] = [];
+      const fetchFn = (async (url: string, init: RequestInit) => {
+        requests.push({ url: url.replace("https://git.example.com/api/v1/", ""), authorization: new Headers(init.headers).get("authorization") });
+        if (url.endsWith("/version")) return new Response(JSON.stringify(version[1]), { status: version[0] });
+        const found = Object.entries(by).find(([part]) => url.includes(part))?.[1];
+        return found === undefined ? new Response(JSON.stringify({ message: "The target couldn't be found." }), { status: 404 }) : new Response(JSON.stringify(found));
+      }) as unknown as typeof fetch;
+      return { requests, source: open({ fetchFn }).source };
+    };
+    const release = { ...AT, commit: NEWEST, token: TOKEN };
+
+    it.each([
+      ["open to everyone", [200, { version: "15.0.15+gitea-1.22.0" }]],
+      ["closed to visitors", [403, { message: "Only signed in user is allowed to call APIs." }]],
+    ] as [string, [number, unknown]][])("reads the branch of one that is %s", async (_, version) => {
+      const { source, requests } = forgejo({ "/branches/release/2": { name: "release/2", commit: { id: NEWEST } } }, version);
+      await source.save({ ...AT, token: TOKEN });
+      expect(source.release()).toMatchObject({ commit: NEWEST, token: TOKEN });
+      await source.check();
+      // It is asked only once what it is, and not with the token.
+      expect(requests).toEqual([
+        { url: "version", authorization: null }, { url: "repos/team/app/branches/release/2", authorization: `Bearer ${TOKEN}` }, { url: "repos/team/app/branches/release/2", authorization: `Bearer ${TOKEN}` },
+      ]);
+      expect(await failure(source.save({ ...AT, branch: "none" }))).toContain('There is no branch "none"');
+    });
+
+    it.each([[1, 0, true], [1, 2, false], [0, 0, false], [undefined, 0, null]])("compares two versions: %s more, %s less", async (more, less, expected) => {
+      const { source } = forgejo({ [`compare/${BUNDLED}...${NEWEST}`]: { total_commits: more }, [`compare/${NEWEST}...${BUNDLED}`]: { total_commits: less } });
+      expect(await source.isAhead(release, BUNDLED)).toBe(expected);
+    });
+
+    it.each([
+      ["passed", [["success", "skipped"], ["success"]]], ["failed", [["success"], ["failure"]]], ["running", [["pending"], ["success"]]], ["none", []], ["failed", [["warning"]]],
+    ])("finds the checks %s, over all pages", async (expected, pages) => {
+      const { source } = forgejo({
+        ...Object.fromEntries(pages.map((list, i) => [`status?page=${i + 1}&`, { total_count: list.length, statuses: list.map((status) => ({ status })) }])),
+        "/status": { total_count: 0, statuses: null },
+      });
+      expect(await source.checks(release)).toBe(expected);
+    });
+
+    it("does not take silence for passed checks", async () => {
+      expect(await forgejo({}).source.checks(release)).toBe("unreadable");
+      // More pages than are read.
+      expect(await forgejo({ "/status": { total_count: 1, statuses: [{ status: "success" }] } }).source.checks(release)).toBe("unreadable");
+    });
   });
 
   const answers = (by: Record<string, unknown>) => {

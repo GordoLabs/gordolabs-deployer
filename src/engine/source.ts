@@ -1,5 +1,5 @@
 // The repository new servers and updates of a product come from: the public one, a fork, or a copy on a
-// GitHub Enterprise server. Only the commit id is read here, and an added product's settings file. The
+// GitHub Enterprise or Forgejo server. Only the commit id is read here, and an added product's settings file. The
 // server itself downloads and builds the rest, and the Terraform configuration is always the one this
 // Deployer carries.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -44,10 +44,17 @@ export function parseRepository(text: string): string | null {
   return HOST.test(at) && PART.test(owner!) && PART.test(name!) ? `https://${at}/${owner}/${name}` : null;
 }
 
-/** Where the REST API of the repository's GitHub is. */
-export function apiOf(repository: string): string {
+/** What answers at the address of a repository. Gitea, which Forgejo comes from, counts as Forgejo. */
+type Host = "github" | "forgejo";
+const isGithub = (host: string): boolean => host === "github.com" || host.endsWith(".ghe.com");
+/** What a Forgejo that nobody may use without an account says to everybody else, whatever they ask. */
+const SIGN_IN_FIRST = "Only signed in user is allowed to call APIs.";
+
+/** Where the REST API for the repository is. */
+export function apiOf(repository: string, kind: Host = "github"): string {
   const { host, pathname } = new URL(repository);
-  const base = host === "github.com" ? "https://api.github.com" : host.endsWith(".ghe.com") ? `https://api.${host}` : `https://${host}/api/v3`;
+  const base = kind === "forgejo" ? `https://${host}/api/v1`
+    : host === "github.com" ? "https://api.github.com" : host.endsWith(".ghe.com") ? `https://api.${host}` : `https://${host}/api/v3`;
   return `${base}/repos${pathname}`;
 }
 
@@ -113,26 +120,48 @@ export function createSource(opts: SourceOptions): Source {
     writeAtomic(path, `${JSON.stringify(saved, null, 2)}\n`);
   }
 
-  function request(repository: string, rest: string, accept: string, withToken: string | undefined): Promise<Response> {
-    return fetchFn(`${apiOf(repository)}/${rest}`, {
-      headers: { accept, "user-agent": "draftmesh-deployer", "x-github-api-version": "2022-11-28", ...(withToken ? { authorization: `Bearer ${withToken}` } : {}) },
+  /** By host, from the first time that one answered. */
+  const kinds = new Map<string, Host>();
+  async function kindOf(repository: string): Promise<Host> {
+    const { host } = new URL(repository);
+    const known = isGithub(host) ? "github" : kinds.get(host);
+    if (known) return known;
+    // Without the token: nobody needs it to say what it is.
+    const reply = await fetchFn(`https://${host}/api/v1/version`, { headers: { accept: "application/json", "user-agent": "draftmesh-deployer" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const body = await reply.json().catch(() => null) as { version?: unknown; message?: unknown } | null;
+    // It may be starting. What it is shows later.
+    if (reply.status >= 500 || reply.status === 429) return "github";
+    const kind = (reply.status === 200 && typeof body?.version === "string") || (reply.status === 403 && body?.message === SIGN_IN_FIRST) ? "forgejo" : "github";
+    kinds.set(host, kind);
+    return kind;
+  }
+
+  async function request(repository: string, rest: string, accept: string, withToken: string | undefined): Promise<Response> {
+    const kind = await kindOf(repository);
+    return fetchFn(`${apiOf(repository, kind)}/${rest}`, {
+      headers: { accept, "user-agent": "draftmesh-deployer", ...(kind === "github" ? { "x-github-api-version": "2022-11-28" } : {}), ...(withToken ? { authorization: `Bearer ${withToken}` } : {}) },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   }
 
+  /** One file as it is at a commit. */
+  const file = async (repository: string, path: string, commit: string, withToken: string | undefined): Promise<Response> =>
+    request(repository, `${await kindOf(repository) === "forgejo" ? "raw" : "contents"}/${path}?ref=${commit}`, "application/vnd.github.raw+json", withToken);
+
   async function newest(repository: string, branch: string, withToken: string | undefined): Promise<string> {
     const { host } = new URL(repository);
     let status: number;
-    let body: { object?: { sha?: unknown } } | null;
+    let body: { object?: { sha?: unknown }; commit?: { id?: unknown } } | null;
     try {
-      const reply = await request(repository, `git/ref/heads/${branch.split("/").map(encodeURIComponent).join("/")}`, "application/vnd.github+json", withToken);
+      const path = await kindOf(repository) === "forgejo" ? "branches" : "git/ref/heads";
+      const reply = await request(repository, `${path}/${branch.split("/").map(encodeURIComponent).join("/")}`, "application/vnd.github+json", withToken);
       status = reply.status;
       body = await reply.json().catch(() => null) as typeof body;
     } catch {
       // Without the cause: it can quote a request header.
-      throw refuse(`Could not reach ${host}.`, "Check the address and the internet connection. A GitHub Enterprise server has to be reachable from here, with a valid certificate.");
+      throw refuse(`Could not reach ${host}.`, "Check the address and the internet connection. A server of your own has to be reachable from here, with a valid certificate.");
     }
-    const sha = body?.object?.sha;
+    const sha = body?.object?.sha ?? body?.commit?.id;
     if (status === 200 && typeof sha === "string" && COMMIT.test(sha)) return sha;
     if (status === 401) throw refuse(`${host} did not accept the access token.`, "It may have expired. Create a new one and save it here.");
     if (status === 403 || status === 429) {
@@ -145,7 +174,7 @@ export function createSource(opts: SourceOptions): Source {
         ? "Check both names, and that the access token may read the contents of this repository."
         : "Check both names. A private repository also needs an access token.");
     }
-    throw refuse(`${host} did not answer as GitHub does.`, "Check the address. If it is right, try again in a few minutes.");
+    throw refuse(`${host} did not answer as GitHub or Forgejo does.`, "Check the address. If it is right, try again in a few minutes.");
   }
 
   /** What an added product needs to know besides the commit. The one of another product is refused: its servers could not be updated with it. */
@@ -155,7 +184,7 @@ export function createSource(opts: SourceOptions): Source {
     let reply: Response;
     let json: string;
     try {
-      reply = await request(repository, `contents/${MANIFEST}?ref=${commit}`, "application/vnd.github.raw+json", withToken);
+      reply = await file(repository, MANIFEST, commit, withToken);
       json = await reply.text();
     } catch {
       throw refuse(`Could not reach ${new URL(repository).host}.`, "Check the internet connection, then try again.");
@@ -195,6 +224,41 @@ export function createSource(opts: SourceOptions): Source {
     return null;
   }
 
+  /** How many commits `to` has that `from` has not, at a Forgejo. */
+  async function commitsBetween(repository: string, from: string, to: string, withToken: string | undefined): Promise<number | null> {
+    const reply = await request(repository, `compare/${from}...${to}`, "application/json", withToken);
+    const { total_commits: count } = await reply.json() as { total_commits?: unknown };
+    return reply.status === 200 && typeof count === "number" ? count : null;
+  }
+
+  /** Forgejo keeps every check as a status, those of its own Actions too. */
+  async function forgejoChecks({ repository, commit, token: withToken }: Release): Promise<Checks[] | null> {
+    const all: Checks[] = [];
+    // Its total counts only the page, and its administrator decides how long a page is.
+    for (let page = 1; page <= 2 * PAGES; page++) {
+      const reply = await request(repository, `commits/${commit}/status?page=${page}&limit=50`, "application/json", withToken);
+      const body = await reply.json() as { statuses?: { status?: unknown }[] | null };
+      if (reply.status !== 200 || body.statuses === undefined) return null;
+      if (!body.statuses?.length) return all;
+      all.push(...body.statuses.map(({ status }): Checks => (status === "success" ? "passed" : status === "pending" ? "running" : status === "skipped" ? "none" : "failed")));
+    }
+    return null;
+  }
+
+  async function githubChecks(release: Release): Promise<Checks[] | null> {
+    const statuses = await listed(release, `commits/${release.commit}/status`, "statuses");
+    if (!Array.isArray(statuses)) return null;
+    // GitHub lets no fine-grained token read the checks of a private repository, but the runs of GitHub Actions.
+    let runs = await listed(release, `commits/${release.commit}/check-runs?filter=latest`, "check_runs");
+    if (runs === "closed") runs = await listed(release, `actions/runs?head_sha=${release.commit}`, "workflow_runs");
+    if (!Array.isArray(runs)) return null;
+    return [
+      ...statuses.map(({ state }): Checks => (state === "success" ? "passed" : state === "pending" ? "running" : "failed")),
+      ...runs.map(({ status, conclusion }): Checks =>
+        (status !== "completed" ? "running" : conclusion === "success" ? "passed" : conclusion === "skipped" || conclusion === "neutral" ? "none" : "failed")),
+    ];
+  }
+
   const tokenState = (): SourceView["token"] => (!saved.needsToken ? "none" : token ? "saved" : "missing");
   const askAgain = (): DeployError => refuse("The access token for the repository is not here any more.", `Open ${opts.settings ?? `the ${what()} source settings`} and enter it again.`);
 
@@ -227,11 +291,11 @@ export function createSource(opts: SourceOptions): Source {
       const branch = input.branch.trim();
       const given = input.token?.trim();
       const fields = {
-        ...(repository ? {} : { repository: "Enter owner/name, or the whole address, such as https://github.example.com/owner/name." }),
+        ...(repository ? {} : { repository: "Enter owner/name, or the whole address, such as https://git.example.com/owner/name." }),
         ...(BRANCH.test(branch) ? {} : { branch: "Enter the name of a branch, such as main." }),
         ...(given && !/^[\x21-\x7e]{1,1000}$/.test(given) ? { token: "An access token has no spaces." } : {}),
         // They would break the one line it is passed on in.
-        ...(given && /['\\]/.test(given) ? { token: "This does not look like a GitHub access token." } : {}),
+        ...(given && /['\\]/.test(given) ? { token: "This does not look like an access token." } : {}),
       };
       if (!repository || Object.keys(fields).length > 0) throw new InvalidSource(fields);
       // A token is never sent to another repository than the one it was entered for.
@@ -258,7 +322,7 @@ export function createSource(opts: SourceOptions): Source {
 
     async hasDeployer({ repository, commit, token: withToken }) {
       try {
-        const reply = await request(repository, `contents/Dockerfile?ref=${commit}`, "application/vnd.github.raw+json", withToken);
+        const reply = await file(repository, "Dockerfile", commit, withToken);
         return reply.status === 200 ? /^FROM \S+ AS deployer$/m.test(await reply.text()) : reply.status === 404 ? false : null;
       } catch {
         return null;
@@ -267,6 +331,10 @@ export function createSource(opts: SourceOptions): Source {
 
     async isAhead({ repository, commit: head, token: withToken }, commit) {
       try {
+        if (await kindOf(repository) === "forgejo") {
+          const [more, less] = await Promise.all([commitsBetween(repository, commit, head, withToken), commitsBetween(repository, head, commit, withToken)]);
+          return more === null || less === null ? null : more > 0 && less === 0;
+        }
         const reply = await request(repository, `compare/${commit}...${head}?per_page=1`, "application/vnd.github+json", withToken);
         const { status } = await reply.json() as { status?: unknown };
         return reply.status === 200 && typeof status === "string" ? status === "ahead" : null;
@@ -277,17 +345,8 @@ export function createSource(opts: SourceOptions): Source {
 
     async checks(release) {
       try {
-        const statuses = await listed(release, `commits/${release.commit}/status`, "statuses");
-        if (!Array.isArray(statuses)) return "unreadable";
-        // GitHub lets no fine-grained token read the checks of a private repository, but the runs of GitHub Actions.
-        let runs = await listed(release, `commits/${release.commit}/check-runs?filter=latest`, "check_runs");
-        if (runs === "closed") runs = await listed(release, `actions/runs?head_sha=${release.commit}`, "workflow_runs");
-        if (!Array.isArray(runs)) return "unreadable";
-        const states = [
-          ...statuses.map(({ state }): Checks => (state === "success" ? "passed" : state === "pending" ? "running" : "failed")),
-          ...runs.map(({ status, conclusion }): Checks =>
-            (status !== "completed" ? "running" : conclusion === "success" ? "passed" : conclusion === "skipped" || conclusion === "neutral" ? "none" : "failed")),
-        ];
+        const states = await (await kindOf(release.repository) === "forgejo" ? forgejoChecks : githubChecks)(release);
+        if (!states) return "unreadable";
         return (["failed", "running", "passed"] as const).find((state) => states.includes(state)) ?? "none";
       } catch {
         return "unreadable";

@@ -46,18 +46,19 @@ export function SourceFields({ name, repository, branch, token, source, errors, 
     <>
       <TextField
         label="Repository" value={repository} error={errors.repository} onChange={onRepository}
-        hint={`Such as your-organization/${source ? source.repository.split("/").at(-1) : "your-product"} on github.com, or the whole address on your GitHub Enterprise server.`}
+        hint={`Such as your-organization/${source ? source.repository.split("/").at(-1) : "your-product"} on github.com, or the whole address on your own GitHub Enterprise or Forgejo server.`}
       />
       <TextField label="Branch" value={branch} error={errors.branch} onChange={onBranch} />
       <TextField
         label="Access token (only for a private repository)" secret value={token ?? ""} error={errors.token}
-        hint={`${source?.token === "saved" && same ? "A token is saved. Leave this empty to keep it. " : ""}Create a fine-grained token on GitHub that may only read the contents of this one repository. Each server you deploy keeps a copy, to download ${name}.`}
+        hint={`${source?.token === "saved" && same ? "A token is saved. Leave this empty to keep it. " : ""}Create one that may do nothing but read this repository. Each server you deploy keeps a copy, to download ${name}.`}
         onChange={(value) => onToken(value || undefined)}
       />
       <Help question="Do I need a token, and how do I create one?" open={errors.token !== undefined}>
-        <p>Not for a public repository, which anyone can open on GitHub without signing in. For a private one:</p>
+        <p>Not for a public repository, which anyone can open without signing in. For a private one:</p>
         <p>On GitHub, open <b>Settings</b>, <b>Developer settings</b>, <b>Personal access tokens</b>, then <b>Fine-grained tokens</b>, and generate a new one. As the resource owner, choose whoever owns the repository. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick this one. Under permissions, give <b>Contents</b> the access <b>Read-only</b>.</p>
-        <p>An organization may have to approve the token before it works. When it expires, enter a new one here: servers get it with their next update.</p>
+        <p>On Forgejo, open <b>Settings</b>, then <b>Applications</b>, and generate a token. Under <b>Repository and organization access</b>, choose <b>Specific repositories</b> and pick this one. Under permissions, give <b>repository</b> the access <b>Read</b>.</p>
+        <p>An organization on GitHub may have to approve the token before it works. When it expires, enter a new one here: servers get it with their next update.</p>
       </Help>
       {source && source.token !== "none" && same && !token && (
         <Checkbox label="Remove the saved token" hint="For a repository that is public now." checked={token === ""} onChange={(remove) => onToken(remove ? "" : undefined)} />
@@ -96,7 +97,7 @@ export function Source({ api, name, source, onSource, onBack }: {
   return (
     <Page
       title={`Where ${name} comes from`} error={runner.error} back={{ label: "Back", onClick: onBack }}
-      lead="New servers and updates are built from the newest version on one branch of a GitHub repository. Use your organization's own copy to decide yourself what gets deployed."
+      lead="New servers and updates are built from the newest version on one branch of a repository on GitHub or Forgejo. Use your organization's own copy to decide yourself what gets deployed."
       primary={{ label: runner.busy === "save" ? "Checking the repository…" : "Save", onClick: () => void save({ repository, branch, token }), disabled: busy }}
     >
       {saved && <Panel tone="note"><p role="status">Saved. Servers that already run change with their next update, never by themselves.</p></Panel>}
@@ -271,7 +272,7 @@ export const AddHere = ({ onAdd, disabled }: { onAdd: () => void; disabled: bool
   <section className="panel add-here">
     <div>
       <h2>Add a product here</h2>
-      <p>Is yours not in the list? Any product whose GitHub repository has a deployer.json works.</p>
+      <p>Is yours not in the list? Any product whose repository on GitHub or Forgejo has a deployer.json works.</p>
     </div>
     <Button onClick={onAdd} disabled={disabled}>Add a product</Button>
   </section>
