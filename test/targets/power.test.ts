@@ -116,6 +116,18 @@ describe("AWS", () => {
     expect(c.power.deletes).toEqual([]);
   });
 
+  it("does not touch DynamoDB tables, or the key to them", async () => {
+    const c = cloud();
+    const { ctx } = power("aws", credentials, {
+      "aws_instance.this": all["aws_instance.this"], 'aws_dynamodb_table.this["items"]': { id: "docs-items", name: "docs-items" }, "aws_iam_user.tables[0]": { id: "u", name: "u" }, "aws_iam_access_key.tables[0]": { id: "k", name: "k" },
+    }, c.tick);
+    await c.power.off(ctx);
+    await c.power.keepOff!(ctx);
+    await c.power.on(ctx);
+    await c.power.beforeDelete!(ctx);
+    expect(c.acts).toEqual(["StopInstances i-1", "StartInstances i-1"]);
+  });
+
   it("waits for a backup to end, and stops a database again that AWS has started", async () => {
     const c = cloud({ "i-1": "stopped", "docs-db": "backing-up" });
     const { ctx } = power("aws", credentials, { "aws_instance.this": all["aws_instance.this"], "aws_db_instance.this[0]": all["aws_db_instance.this[0]"] }, c.tick);

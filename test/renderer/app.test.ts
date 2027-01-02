@@ -821,6 +821,14 @@ describe("after the deployment", () => {
     expect(called(api, "turnOn")).toEqual([["d1"]]);
   });
 
+  it("says that DynamoDB tables still cost money while a deployment is off", async () => {
+    const view = preview("ready");
+    await openView({ ...view, target: "aws", settings: { ...view.settings, database: { kind: "dynamodb" } } });
+    await press("Turn off…");
+    const dialog = await screen.findByRole("dialog", { name: "Turn off docs.example.com?" });
+    expect(dialog.textContent).toContain("What is stored in the DynamoDB tables, and their backups");
+  });
+
   it("offers both directions half-way, and only the connect step where the server is just stopped", async () => {
     const api = await openView(preview("off-partly"));
     await heading("This is only partly turned off");

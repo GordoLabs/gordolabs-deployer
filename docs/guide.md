@@ -289,6 +289,7 @@ copy of the data is still the one on the disk.
   backups cost money. AWS starts such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
   account. Turning it on can take 15 minutes or more. DigitalOcean can't pause a managed database, so that one **keeps its full price**.
 - **A data server that other products use** keeps its deployment on: you can't turn that one off while they have their databases there. A product that only uses it can be turned off.
+- **DynamoDB tables** and the key to them stay as they are. What is stored and its backups still cost money. Reads and writes stop with the server.
 - **Files in a bucket** stay there and cost what they did. A database or storage of your own is not touched.
 - **Small servers at DigitalOcean** save little, because the disk and the address cost at least $6 a month. The app shows the sum before you confirm.
 - **While it is off**, you can't update it, move it or change who can connect. At DigitalOcean you can change its settings, such as the size: you then see the plan before the new server is made.

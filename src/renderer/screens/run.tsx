@@ -626,6 +626,7 @@ function StillCosts({ view }: { view: DeploymentView }) {
         : target === "gcp" ? "The address, which costs more while the server is off" : "The address"}</li>
       {database?.kind === "managed" && target === "digitalocean" && <li><b>The managed database, at its full price.</b> DigitalOcean has no way to pause it.</li>}
       {database?.kind === "managed" && target === "aws" && <li>The database's storage and backups, but not the database itself</li>}
+      {database?.kind === "dynamodb" && <li>What is stored in the DynamoDB tables, and their backups</li>}
       {database?.kind === "shared" && <li>The data server of {view.dataServer}, which holds its database and stays on</li>}
       {storage?.kind === "managed" && <li>The files in the storage</li>}
       {total !== null && <li>Together this is about <b>{usd(total)} a month</b>, at the prices {name} had in January 2027</li>}
