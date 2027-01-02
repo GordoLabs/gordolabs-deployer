@@ -473,6 +473,10 @@ The first start downloads Electron. [CONTRIBUTING.md](../CONTRIBUTING.md#package
 
 The app can also set up other web apps, from their own repositories: see [products.md](products.md).
 
+**Your own code and checks.** Forgejo, in the list, keeps your repositories, and Woodpecker tests every pull request, so that only those that pass can be merged. Deploy
+each to a server of its own: checks run code that isn't merged yet. Woodpecker works with GitHub too. [Its page](https://github.com/GordoLabs/deployer-woodpecker)
+has the steps.
+
 ## Deploy the Deployer as a server
 
 The Deployer can also run as a server of its own. Administrators open it in a browser and sign in, and nobody needs
