@@ -572,6 +572,108 @@ describe("upgrade", () => {
   });
 });
 
+describe("an update after the checks passed", () => {
+  const staging = (over: Partial<DeploymentRecord> = {}) => record({ environment: "staging", ...over });
+  const REPLACED = [change("digitalocean_droplet", "replace"), change("digitalocean_reserved_ip_assignment", "replace"), change("digitalocean_firewall", "update")];
+  const open = (over: Partial<DeploymentRecord> = {}, plan = REPLACED) => {
+    const s = setup([staging(over)], { releaseCommit: NEWER });
+    s.state.plan = plan;
+    return s;
+  };
+
+  it("looks at the source and its checks", async () => {
+    const s = setup([staging()]);
+    expect(await s.manager.lookForUpdate("one")).toEqual({ ok: true, value: { checks: "current", commit: COMMIT } });
+    s.state.source.found = NEWER;
+    s.state.checks = "running";
+    expect(await s.manager.lookForUpdate("one")).toEqual({ ok: true, value: { checks: "running", commit: NEWER } });
+    expect((await s.view()).upgradeAvailable).toBe(true);
+  });
+
+  it("is deployed without a click on staging", async () => {
+    const s = open();
+    expect(await s.manager.updateAfterChecks("one", NEWER, "staging")).toEqual({ ok: true, value: { state: "deploying", why: null } });
+    await s.manager.idle("one");
+    expect(s.saved.get("one")).toMatchObject({ releaseCommit: NEWER, applied: true });
+    expect(s.log).toContain("apply");
+  });
+
+  it.each([
+    ["production", { environment: "production" as const }, null],
+    ["a deployment without a label", { environment: null }, null],
+    ["a label that is another one now", { environment: "dev" as const }, "staging" as const],
+  ])("waits for a person on %s", async (_, over, alone) => {
+    const s = open(over);
+    expect(await s.manager.updateAfterChecks("one", NEWER, alone)).toEqual({ ok: true, value: { state: "waits", why: null } });
+    await s.manager.idle("one");
+    expect(s.log).not.toContain("apply");
+    expect((await s.view()).stage).toBe("review");
+    // Asked again for the same version: nothing new. A newer one takes its place.
+    const plans = s.runs.length;
+    expect(await s.manager.updateAfterChecks("one", NEWER, alone)).toMatchObject({ value: { state: "waits" } });
+    expect(s.runs).toHaveLength(plans);
+    s.state.source.commit = "e".repeat(40);
+    expect(await s.manager.updateAfterChecks("one", "e".repeat(40), alone)).toMatchObject({ value: { state: "waits" } });
+    await s.manager.idle("one");
+    expect(s.runs.at(-1)!.vars.commit).toBe("e".repeat(40));
+    expect((await s.manager.apply("one")).ok).toBe(true);
+    await s.manager.idle("one");
+    expect(s.saved.get("one")!.releaseCommit).toBe("e".repeat(40));
+  });
+
+  it.each([
+    ["deletes something", [...REPLACED, change("digitalocean_volume", "delete")]],
+    ["replaces the disk", [...REPLACED, change("digitalocean_volume", "replace")]],
+    ["changes a database", [...REPLACED, change("aws_db_instance", "update")]],
+    ["makes a server where none is left", [change("digitalocean_droplet", "create")]],
+    ["replaces the data server", [{ address: "digitalocean_droplet.data_server[0]", type: "digitalocean_droplet", action: "replace" as const }]],
+    ["changes an address record", [...REPLACED, change("digitalocean_record", "update")]],
+  ])("waits for a person when the plan %s", async (_, plan) => {
+    const s = open({}, plan);
+    expect(await s.manager.updateAfterChecks("one", NEWER, "staging")).toMatchObject({ value: { state: "waits", why: expect.stringContaining("more than") } });
+    await s.manager.idle("one");
+    expect(s.log).not.toContain("apply");
+  });
+
+  it("waits for a person when the version may be older, or comes from elsewhere", async () => {
+    for (const ahead of [false, null]) {
+      const s = open();
+      s.state.ahead = ahead;
+      expect(await s.manager.updateAfterChecks("one", NEWER, "staging")).toMatchObject({ value: { state: "waits", why: expect.stringContaining("may lack") } });
+      await s.manager.idle("one");
+      expect(s.log).not.toContain("apply");
+    }
+    const s = open();
+    s.state.source.branch = "other";
+    expect(await s.manager.updateAfterChecks("one", NEWER, "staging")).toMatchObject({ value: { state: "waits", why: expect.stringContaining("another repository") } });
+    await s.manager.idle("one");
+    expect(s.log).not.toContain("apply");
+  });
+
+  it("installs only the version whose checks passed", async () => {
+    const s = open();
+    expect(problem(await s.manager.updateAfterChecks("one", "e".repeat(40), "staging"))).toContain("newer version by now");
+    expect(s.runs).toEqual([]);
+  });
+
+  it("leaves a person's plan and edits alone", async () => {
+    const s = open();
+    await s.manager.saveSettings("one", input({ size: "s-4vcpu-8gb" }));
+    expect(problem(await s.manager.updateAfterChecks("one", NEWER, "staging"))).toContain("nobody has deployed");
+    await s.manager.discardPlan("one");
+    await s.manager.upgrade("one");
+    await s.manager.idle("one");
+    expect(problem(await s.manager.updateAfterChecks("one", NEWER, "staging"))).toContain("waits for a person");
+    expect((await s.view()).stage).toBe("review");
+    expect(s.log).not.toContain("apply");
+  });
+
+  it("does nothing to a deployment that is off or half-way", async () => {
+    expect(problem(await open({ off: "off" }).manager.updateAfterChecks("one", NEWER, "staging"))).toContain("turned off");
+    expect(problem(await open({ applied: false }).manager.updateAfterChecks("one", NEWER, "staging"))).toContain("not finished");
+  });
+});
+
 describe("dev, staging and production", () => {
   const STAGED = "d".repeat(40);
   const production = (over: Partial<DeploymentRecord> = {}) => record({ environment: "production", ...over });

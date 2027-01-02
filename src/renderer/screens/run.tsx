@@ -3,9 +3,10 @@ import { useMemo, useState } from "react";
 import { DNS_NAMES, type AppInfo, type DeployerApi, type DeploymentView, type Finishing, type SourceView, type UserError, type WebLimitState } from "../../shared/contract";
 import { hasSignInChoice, isClosed, isDeleted, liveDomain, offMonthlyUsd, TARGETS, usd, whatOf } from "../steps";
 import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, StepLogs, TextField, useSay, type PageAction, type Runner } from "../ui";
+import { AutoUpdatesSection } from "./auto-updates";
 import { useBackups } from "./backups";
 import { DnsConnect } from "./dns";
-import { when } from "./people";
+import { when, type ServerSession } from "./people";
 import { CheckForUpdates, LastCheck, shortRepository } from "./source";
 import { KeyDue } from "./move";
 import { EnvironmentField } from "./start";
@@ -459,7 +460,8 @@ function WebLimit({ runner, view, state, onLimit }: Pick<Props, "runner" | "view
   );
 }
 
-export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onTurnOff, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey, onBackUp, onBackups }: Props & {
+export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onTurnOff, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey, onBackUp, onBackups, session }: Props & {
+  session: ServerSession | undefined;
   onBackUp: () => void; onBackups: () => void; onMove: () => void; onReplaceKey: () => void;
   staging: DeploymentView[]; onPromote: (from: string) => void;
   onChange: () => void; onDelete: () => void; onTurnOff: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onSwitch: () => void; onDiscard: () => void;
@@ -552,6 +554,7 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
             <EnvironmentField value={view.environment} disabled={busy} onChange={(environment) => void runner.call("label", () => api.setEnvironment(view.id, environment))} />
           </section>
         )}
+        {session && view.product !== "deployer" && view.settings.image.kind === "release" && <AutoUpdatesSection api={api} session={session} view={view} disabled={busy} />}
         {view.about.ownerLink && <section>
           <div>
             <h2>Owner account</h2>

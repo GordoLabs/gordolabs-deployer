@@ -2,7 +2,7 @@ import { PassThrough, Readable } from "node:stream";
 import { apiOf, createSource } from "../../src/engine/source";
 import type { DeploymentView, DnsHost, DnsProviderId, FieldErrors, SettingsInput, TargetId } from "../../src/shared/contract";
 import type {
-  AddressRecord, Backup, BackupContents, Backups, Copier, DeploymentRecord, DeploymentSecrets, DeploymentStore, DnsProvider, Finisher, FinishUpdate, PlannedChange, ProxyLead, ServerOnboarding, TargetAdapter,
+  AddressRecord, Backup, BackupContents, Backups, Checks, Copier, DeploymentRecord, DeploymentSecrets, DeploymentStore, DnsProvider, Finisher, FinishUpdate, PlannedChange, ProxyLead, ServerOnboarding, TargetAdapter,
   Shelf, Source, Terraform, TerraformRun,
 } from "../../src/shared/internal";
 import type { MoveAnswer } from "../../src/move/seal";
@@ -104,6 +104,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     hasDeployer: true as boolean | null,
     /** What staging runs has everything production has, and more. */
     ahead: true as boolean | null,
+    checks: "passed" as Checks,
     /** The answers of opensThroughProxy, in order; then true. */
     opens: [] as boolean[],
     /** What WorkOS does not have yet, and what the key may not look up, by kind. */
@@ -163,6 +164,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     check: async () => void (state.source.commit = state.source.found),
     hasDeployer: async () => state.hasDeployer,
     isAhead: async () => state.ahead,
+    checks: async () => state.checks,
   };
   /** The Deployer's own, which is another repository with the same newest commit. */
   const deployerSource: Source = {

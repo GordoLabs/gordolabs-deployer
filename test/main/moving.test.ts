@@ -180,3 +180,37 @@ it("leaves a shared data server only once its data has arrived elsewhere", async
   expect(used()).toMatchObject([{ id: "one", gone: true }]);
   expect(t.saved.get("one")).toMatchObject({ sharedData: null, ready: true });
 });
+
+it("keeps an automatic update out until the move is over", async () => {
+  const t = library({ environment: "dev" });
+  const update = () => t.manager.updateAfterChecks("one", NEWER, "dev");
+  await planned(t, { database: own });
+  t.state.source.commit = NEWER;
+  await t.manager.lookForUpdate("one");
+  // The plan waits for a person.
+  expect(await update()).toMatchObject({ ok: false, error: { title: "Another plan waits for a person." } });
+  const { wait, open } = gate();
+  t.state.backup.wait = wait;
+  t.state.backup.restoreProblem = broken;
+  await t.manager.apply("one");
+  await expect.poll(() => t.log).toContain("copy data and stay stopped");
+  expect(await update()).toMatchObject({ ok: true, value: { state: "later" } });
+  open();
+  await t.manager.idle("one");
+  // It stopped half-way, so the data is only in the copy.
+  expect(t.saved.get("one")!.restore).not.toBeNull();
+  expect(await update()).toMatchObject({ ok: false, error: { title: "This deployment is not finished." } });
+  expect(t.saved.get("one")!.releaseCommit).not.toBe(NEWER);
+  expect(t.log.filter((line) => line === "apply")).toHaveLength(1);
+});
+
+it("keeps an automatic update out after a move that could not begin", async () => {
+  const t = library({ environment: "dev" });
+  await planned(t, { database: own });
+  t.state.backup.placeProblem = broken;
+  await apply(t);
+  t.state.source.commit = NEWER;
+  await t.manager.lookForUpdate("one");
+  expect(await t.manager.updateAfterChecks("one", NEWER, "dev")).toMatchObject({ ok: false, error: { title: "There are changes that nobody has deployed yet." } });
+  expect(t.log).not.toContain("apply");
+});

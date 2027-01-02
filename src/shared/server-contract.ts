@@ -1,5 +1,5 @@
 // What the pages of a Deployer server can do beyond DeployerApi: who may use it, and what they did.
-import type { DeploymentView, Result, TargetId } from "./contract";
+import type { DeploymentView, Environment, Result, TargetId } from "./contract";
 
 /**
  * "owner": deploys, and decides who else may. "admin": deploys. "waiting": signed in through the
@@ -120,6 +120,22 @@ export interface AiTools {
   apps: ConnectedApp[];
 }
 
+/** How one deployment updates when a CI server asks for it after its tests. */
+export interface AutoUpdates {
+  /** Where the CI server sends the request. */
+  address: string;
+  /** Only a CI server that reaches this Deployer from one of these can ask. Empty: from everywhere. */
+  networks: string[];
+  /** null: nobody can ask. `environment`: the deployment's label when the key was made. */
+  key: { madeAt: string; madeBy: string; lastUsedAt: string | null; environment: Environment | null } | null;
+  /** It deploys by itself. Otherwise each plan waits for a person. */
+  alone: boolean;
+  /** It was asked, and waits for the checks or for other work to end. */
+  waiting: boolean;
+  /** What the last request led to. `why`: for a plan that waits or an update that did not happen. */
+  last: { at: string; state: "current" | "deploying" | "waits" | "stopped"; commit: string | null; why: string | null } | null;
+}
+
 export interface AdminApi {
   me(): Promise<Me>;
   /** Owners only, like the other calls about people. */
@@ -152,6 +168,12 @@ export interface AdminApi {
   setAiTools(state: "on" | "off"): Promise<Result<null>>;
   /** One's own; an owner can disconnect anybody's. */
   disconnectApp(id: string): Promise<Result<null>>;
+  /** About a deployment, by its id. */
+  autoUpdates(id: string): Promise<Result<AutoUpdates>>;
+  /** Owners only. Makes the key with which a CI server asks for updates of this deployment. It is shown once, and the one before stops working. */
+  makeCiKey(id: string): Promise<Result<{ key: string }>>;
+  /** Owners only. */
+  removeCiKey(id: string): Promise<Result<null>>;
   /** Newest first. */
   activity(): Promise<Activity[]>;
 }

@@ -55,6 +55,8 @@ const ACTIONS: Record<string, string> = {
   changeSignIn: "Changed their own sign-in", resetSignIn: "Reset the sign-in of", finishReset: "Chose a new password", createOwner: "Created the owner account",
   acceptInvite: "Accepted an invitation", directoryAdded: "Gave access to", directoryRemoved: "Took away the access of",
   receiveMove: "Received a deployment that waits for an owner:", cancelMove: "Took back a deployment that was waiting:", makeMoveCode: "Created a move code", acceptMove: "Accepted the deployment", refuseMove: "Refused the deployment", replaceKey: "Gave the server a new key",
+  askUpdate: "Asked for an update", autoDeploy: "Deployed an update after its checks passed:", autoPlan: "Left the plan of an update for a person:", autoStop: "Could not update by itself:",
+  makeCiKey: "Made a key for updates after the tests pass:", removeCiKey: "Turned off updates after the tests pass:",
   askDeploy: "Asked for a person to deploy", setAiTools: "Turned AI tools", connectApp: "Connected the AI tool", disconnectApp: "Disconnected the AI tool",
   updateDeployer: "Started an update of this Deployer to", invite: "Invited", cancelInvite: "Canceled an invitation", setAccess: "Changed access",
   copyKey: "Showed the key of this Deployer", confirmKey: "Confirmed a recovery copy of the key",

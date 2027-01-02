@@ -314,7 +314,12 @@ export interface Source {
   hasDeployer(release: Release): Promise<boolean | null>;
   /** The release has everything `commit` has, and more. null when that could not be found out. */
   isAhead(release: Release, commit: string): Promise<boolean | null>;
+  /** What the code host says about the checks of this commit. Never rejects. */
+  checks(release: Release): Promise<Checks>;
 }
+
+/** "passed": at least one did, and no other failed or still runs. "none": nobody has reported one. "unreadable": the host did not say, or not all of it. */
+export type Checks = "passed" | "running" | "failed" | "none" | "unreadable";
 
 /** Where the source of one deployment begins. */
 export interface SourceStart extends Release {

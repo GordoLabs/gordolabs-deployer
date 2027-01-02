@@ -2302,6 +2302,24 @@ describe("on a Deployer server", () => {
     expect(wording()).not.toMatch(/\b(run|install|terminal|command)\b/i);
   });
 
+  it("gives an owner the key for updates after the tests pass, once", async () => {
+    const { server } = openServer({ deployments: [fakeView({ stage: "ready", hasResources: true, environment: "staging", url: "https://docs.example.com" })] });
+    await user.click((await screen.findAllByRole("button", { name: /^Open / }))[0]!);
+    await press("Turn on…");
+    expect(screen.getByRole("dialog").textContent).toContain("deploys without a click");
+    expect(document.querySelector("form form")).toBeNull();
+    await press("Make the key");
+    expect(await screen.findByText("ci_example")).toBeTruthy();
+    expect(screen.getByText("https://deploy.example.com/ci/deploy")).toBeTruthy();
+    await press("Done");
+    expect(document.body.textContent).not.toContain("ci_example");
+    await press("Turn off updates after the tests pass");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off" }));
+    await screen.findByRole("button", { name: "Turn on…" });
+    expect(server.calls.map(({ method }) => method)).toEqual(["makeCiKey", "removeCiKey"]);
+    expect(wording()).not.toMatch(/\b(run|install|terminal|command)\b/i);
+  });
+
   it("shows an administrator their tools, without the switch", async () => {
     openServer({}, createFakeServer("admin"));
     await press("AI tools");
