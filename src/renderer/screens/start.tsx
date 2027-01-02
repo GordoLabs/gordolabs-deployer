@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type FieldErrors, type ProductId, type ProductInfo, type SourceInput, type SourceView, type TargetId } from "../../shared/contract";
+import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type FieldErrors, type ProductId, type ProductInfo, type SourceInput, type SourceView, type TargetId, type Usage } from "../../shared/contract";
 import { nameWhat, TARGETS } from "../steps";
 import { Button, Help, LinkButton, Page, Panel, RadioCards, SelectField, useFocusInvalid, type PageAction, type Runner } from "../ui";
+import { suggestTarget } from "../../shared/suggest";
+import { SuggestionPanel } from "./usage";
 import { AddHere, CheckForUpdates, LastCheck, shortRepository, SourceFields, type Offer } from "./source";
 
 /** The way to a Deployer that is not on one person's computer. */
@@ -156,10 +158,12 @@ export interface FirstChoices {
   source: SourceInput | "common" | undefined;
 }
 
-export function Where({ runner, product, initial, environment: before = null, common, own = null, back, onChoose }: {
+export function Where({ runner, product, initial, environment: before = null, common, own = null, usage = null, onUsage, back, onChoose }: {
   runner: Runner; product: ProductInfo; initial: TargetId; environment?: Environment | null; back?: PageAction;
   /** Where the product comes from, and where this deployment does when that was chosen before. */
   common: SourceView | null; own?: SourceView | null;
+  /** What the user said about the use of the product, and the way back to those questions. */
+  usage?: Usage | null; onUsage?: () => void;
   /** Resolves with the fields that are wrong. */
   onChoose: (choices: FirstChoices) => Promise<FieldErrors>;
 }) {
@@ -189,13 +193,14 @@ export function Where({ runner, product, initial, environment: before = null, co
       error={runner.error} back={back}
       primary={{ label: runner.busy === "create" || runner.busy === "switch" ? "Getting it ready…" : "Continue", onClick: () => void choose(), disabled: runner.busy !== null }}
     >
+      {usage && <SuggestionPanel usage={usage} product={product} target={target} onChange={onUsage} />}
       <RadioCards
         legend={`Where ${nameWhat(product).name} runs`} hideLegend value={target} onChange={setTarget}
         choices={(Object.keys(TARGETS) as TargetId[]).map((id) => ({
           value: id,
           title: TARGETS[id].name,
           text: <>{TARGETS[id].line} <span className="suits">{TARGETS[id].suits}</span></>,
-          badge: id === "digitalocean" ? "Simplest" : undefined,
+          badge: usage ? (id === suggestTarget(usage) ? "Suggested" : undefined) : id === "digitalocean" ? "Simplest" : undefined,
         }))}
       />
       <Help question="Which one should I choose?">

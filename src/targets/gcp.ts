@@ -17,11 +17,14 @@ const DEFAULT_REGION = "us-central1";
 const DEFAULT_SIZE = "e2-medium";
 
 const SIZES: Choice[] = [
-  { value: "e2-small", label: "Smallest (e2-small)", detail: "2 shared vCPU, 2 GB memory", memoryMb: 2048 },
-  { value: "e2-medium", label: "Small (e2-medium)", detail: "2 shared vCPU, 4 GB memory", memoryMb: 4096 },
-  { value: "e2-standard-2", label: "Medium (e2-standard-2)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
-  { value: "n2-standard-2", label: "Steady (n2-standard-2)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
-  { value: "e2-standard-4", label: "Large (e2-standard-4)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384 },
+  { value: "e2-small", label: "Smallest (e2-small)", detail: "2 shared vCPU, 2 GB memory", memoryMb: 2048, vcpus: 2 },
+  { value: "e2-medium", label: "Small (e2-medium)", detail: "2 shared vCPU, 4 GB memory", memoryMb: 4096, vcpus: 2 },
+  { value: "e2-standard-2", label: "Medium (e2-standard-2)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2 },
+  { value: "n2-standard-2", label: "Steady (n2-standard-2)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2, steady: true },
+  { value: "e2-standard-4", label: "Large (e2-standard-4)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4 },
+  { value: "n2-standard-4", label: "Steady, large (n2-standard-4)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4, steady: true },
+  { value: "e2-standard-8", label: "Largest (e2-standard-8)", detail: "8 vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8 },
+  { value: "n2-standard-8", label: "Steady, largest (n2-standard-8)", detail: "8 vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8, steady: true },
 ];
 
 interface ServiceAccount {

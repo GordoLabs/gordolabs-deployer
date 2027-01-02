@@ -89,6 +89,8 @@ function readRecord(value: unknown): DeploymentRecord {
   if (r.hasResources !== true || r.applied !== true || r.ready !== true || r.removing !== false || r.webCheck !== false) bad("not at rest");
   return {
     version: 1, id: text(r.id, "id", /^[a-z0-9][a-z0-9-]{0,63}$/), product, definition, target, environment: or(r.environment, (v) => oneOf(v, "environment", ENVIRONMENTS)),
+    // It only mattered while the deployment was set up.
+    usage: null,
     createdAt: text(r.createdAt, "created", /^\d{4}-\d\d-\d\dT[\d:.]+Z$/), settings,
     accountLabel: or(r.accountLabel, (v) => text(v, "account", LINE)), accountId: or(r.accountId, (v) => text(v, "account", LINE)),
     releaseCommit: text(r.releaseCommit, "commit", /^([0-9a-f]{40}|[0-9a-f]{64})$/), repository, branch: text(r.branch, "branch", /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/),

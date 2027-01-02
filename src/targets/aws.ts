@@ -70,11 +70,14 @@ const realClients: AwsClients = {
 
 /** x86-64 types on Nitro (the data disk is found by its NVMe id), with memory enough to build an image. */
 const SIZES: Choice[] = [
-  { value: "t3.small", label: "Smallest (t3.small)", detail: "2 vCPU, 2 GB memory", memoryMb: 2048 },
-  { value: "t3.medium", label: "Small (t3.medium)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
-  { value: "t3.large", label: "Medium (t3.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
-  { value: "m6i.large", label: "Steady (m6i.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
-  { value: "c7i.large", label: "Fast processor (c7i.large)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
+  { value: "t3.small", label: "Smallest (t3.small)", detail: "2 vCPU, 2 GB memory", memoryMb: 2048, vcpus: 2 },
+  { value: "t3.medium", label: "Small (t3.medium)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096, vcpus: 2 },
+  { value: "t3.large", label: "Medium (t3.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2 },
+  { value: "t3.xlarge", label: "Large (t3.xlarge)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4 },
+  { value: "m6i.large", label: "Steady (m6i.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2, steady: true },
+  { value: "m6i.xlarge", label: "Steady, large (m6i.xlarge)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4, steady: true },
+  { value: "m6i.2xlarge", label: "Steady, largest (m6i.2xlarge)", detail: "8 vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8, steady: true },
+  { value: "c7i.large", label: "Fast processor (c7i.large)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096, vcpus: 2, steady: true },
 ];
 
 /** PostgreSQL in Amazon RDS, in one zone. Every region with these has them in two zones at least. */
@@ -82,6 +85,8 @@ const DATABASE_SIZES: Choice[] = [
   { value: "db.t4g.micro", label: "Small (db.t4g.micro)", detail: "2 vCPU, 1 GB memory", memoryMb: 1024 },
   { value: "db.t4g.small", label: "Medium (db.t4g.small)", detail: "2 vCPU, 2 GB memory", memoryMb: 2048 },
   { value: "db.t4g.medium", label: "Large (db.t4g.medium)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
+  { value: "db.t4g.large", label: "Larger (db.t4g.large)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192 },
+  { value: "db.t4g.xlarge", label: "Largest (db.t4g.xlarge)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384 },
 ];
 
 const DEFAULT_SIZE = "t3.medium";

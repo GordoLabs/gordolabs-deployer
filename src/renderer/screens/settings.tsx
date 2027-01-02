@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { answerField, type Question } from "../../shared/contract";
 import type { AppInfo, DeployerApi, DeploymentView, FieldErrors, SettingsInput, SignInSettings, SourceView, TargetOptions, UserError } from "../../shared/contract";
-import { cleanDomain, matchZone, secretIsStale, hasSignInChoice, sizeText, TARGETS, usableSizes, usd, whatOf } from "../steps";
+import { cleanDomain, matchZone, secretIsStale, hasSignInChoice, sizeText, suggestionFor, TARGETS, usableSizes, usd, whatOf } from "../steps";
+import { pickSize } from "../../shared/suggest";
 import { Button, Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField, type PageAction, type Runner } from "../ui";
 import { Instruction } from "./connect";
 import { DnsChoice, useDnsChoice } from "./dns";
@@ -180,6 +181,8 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
   const { value, loading } = options;
   const fixed = view.hasResources;
   const sizes = value ? usableSizes(value.sizes, form.image, view.about.memoryGb) : [];
+  const suggested = suggestionFor(view);
+  const fitting = suggested && pickSize(sizes, suggested);
   return (
     <Page
       title="Choose the server" back={back}
@@ -211,7 +214,7 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
               legend="Size" dense value={form.size} error={errors.size} onChange={(size) => edit({ size })}
               hint={form.image.kind === "release" ? `The installation needs ${view.about.memoryGb} GB of memory, so smaller sizes are not listed.` : undefined}
               choices={sizes.map((s) => ({
-                value: s.value, title: s.label, text: s.detail,
+                value: s.value, title: s.label, text: s.detail, badge: s.value === fitting ? "Suggested" : undefined,
                 aside: s.monthlyUsd === undefined ? undefined : `${usd(s.monthlyUsd)} a month`,
               }))}
             />
@@ -221,6 +224,7 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
             value={Number.isNaN(form.diskGb) ? "" : String(form.diskGb)} error={errors.diskGb} disabled={view.diskFixed}
             hint={view.diskFixed
               ? `The disk can't be changed any more, because it holds ${lower(view.about.data)}.`
+              : suggested ? `${suggested.diskGb} GB suits what you said about its use. Leave room to grow: you can't change it after the deployment.`
               : "20 GB is a good start. Leave room to grow: you can't change it after the deployment."}
             onChange={(text) => edit({ diskGb: text === "" ? Number.NaN : Number(text) })}
           />

@@ -22,7 +22,7 @@ const make = () => createStore({ root: join(dir, "deployments"), templatesDir: j
 
 function record(id: string, extra: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
-    version: 1, id, product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-01T00:00:00.000Z", accountLabel: null, accountId: null,
+    version: 1, id, product: "draftmesh", definition: null, target: "digitalocean", environment: null, usage: null, createdAt: "2026-01-01T00:00:00.000Z", accountLabel: null, accountId: null,
     settings: {
       domain: "docs.example.com", name: "draftmesh", region: "nyc3", zone: "", size: "s", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
       signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null,

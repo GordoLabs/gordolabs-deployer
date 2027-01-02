@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, UserError } from "../shared/contract";
+import type { AppInfo, DeployerApi, DeploymentView, Environment, FieldErrors, ListedProduct, ProductId, ProductInfo, Result, SettingsInput, SourceView, TargetId, TargetOptions, Usage, UserError } from "../shared/contract";
+import { suggestTarget } from "../shared/suggest";
 import { Rail, type Work } from "./rail";
 import { AiToolsPage } from "./screens/ai-tools";
 import { Connect } from "./screens/connect";
@@ -12,6 +13,7 @@ import { Review } from "./screens/review";
 import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Off, Removing, TurnOffDialog } from "./screens/run";
 import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "./screens/settings";
 import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source, SwitchDialog } from "./screens/source";
+import { UsageQuestions } from "./screens/usage";
 import { ChooseProduct, Home, Welcome, Where, type FirstChoices } from "./screens/start";
 import {
   firstIncomplete, isBefore, isUnderWay, mergeSettings, neighbour, numberErrors, railStep, screenFor, sortErrors, stepsFor, whatOf, withClientSecret,
@@ -19,7 +21,7 @@ import {
 } from "./steps";
 import { Edition, Page, useFocusInvalid, useRunner, type Runner } from "./ui";
 
-type Route = { at: "home" } | { at: "choose" } | { at: "new"; product: ProductId } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "ai-tools" } | { at: "arrivals" } | { at: "documentation" } | { at: "open"; id: string };
+type Route = { at: "home" } | { at: "choose" } | { at: "usage"; product: ProductId } | { at: "new"; product: ProductId; usage?: Usage } | { at: "products" } | { at: "add"; from?: "choose" } | { at: "source"; product: ProductId } | { at: "people" } | { at: "ai-tools" } | { at: "arrivals" } | { at: "documentation" } | { at: "open"; id: string };
 
 interface AppProps {
   api: DeployerApi;
@@ -38,6 +40,8 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const [sources, setSources] = useState<Readonly<Record<ProductId, SourceView>>>({});
   const [route, setRoute] = useState<Route>(initialRoute);
   const [notice, setNotice] = useState<string | null>(null);
+  /** What somebody said about the use of the last product, for the next one. */
+  const [answers, setAnswers] = useState<Usage | null>(null);
   const [attempt, setAttempt] = useState(0);
   /** Counts the ways back to a status page: each opens it afresh, whatever step of the deployment was on screen. */
   const [returns, setReturns] = useState(0);
@@ -98,9 +102,10 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   }, [api, setSource]);
   useEffect(() => { quiet(loadProducts()); }, [loadProducts, quiet, at, attempt]);
 
-  const create = async ({ target, environment, source }: FirstChoices, product: ProductId, replaces?: string): Promise<FieldErrors> => {
+  const create = async ({ target, environment, source }: FirstChoices, product: ProductId, usage: Usage | null, replaces?: string): Promise<FieldErrors> => {
+    const own = source === "common" ? undefined : source;
     const result = await runner.call("create", () => (
-      source && source !== "common" ? api.create(target, product, environment ?? undefined, source) : environment ? api.create(target, product, environment) : api.create(target, product)
+      usage ? api.create(target, product, environment ?? undefined, own, usage) : own ? api.create(target, product, environment ?? undefined, own) : environment ? api.create(target, product, environment) : api.create(target, product)
     ));
     if (!result?.ok) return result?.fields ?? {};
     const view = result.value;
@@ -114,13 +119,14 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const version = info?.version ?? "";
   const who = server && { name: server.me.name, onSignOut: server.signOut };
   const work: Work = { views: underWay, onOpen: (id) => { setReturns((n) => n + 1); go({ at: "open", id }); } };
-  const start = (product: ProductId) => () => go({ at: "new", product });
+  /** Nobody has to say how many people use a Deployer: it is for administrators, and the smallest server is enough. */
+  const start = (product: ProductId) => () => go(product === "deployer" ? { at: "new", product } : { at: "usage", product });
   /** A listed product is only read from its repository now, so that nobody waits for the ones they don't use. */
   const choose = async (product: ProductId) => {
     const listing = products.some(({ id }) => id === product) ? undefined : listed.find(({ id }) => id === product);
-    if (!listing) return go({ at: "new", product });
+    if (!listing) return start(product)();
     const result = await runner.call(`add ${product}`, () => api.addProduct({ repository: listing.repository, branch: listing.branch }));
-    if (result?.ok) go({ at: "new", product: result.value.id });
+    if (result?.ok) start(result.value.id)();
   };
   const offers = offersOf(products, listed);
   const startAny = () => go({ at: "choose" });
@@ -139,19 +145,28 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     return (
       <Deployment
         key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} common={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} work={work} onSeen={seen}
-        onReplace={(choices) => create(choices, open.product, open.id)} replacing={runner} staging={stagingOf(open, views)}
+        onReplace={(choices) => create(choices, open.product, open.usage, open.id)} replacing={runner} staging={stagingOf(open, views)}
       />
     );
   }
   const home = views.size > 0;
-  const chosen = route.at === "new" ? products.find(({ id }) => id === route.product) : undefined;
-  if (chosen) {
+  const chosen = route.at === "new" || route.at === "usage" ? products.find(({ id }) => id === route.product) : undefined;
+  if (chosen && (route.at === "new" || route.at === "usage")) {
+    const ask = () => go({ at: "usage", product: chosen.id });
     return (
       <Shell rail={<Rail target={null} current="where" view={null} canOpen={never} onOpen={noop} onHome={home ? () => go({ at: "home" }) : null} work={work} who={who} version={version} />}>
-        <Where
-          runner={runner} product={chosen} initial="digitalocean" common={sources[chosen.id] ?? null} onChoose={(choices) => create(choices, chosen.id)}
-          back={{ label: "Back", onClick: () => go({ at: "home" }) }}
-        />
+        {route.at === "usage" ? (
+          <UsageQuestions
+            key="usage" product={chosen} initial={answers ?? latestUsage(views)} back={{ label: "Back", onClick: () => go({ at: "home" }) }}
+            onDone={(usage) => { setAnswers(usage); go({ at: "new", product: chosen.id, usage }); }} onSkip={() => go({ at: "new", product: chosen.id })}
+          />
+        ) : (
+          <Where
+            key="where" runner={runner} product={chosen} initial={route.usage ? suggestTarget(route.usage) : "digitalocean"} common={sources[chosen.id] ?? null}
+            usage={route.usage} onUsage={ask} onChoose={(choices) => create(choices, chosen.id, route.usage ?? null)}
+            back={{ label: "Back", onClick: chosen.id === "deployer" ? () => go({ at: "home" }) : ask }}
+          />
+        )}
       </Shell>
     );
   }
@@ -166,7 +181,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
   const back = () => go({ at: "home" });
   const toProducts = () => go({ at: "products" });
   const page = route.at === "source" ? sources[route.product] : undefined;
-  const elsewhere = ["new", "choose", "products", "add", "source", "documentation"].includes(route.at) || (["people", "arrivals", "ai-tools"].includes(route.at) && server);
+  const elsewhere = ["new", "usage", "choose", "products", "add", "source", "documentation"].includes(route.at) || (["people", "arrivals", "ai-tools"].includes(route.at) && server);
   const onDeployer = server ? undefined : start("deployer");
   return (
     <Shell rail={<Rail target={null} current={null} view={null} canOpen={never} onOpen={noop} onHome={elsewhere ? back : null} links={links} work={work} who={who} version={version} />}>
@@ -174,7 +189,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
         page
           ? <Source key="source" api={api} name={products.find(({ id }) => id === page.product)?.name ?? ""} source={page} onSource={setSource} onBack={toProducts} />
           : <p className="loading" role="status">Loading…</p>
-      ) : route.at === "new" || (route.at === "choose" && products.length === 0) ? (
+      ) : route.at === "new" || route.at === "usage" || (route.at === "choose" && products.length === 0) ? (
         <p className="loading" role="status">Loading…</p>
       ) : route.at === "choose" ? (
         <ChooseProduct key="choose" runner={runner} offers={offers} onChoose={(product) => void choose(product)} onAdd={() => go({ at: "add", from: "choose" })} onBack={back} />
@@ -207,6 +222,10 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     </Shell>
   );
 }
+
+/** People often set up several products for the same use. */
+const latestUsage = (views: ReadonlyMap<string, DeploymentView>): Usage | null =>
+  [...views.values()].filter((v) => v.usage).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.usage ?? null;
 
 /** The deployments to lead back to: those under way, and those that ended while their status page was not open. */
 function useWork(views: ReadonlyMap<string, DeploymentView> | null) {
@@ -461,7 +480,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
       case "where":
         return (
           <Where
-            runner={replacing} product={view.about} initial={target} environment={view.environment} back={previous("where")}
+            runner={replacing} product={view.about} initial={target} environment={view.environment} usage={view.usage} back={previous("where")}
             common={common} own={view.ownSource}
             onChoose={(choices) => (choices.target === target ? rechoose(choices)
               // The choice from before goes with it.
