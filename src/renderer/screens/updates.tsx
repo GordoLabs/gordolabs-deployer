@@ -39,7 +39,7 @@ export function useUpdates(server: ServerSession | undefined): UpdatesState {
 export const hasUpdate = (updates: Updates | null | undefined): boolean => Boolean(updates?.newest && updates.newest !== updates.commit);
 
 const PROBLEMS: Record<NonNullable<Updates["problem"]>, string> = {
-  look: "The server could not read the repository. Check that it still exists and that GitHub can be reached. If it is private, its access token may have expired: enter a new one where this server was set up, and update it there once.",
+  look: "The server could not read the repository. Check that it still exists and that its server can be reached. If it is private, its access token may have expired: enter a new one where this server was set up, and update it there once.",
   moved: "A newer version came out in the meantime, so nothing was installed. Look at it, then update.",
   build: "The new version could not be built, so nothing was changed. This is often a temporary download problem. Try again.",
   start: "The new version did not start, so the one before was put back. Your deployments are as they were. Wait for a newer version, or try again.",

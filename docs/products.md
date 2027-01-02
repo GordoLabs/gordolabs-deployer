@@ -5,7 +5,7 @@ The Deployer can set up any web app that runs in containers on one server. It cr
 deletion. The product's repository says the rest in one file, `deployer.json`.
 
 The Deployer comes with a list of products. Choose one under **Products** and set it up. To add one that is not in the list,
-choose **Products**, then **Add a product**, and enter its GitHub repository and branch.
+choose **Products**, then **Add a product**, and enter its repository, on GitHub or Forgejo, and the branch.
 
 To put a product in the list for everybody, add its `id`, `name`, `summary`, `repository` and `branch` to
 [`catalog.json`](../src/products/catalog.json). The repository has to be public and its branch has to hold a working
@@ -231,5 +231,5 @@ database and the files of the bucket if it made those. For this to work:
 
 - One product on a server: each one needs ports 80 and 443.
 - The product is built from its repository on the server. Compose services can also use ready-made images.
-- Repositories on github.com and GitHub Enterprise only, of either kind: SHA-1 or SHA-256.
+- Repositories on github.com, GitHub Enterprise and Forgejo only, of either kind: SHA-1 or SHA-256.
 - Every administrator of a [Deployer server](guide.md#deploy-the-deployer-as-a-server) can add products and deploy them.
