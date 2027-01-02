@@ -70,7 +70,7 @@ const NEXT: Record<Stage, string> = {
   planning: "The plan is being worked out.",
   review: "The plan is ready. Tell the person what it does, and call request_deploy with its id for the address where they deploy it.",
   applying: "It is being deployed.", finishing: "The server exists. Its address record, installation and certificate are being checked.",
-  ready: "It is running.", failed: "It did not work: see error. retry checks a server that exists again; plan_changes makes a new plan.",
+  ready: "It is running.", off: "It is turned off to save money, and its data is kept. A person can turn it on in the Deployer.", failed: "It did not work: see error. retry checks a server that exists again; plan_changes makes a new plan.",
   removing: "It is being deleted.", moved: "Another Deployer manages it.",
 };
 

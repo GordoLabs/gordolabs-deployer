@@ -32,6 +32,7 @@ function fakeAws(answers: Record<string, unknown | ((input: Input) => unknown)>)
       regions.push(region);
       return client;
     },
+    rds: () => client,
     route53: () => client,
     sts: () => client,
   };

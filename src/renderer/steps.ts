@@ -94,7 +94,7 @@ export function firstIncomplete(view: DeploymentView): ConfigStep {
   return "review";
 }
 
-export type Screen = ConfigStep | "deploy" | "finish" | "failed" | "manage" | "removing" | "moved";
+export type Screen = ConfigStep | "deploy" | "finish" | "failed" | "manage" | "off" | "removing" | "moved";
 
 /** Only its address records are left: nothing can be set up again, only tidied up. */
 export const isDeleted = (view: DeploymentView): boolean => !view.hasResources && view.dnsLeft.length > 0;
@@ -114,6 +114,8 @@ export function screenFor(view: DeploymentView, visit: Visit | null): Screen {
       // After a delete that stopped, only deleting goes on: no step may lead to a new plan.
       return view.removalFailed && visit?.step !== "connect" ? "failed" : visit?.step ?? "failed";
     case "ready": return visit?.step ?? "manage";
+    // Where turning it on makes a new server, the settings for that one can change first.
+    case "off": return visit && (view.rebuilds || visit.step === "connect") ? visit.step : "off";
     case "moved": return "moved";
   }
 }
@@ -125,10 +127,13 @@ export const isUnderWay = ({ stage }: DeploymentView): boolean => stage === "app
 export function workOf(view: DeploymentView): { text: string; state: "active" | "done" | "failed" } | null {
   switch (view.stage) {
     case "applying":
+      if (view.turning) return { text: view.turning === "off" ? "Turning off" : "Turning on", state: "active" };
+      return { text: "Deployment in progress", state: "active" };
     case "finishing": return { text: "Deployment in progress", state: "active" };
     case "removing": return { text: "Deletion in progress", state: "active" };
     // A delete that could not start leaves a running server, and a problem to read.
     case "ready": return view.problem ? { text: "Deployment needs attention", state: "failed" } : { text: "Deployment finished", state: "done" };
+    case "off": return view.problem || view.off === "partly" ? { text: "Deployment needs attention", state: "failed" } : { text: "Deployment turned off", state: "done" };
     case "failed": return { text: view.removalFailed ? "Deletion needs attention" : "Deployment needs attention", state: "failed" };
     default: return null;
   }
@@ -136,6 +141,15 @@ export function workOf(view: DeploymentView): { text: string; state: "active" | 
 
 /** The address that is deployed. `settings` can already hold one that is not. */
 export const liveDomain = (view: DeploymentView): string => view.url.replace(/^https:\/\//, "") || view.settings.domain;
+
+/**
+ * What a deployment that is off still costs a month, in dollars, where the provider's prices are the same everywhere: DigitalOcean takes
+ * $0.10 for a GB of a volume, and $5 for a reserved address that no server uses (docs.digitalocean.com, January 2027).
+ */
+export function offMonthlyUsd({ target, settings: { diskGb, database } }: DeploymentView): number | null {
+  if (target !== "digitalocean" || database?.kind === "managed") return null;
+  return 5 + (diskGb + (database?.kind === "machine" ? database.diskGb : 0)) / 10;
+}
 
 /** The firewall may keep everyone but Cloudflare out. */
 export const isClosed = ({ webLimit }: DeploymentView): boolean => webLimit !== null && ["on", "unsure", "outdated", "bypassed", "opening"].includes(webLimit);
@@ -145,6 +159,7 @@ export function railStep(view: DeploymentView, screen: Screen): StepId | null {
   switch (screen) {
     case "failed": return view.removalFailed || isDeleted(view) ? null : view.finishing ? "finish" : view.hasResources ? "deploy" : "review";
     case "manage":
+    case "off":
     case "moved":
     case "removing": return null;
     default: return screen;

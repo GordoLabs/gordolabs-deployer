@@ -10,7 +10,7 @@ import { Arrivals, HERE, MoveDialog, Moved } from "./screens/move";
 import { People, type ServerSession } from "./screens/people";
 import { hasUpdate, useUpdates } from "./screens/updates";
 import { Review } from "./screens/review";
-import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Removing } from "./screens/run";
+import { AbandonDialog, DeleteDialog, Deploying, Failed, Finish, Manage, Off, Removing, TurnOffDialog } from "./screens/run";
 import { Address, Server, SignIn, type OptionsState, type SettingsProps } from "./screens/settings";
 import { AddProduct, DEPLOYER_OFFER, offersOf, Products, Source, SwitchDialog } from "./screens/source";
 import { UsageQuestions } from "./screens/usage";
@@ -273,6 +273,7 @@ export function announcement(view: DeploymentView): string {
     case "removing": return view.progress.find((s) => s.state === "active")?.label ?? "";
     case "review": return "The plan is ready.";
     case "ready": return "Your server is ready.";
+    case "off": return view.off === "partly" ? "The deployment is only partly turned off." : "The deployment is turned off.";
     case "moved": return view.move?.state === "done" ? "The web Deployer has taken over." : "";
     case "finishing": {
       const { dns, install, site } = view.finishing ?? {};
@@ -327,6 +328,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
   const [errors, setErrors] = useState<FieldErrors>({});
   const [deleting, setDeleting] = useState(false);
   const [abandoning, setAbandoning] = useState(false);
+  const [turningOff, setTurningOff] = useState(false);
   const [moving, setMoving] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [connection, setConnection] = useState(0);
@@ -340,13 +342,14 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
     setErrors({});
     setDeleting(false);
     setAbandoning(false);
+    setTurningOff(false);
     setSwitching(false);
     setError(null);
   }, [working, setError]);
 
   const screen = screenFor(view, visit);
   // The page that tells how the work goes, or how it ended.
-  const onStatus = ["deploy", "finish", "removing", "failed", "manage"].includes(screen);
+  const onStatus = ["deploy", "finish", "removing", "failed", "manage", "off"].includes(screen);
   const underWay = isUnderWay(view);
   useEffect(() => {
     if (onStatus && !underWay) onSeen(id);
@@ -444,6 +447,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
   const canOpen = (step: StepId) => {
     if (runner.busy !== null || working || step === "deploy" || step === "finish") return false;
     if (step === "where" && view.hasResources) return false;
+    if (stage === "off" && !view.rebuilds && step !== "connect") return false;
     const steps = stepsFor(target, view.about);
     return current === null || steps.indexOf(current) > steps.indexOf(step);
   };
@@ -468,6 +472,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
 
   const askDelete = () => (connected ? (setError(null), setDeleting(true)) : connectFirst(null));
   const askAbandon = () => { setError(null); setAbandoning(true); };
+  const askTurnOff = () => (connected ? (setError(null), setTurningOff(true)) : connectFirst(null));
   const shared = { api, runner, view };
 
   const content = () => {
@@ -499,12 +504,12 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
           />
         );
       case "deploy": return <Deploying {...shared} />;
-      case "finish": return <Finish {...shared} info={info} onChange={() => go({ step: "review" })} onDelete={askDelete} onDiscard={() => void discard()} onAbandon={askAbandon} />;
+      case "finish": return <Finish {...shared} info={info} onChange={() => go({ step: "review" })} onDelete={askDelete} onTurnOff={askTurnOff} onDiscard={() => void discard()} onAbandon={askAbandon} />;
       case "removing": return <Removing {...shared} />;
       case "failed":
         return (
           <Failed
-            {...shared} onChange={() => go({ step: "review" })} onDelete={askDelete} onAbandon={askAbandon}
+            {...shared} onChange={() => go({ step: "review" })} onDelete={askDelete} onTurnOff={askTurnOff} onAbandon={askAbandon}
             info={info} onAllow={() => void setSsh(true)} onOpen={() => void setLimit(false)} onDiscard={() => void discard()} onConnect={() => connectFirst(null)}
             onRetry={() => (view.removalFailed ? askDelete() : view.finishing ? void runner.call("resume", () => api.resume(id)) : void plan())}
           />
@@ -512,11 +517,18 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
       case "manage":
         return (
           <Manage
-            {...shared} info={info} source={source} onSource={onSource} onChange={() => go({ step: "review" })} onDelete={askDelete} onAbandon={askAbandon}
+            {...shared} info={info} source={source} onSource={onSource} onChange={() => go({ step: "review" })} onDelete={askDelete} onTurnOff={askTurnOff} onAbandon={askAbandon}
             onSsh={(on) => void setSsh(on)} onLimit={(on) => void setLimit(on)} onUpgrade={() => void act("upgrade", () => api.upgrade(id))}
             onSwitch={() => (connected ? (setError(null), setSwitching(true)) : connectFirst(null))}
             staging={staging} onPromote={(from) => void act("promote", () => api.promote(id, from))}
             onDiscard={() => void discard()} onMove={() => { setError(null); setMoving(true); }} onReplaceKey={() => void act("key", () => api.replaceKey(id))}
+          />
+        );
+      case "off":
+        return (
+          <Off
+            {...shared} onTurnOn={() => void act("on", () => api.turnOn(id))} onTurnOff={() => void act("off", () => api.turnOff(id))} onConnect={() => connectFirst(null)}
+            onChange={() => go({ step: "review" })} onDiscard={() => void discard()} onDelete={askDelete} onAbandon={askAbandon}
           />
         );
       case "moved": return <Moved {...shared} />;
@@ -535,6 +547,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, wo
     >
       <div className="screen" key={screen}>{content()}</div>
       {deleting && <DeleteDialog {...shared} onClose={() => setDeleting(false)} />}
+      {turningOff && <TurnOffDialog {...shared} onConfirm={() => void act("off", () => api.turnOff(id))} onClose={() => { setError(null); setTurningOff(false); }} />}
       {moving && stage === "ready" && <MoveDialog {...shared} onClose={() => setMoving(false)} />}
       {switching && stage === "ready" && source && (
         <SwitchDialog

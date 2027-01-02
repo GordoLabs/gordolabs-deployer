@@ -140,6 +140,11 @@ export interface DeploymentRecord {
   dnsProxyAgreed: boolean;
   /** A delete started and has not finished: only another delete (or forget) may follow. */
   removing: boolean;
+  /**
+   * Turned off to save money: the disks and the address are kept, and nothing answers. "partly" from before anything is stopped until all of
+   * it is, and the same way back. `applied` stays true.
+   */
+  off: "off" | "partly" | null;
   /** The first-boot install failed, so the next follow() has to run it again. */
   installFailed: boolean;
   /** The site answered and the finishing steps completed. */
@@ -351,6 +356,12 @@ export interface TerraformEvent {
   message: string;
 }
 
+export interface SavedResource {
+  id: string;
+  /** What the provider calls it, when that is not the id. */
+  name: string;
+}
+
 export interface Terraform {
   /** Downloads and verifies the pinned Terraform when it is not there yet. */
   ensure(onProgress: (fraction: number) => void): Promise<void>;
@@ -365,6 +376,10 @@ export interface Terraform {
    * nothing. Throws NothingFoundError, before it, when the account holds none of the resources.
    */
   destroy(run: TerraformRun, onEvent: (e: TerraformEvent) => void, beforeChange: () => Promise<void>): Promise<void>;
+  /** Deletes only these addresses and what hangs on them. Does nothing when they are gone. Refuses to delete a disk or a database. */
+  destroyOnly(run: TerraformRun, addresses: string[], onEvent: (e: TerraformEvent) => void): Promise<void>;
+  /** What the saved state holds, by address, without asking the provider. Resources inside modules are left out. */
+  resources(folder: string): Promise<Record<string, SavedResource>>;
   outputs(run: TerraformRun): Promise<Record<string, string>>;
 }
 
@@ -376,8 +391,33 @@ export interface TargetContext {
   keyPair: KeyPair;
 }
 
+export interface PowerContext extends TargetContext {
+  /** What is there, from the Terraform state: names alone can be somebody else's. */
+  resources: Record<string, SavedResource>;
+  /** Rejects when the app closes. */
+  wait(ms: number): Promise<void>;
+  /** For the log of the step. */
+  note(text: string): void;
+}
+
+/** How a deployment is turned off and on without losing its disks and its address. Every method is safe to repeat. */
+export interface Power {
+  /** Stops the machines, and the managed database where the provider can. Resolves when the machines have stopped. */
+  off(ctx: PowerContext): Promise<void>;
+  /** The provider charges for a stopped machine as well, so these are deleted then, and an apply makes them again. */
+  deletes: string[];
+  /** Starts what off() stopped. Not used where `deletes` names something. */
+  on(ctx: PowerContext): Promise<void>;
+  /** For a provider that starts a stopped database again by itself: stops it once more. */
+  keepOff?(ctx: PowerContext): Promise<void>;
+  /** Wakes what has to run for the provider to delete it with a last snapshot. */
+  beforeDelete?(ctx: PowerContext): Promise<void>;
+}
+
 export interface TargetAdapter {
   id: TargetId;
+  /** null: the machine is not the app's to turn off. */
+  power: Power | null;
   /** Checks the credentials against the provider and names the account. Throws DeployError. */
   verify(credentials: StoredCredentials): Promise<{ accountId: string; accountLabel: string }>;
   options(credentials: StoredCredentials, region: string | undefined): Promise<TargetOptions>;

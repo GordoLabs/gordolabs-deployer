@@ -1,7 +1,7 @@
 // What the renderer is shown, computed from what main knows.
 import { isDeepStrictEqual } from "node:util";
 import type { DeploymentSettings, DeploymentView, DnsProviderId, Finishing, PlanReview, ProgressStep, Stage, TargetOptions, UserError, WebLimitState } from "../shared/contract";
-import { infoOf, productOf, type Product } from "../products";
+import { DEPLOYER, infoOf, productOf, type Product } from "../products";
 import type { DeploymentRecord, PlannedChange, Release, Source, TargetAdapter, TerraformRun } from "../shared/internal";
 import { OTHER_LABEL } from "./progress";
 
@@ -70,6 +70,8 @@ export interface Runtime {
   limitable: boolean;
   /** The same, for the project tag on AWS. */
   taggable: boolean;
+  /** While it is being turned off or on. */
+  turning: DeploymentView["turning"];
   /** The Deployer server it goes to did not answer the last time. */
   moveSilent: boolean;
   /** What this run of the app knows about the limit beyond the record. */
@@ -119,7 +121,7 @@ export function canDiscard(rt: Runtime): boolean {
   const { applied, hasResources, removing } = rt.record;
   if (removing || hasDnsLeft(rt.record)) return false;
   if (rt.stage === "review") return true;
-  if (rt.stage === "ready" || rt.stage === "finishing") return hasEdits(rt);
+  if (rt.stage === "ready" || rt.stage === "finishing" || rt.stage === "off") return hasEdits(rt);
   // Planning clears `finishing`, so a failure that still has it is one of the finishing steps.
   return rt.stage === "failed" && (applied || !hasResources) && (rt.finishing === null || hasEdits(rt));
 }
@@ -127,6 +129,16 @@ export function canDiscard(rt: Runtime): boolean {
 /** DigitalOcean's projects need nothing from the configuration; the tag on AWS is part of it. */
 export const canSetProject = ({ record: { target }, taggable, pending }: Runtime): boolean =>
   target === "digitalocean" || (target === "aws" && (taggable || pending?.release !== undefined));
+
+/**
+ * On the user's own server it would save nothing. A Deployer that updated itself would come back from its disk as the older one that is
+ * recorded here, and might not read its own data any more.
+ */
+export const canTurnOff = ({ target, product, applied, removing, move }: DeploymentRecord): boolean =>
+  target !== "server" && applied && !removing && move === null && !(product === DEPLOYER.id && target === "digitalocean");
+
+/** It is off, and turning it on makes a new server. */
+export const rebuilds = ({ off, target }: DeploymentRecord): boolean => off === "off" && target === "digitalocean";
 
 /** Whether forget() may drop a deployment that has resources. */
 export function canAbandon({ record, stage, givenUp }: Runtime): boolean {
@@ -157,6 +169,10 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: 
     ownsDnsRecord: record.hasResources && record.dnsRecords.some((own) => own.written && own.domain === record.settings.domain),
     dnsLeft: (hasDnsLeft(record) ? record.dnsRecords : oldRecords(record)).map(({ provider, domain }) => ({ provider, domain })),
     hasResources: record.hasResources,
+    off: record.off,
+    turning: rt.turning,
+    canTurnOff: canTurnOff(record) && data.sharesData.length === 0,
+    rebuilds: rebuilds(record),
     move: record.move && { to: record.move.to, state: record.move.state, silent: rt.moveSilent },
     keyDue: record.takeover?.keyDue ?? false,
     url: record.settings.domain ? `https://${record.settings.domain}` : "",

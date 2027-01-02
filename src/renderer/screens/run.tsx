@@ -1,7 +1,7 @@
 // The screens of a deployment that is under way, finished or in trouble.
 import { useMemo, useState } from "react";
 import { DNS_NAMES, type AppInfo, type DeployerApi, type DeploymentView, type Finishing, type SourceView, type UserError, type WebLimitState } from "../../shared/contract";
-import { hasSignInChoice, isClosed, isDeleted, liveDomain, TARGETS, whatOf } from "../steps";
+import { hasSignInChoice, isClosed, isDeleted, liveDomain, offMonthlyUsd, TARGETS, usd, whatOf } from "../steps";
 import { Button, CopyRow, Dialog, ErrorPanel, Page, Panel, Progress, StateMark, StepLogs, TextField, useSay, type PageAction, type Runner } from "../ui";
 import { DnsConnect } from "./dns";
 import { CheckForUpdates, LastCheck, shortRepository } from "./source";
@@ -18,10 +18,22 @@ export function Deploying({ runner, view }: Props) {
   const say = useSay();
   // On a server the user has, the installation itself is one of these steps.
   const long = view.target === "server";
+  const { turning } = view;
+  const keep = "You can keep using your computer, but keep this app open until it is done.";
+  if (turning) {
+    return (
+      <Page
+        title={turning === "off" ? "Turning off" : "Turning on"} error={runner.error}
+        lead={say(`${turning === "on" && view.settings.database?.kind === "managed" ? "Starting the database can take 15 minutes or more." : "This takes a few minutes."} ${keep}`)}
+      >
+        <Progress steps={view.progress} />
+      </Page>
+    );
+  }
   return (
     <Page
       title={runner.busy === "key" ? "Giving the server a new key" : runner.busy === "ssh" ? "Changing remote access" : runner.busy === "limit" ? "Opening the firewall" : "Deploying"} error={runner.error}
-      lead={say(`${long ? `Installing ${whatOf(view).name} can take up to 15 minutes.` : "This takes a few minutes."} You can keep using your computer, but keep this app open until it is done.`)}
+      lead={say(`${long ? `Installing ${whatOf(view).name} can take up to 15 minutes.` : "This takes a few minutes."} ${keep}`)}
     >
       <Progress steps={view.progress} activeHint={long ? "In progress. This can take up to 15 minutes." : undefined} />
     </Page>
@@ -170,8 +182,8 @@ const Undeployed = ({ runner, onDiscard, label = "Drop the changes" }: { runner:
   </Panel>
 );
 
-export function Finish(props: Props & { info: AppInfo | null; onChange: () => void; onDelete: () => void; onDiscard: () => void; onAbandon: () => void }) {
-  const { api, runner, view, onChange, onDelete, onDiscard, onAbandon } = props;
+export function Finish(props: Props & { info: AppInfo | null; onChange: () => void; onDelete: () => void; onTurnOff: () => void; onDiscard: () => void; onAbandon: () => void }) {
+  const { api, runner, view, onChange, onDelete, onTurnOff, onDiscard, onAbandon } = props;
   const { finishing } = view;
   const { ownerLink } = view.about;
   const up = finishing?.site.state === "done" && (finishing.setupLinkReady || !ownerLink);
@@ -196,7 +208,10 @@ export function Finish(props: Props & { info: AppInfo | null; onChange: () => vo
       <details>
         <summary>I want to stop</summary>
         <p>{leftovers(view)}</p>
-        <Button kind="danger" onClick={onDelete} disabled={runner.busy !== null}>Delete…</Button>
+        <div className="button-stack">
+          {view.canTurnOff && <Button onClick={onTurnOff} disabled={runner.busy !== null}>Turn off…</Button>}
+          <Button kind="danger" onClick={onDelete} disabled={runner.busy !== null}>Delete…</Button>
+        </div>
       </details>
     </Page>
   );
@@ -207,10 +222,10 @@ export function Finish(props: Props & { info: AppInfo | null; onChange: () => vo
 const UNKNOWN: UserError = { title: "Something stopped the last step.", hint: "Try again. If it stops at the same place, change the settings." };
 
 export function Failed(props: Props & {
-  onRetry: () => void; onChange: () => void; onDelete: () => void; onAllow: () => void; onOpen: () => void; onDiscard: () => void; onConnect: () => void;
+  onRetry: () => void; onChange: () => void; onDelete: () => void; onTurnOff: () => void; onAllow: () => void; onOpen: () => void; onDiscard: () => void; onConnect: () => void;
   onAbandon: () => void; info: AppInfo | null;
 }) {
-  const { api, runner, view, onRetry, onChange, onDelete, onAllow, onOpen, onDiscard, onConnect, onAbandon } = props;
+  const { api, runner, view, onRetry, onChange, onDelete, onTurnOff, onAllow, onOpen, onDiscard, onConnect, onAbandon } = props;
   const busy = runner.busy !== null;
   const say = useSay();
   if (view.removalFailed) return <RemovalFailed {...props} />;
@@ -244,7 +259,10 @@ export function Failed(props: Props & {
       {view.hasResources ? (
         <Panel title="If you want to stop">
           <p>{leftovers(view)}</p>
-          <Button kind="danger" onClick={onDelete} disabled={busy}>Delete…</Button>
+          <div className="button-stack">
+            {view.canTurnOff && <Button onClick={onTurnOff} disabled={busy}>Turn off…</Button>}
+            <Button kind="danger" onClick={onDelete} disabled={busy}>Delete…</Button>
+          </div>
         </Panel>
       ) : (
         <Panel title="If you want to stop">
@@ -412,10 +430,10 @@ function WebLimit({ runner, view, state, onLimit }: Pick<Props, "runner" | "view
   );
 }
 
-export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey }: Props & {
+export function Manage({ api, runner, view, info, source, onSource, onChange, onDelete, onTurnOff, onSsh, onLimit, onUpgrade, onSwitch, onDiscard, onAbandon, staging, onPromote, onMove, onReplaceKey }: Props & {
   onMove: () => void; onReplaceKey: () => void;
   staging: DeploymentView[]; onPromote: (from: string) => void;
-  onChange: () => void; onDelete: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onSwitch: () => void; onDiscard: () => void;
+  onChange: () => void; onDelete: () => void; onTurnOff: () => void; onSsh: (open: boolean) => void; onLimit: (on: boolean) => void; onUpgrade: () => void; onSwitch: () => void; onDiscard: () => void;
   onAbandon: () => void; info: AppInfo | null; source: SourceView | null; onSource: (source: SourceView) => void;
 }) {
   const say = useSay();
@@ -540,6 +558,23 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
           </div>
           <Button onClick={onChange} disabled={busy}>Change settings</Button>
         </section>
+        {view.canTurnOff && (
+          <section>
+            <div>
+              <h2>Turn off</h2>
+              <p>Takes the site offline to save money, and keeps {what.kept.charAt(0).toLowerCase() + what.kept.slice(1)}, the address and the settings. You can turn it on again at any time.</p>
+            </div>
+            <Button onClick={onTurnOff} disabled={busy}>Turn off…</Button>
+          </section>
+        )}
+        {cloud && view.sharesData.length > 0 && (
+          <section>
+            <div>
+              <h2>Turn off</h2>
+              <p>This deployment has to stay on, because {view.sharesData.map((u) => u.name).join(", ")} {view.sharesData.length > 1 ? "keep their databases" : "keeps its database"} on its data server.</p>
+            </div>
+          </section>
+        )}
         <section>
           <div>
             <h2>Backups</h2>
@@ -568,6 +603,105 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
           <div>
             <h2>Delete</h2>
             <p>{cloud ? `Deletes the server and ${view.product === "draftmesh" ? "its documents" : "everything on it"} for good.` : `Stops ${what.name}. ${what.kept} stay on the server.`}</p>
+          </div>
+          <Button kind="danger" onClick={onDelete} disabled={busy}>Delete…</Button>
+        </section>
+      </div>
+    </Page>
+  );
+}
+
+// --- Turned off --------------------------------------------------------------
+
+/** What the provider goes on charging for. */
+function StillCosts({ view }: { view: DeploymentView }) {
+  const { target, settings: { database, storage } } = view;
+  const { name } = TARGETS[target];
+  const total = offMonthlyUsd(view);
+  const disks = database?.kind === "machine" ? "The data disks" : "The data disk";
+  return (
+    <ul className="plain-list">
+      <li>{disks}, where everything is kept</li>
+      <li>{target === "digitalocean" ? "The address, which costs extra while no server uses it"
+        : target === "gcp" ? "The address, which costs more while the server is off" : "The address"}</li>
+      {database?.kind === "managed" && target === "digitalocean" && <li><b>The managed database, at its full price.</b> DigitalOcean has no way to pause it.</li>}
+      {database?.kind === "managed" && target === "aws" && <li>The database's storage and backups, but not the database itself</li>}
+      {database?.kind === "shared" && <li>The data server of {view.dataServer}, which holds its database and stays on</li>}
+      {storage?.kind === "managed" && <li>The files in the storage</li>}
+      {total !== null && <li>Together this is about <b>{usd(total)} a month</b>, at the prices {name} had in January 2027</li>}
+    </ul>
+  );
+}
+
+const WEEK = "AWS starts a database again when it has been off for seven days. The app then turns it off again, as long as the app is open and connected to your account.";
+
+export function TurnOffDialog({ runner, view, onConfirm, onClose }: Props & { onConfirm: () => void; onClose: () => void }) {
+  const what = whatOf(view);
+  const say = useSay();
+  return (
+    <Dialog title={`Turn off ${liveDomain(view)}?`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (runner.busy === null) onConfirm(); }}>
+        <p>Nobody can use {what.name} until you turn it on again. {what.holds} are kept.</p>
+        {view.target === "digitalocean" && (
+          <p>DigitalOcean charges the full price for a server that is only switched off. So the app <b>deletes the server and keeps its disk</b>. Turning it on makes a new server with that disk, which can take 15 minutes.</p>
+        )}
+        {view.product === "deployer" && <p>The servers that this Deployer set up keep running, but nobody can manage them until it is on again.</p>}
+        <p>You still pay for:</p>
+        <StillCosts view={view} />
+        {view.target === "aws" && view.settings.database?.kind === "managed" && <p>{say(WEEK)}</p>}
+        {runner.error && <ErrorPanel error={runner.error} />}
+        <div className="dialog-actions">
+          <Button onClick={onClose}>Keep it on</Button>
+          <button type="submit" className="button primary" disabled={runner.busy !== null}>Turn off</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function Off({ runner, view, onTurnOn, onTurnOff, onChange, onConnect, onDiscard, onDelete, onAbandon }: Props & {
+  onTurnOn: () => void; onTurnOff: () => void; onChange: () => void; onConnect: () => void; onDiscard: () => void; onDelete: () => void; onAbandon: () => void;
+}) {
+  const busy = runner.busy !== null;
+  const say = useSay();
+  const what = whatOf(view);
+  const partly = view.off === "partly";
+  const watched = view.target === "aws" && view.settings.database?.kind === "managed";
+  return (
+    <Page
+      title={partly ? "This is only partly turned off" : "Your deployment is turned off"}
+      lead={partly
+        ? "The last step stopped half-way, so some of it may still run and cost money. Nothing is lost. Go on in either direction."
+        : <><b>https://{liveDomain(view)}</b> is offline. {what.holds} are kept.</>}
+      error={runner.error ?? view.problem} primary={{ label: "Turn on", onClick: onTurnOn, disabled: busy }}
+      back={partly ? { label: "Turn off", onClick: onTurnOff, disabled: busy } : view.rebuilds ? { label: "Change settings", onClick: onChange, disabled: busy } : undefined}
+    >
+      <ServerGone runner={runner} view={view} onAbandon={onAbandon} />
+      {view.canDiscard && <Undeployed runner={runner} onDiscard={onDiscard} />}
+      {watched && view.credentials === "missing" && (
+        <Panel tone="warn" title="The app is not connected to your account">
+          <p>AWS starts the database again after seven days. Connect, so that the app can turn it off again.</p>
+          <Button onClick={onConnect} disabled={busy}>Connect</Button>
+        </Panel>
+      )}
+      <Panel title={partly ? "What you still pay for once it is off" : "What you still pay for"}>
+        <StillCosts view={view} />
+        {watched && view.credentials !== "missing" && <p>{say(WEEK)}</p>}
+      </Panel>
+      <div className="manage">
+        <section>
+          <div>
+            <h2>When you turn it on</h2>
+            <p>{view.target === "digitalocean"
+              ? "The app makes a new server with the disk and the address of the old one, and installs the same version. This can take 15 minutes."
+              : watched ? "The database starts first, then the server. This can take 15 minutes or more."
+              : "The server starts again as it was. This takes a few minutes."}</p>
+          </div>
+        </section>
+        <section>
+          <div>
+            <h2>Delete</h2>
+            <p>Deletes everything that is kept, for good.</p>
           </div>
           <Button kind="danger" onClick={onDelete} disabled={busy}>Delete…</Button>
         </section>
