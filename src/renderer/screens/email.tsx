@@ -24,6 +24,7 @@ export function trimEmail(email: EmailSettings | null): EmailSettings | null {
 const SES_KIND: Record<TargetId, ReactNode> = {
   digitalocean: <>For a server at DigitalOcean, choose <b>IAM user</b>. The Mail Manager kind needs a port that DigitalOcean blocks.</>,
   aws: <>Both work from a server at AWS. AWS recommends <b>Mail Manager</b>.</>,
+  azure: <>Both work from a server at Azure. AWS recommends <b>Mail Manager</b>.</>,
   gcp: <>Both work from a server at Google Cloud. AWS recommends <b>Mail Manager</b>.</>,
   server: <>If you are not sure, choose <b>IAM user</b>. The Mail Manager kind needs port 587, which some hosting companies block.</>,
 };

@@ -40,6 +40,12 @@ export const TARGETS: Record<TargetId, { name: string; line: string; suits: stri
     suits: "Best if your organization already uses AWS.",
     account: "AWS account",
   },
+  azure: {
+    name: "Microsoft Azure",
+    line: "Runs one server in your Azure subscription. There is more to set up first.",
+    suits: "Best if your organization already uses Azure or Microsoft 365.",
+    account: "Azure subscription",
+  },
   gcp: {
     name: "Google Cloud",
     line: "Runs one server in your Google Cloud project. There is more to set up first.",

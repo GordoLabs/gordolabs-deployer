@@ -72,7 +72,7 @@ it.each(TARGET_IDS)("packs a configuration for %s that is known", async (target)
   const own = record({ target, ...(target === "server" ? { server: { host: "203.0.113.50", port: 22, user: "root" } } : {}) });
   const store = await deployed(join(dir, target), own);
   const { templates } = await store.pack("one");
-  const provider = { digitalocean: PROVIDER, aws: 'provider["registry.terraform.io/hashicorp/aws"]', gcp: 'provider["registry.terraform.io/hashicorp/google"]', server: 'provider["terraform.io/builtin/terraform"]' }[target];
+  const provider = { digitalocean: PROVIDER, aws: 'provider["registry.terraform.io/hashicorp/aws"]', azure: 'provider["registry.terraform.io/hashicorp/azurerm"]', gcp: 'provider["registry.terraform.io/hashicorp/google"]', server: 'provider["terraform.io/builtin/terraform"]' }[target];
   expect(readParcel(JSON.stringify({ ...parcel, record: own, files: { ...parcel.files, templates, state: state(provider) } })).record.target).toBe(target);
 });
 

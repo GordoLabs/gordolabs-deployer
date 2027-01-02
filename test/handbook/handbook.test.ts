@@ -74,7 +74,7 @@ describe("the documentation", () => {
   });
 
   it("says which data is not on the server, and that its backup is another one", () => {
-    const library = (target: "aws" | "digitalocean" | "gcp", over: Parameters<typeof input>[0]) =>
+    const library = (target: "aws" | "azure" | "digitalocean" | "gcp", over: Parameters<typeof input>[0]) =>
       all(write([record({ id: "library", product: "library", definition: LIBRARY, target, settings: input({ name: "library", region: "eu-west-1", ...over }) })]));
     const here = library("aws", {});
     expect(here).toContain("| **Database** | On this server |");
@@ -88,7 +88,7 @@ describe("the documentation", () => {
     const tables = library("aws", { database: { kind: "dynamodb" } });
     expect(tables).toContain("Amazon DynamoDB, in tables whose names start with `library-`");
     expect(tables).toContain("| Tables (DynamoDB) |");
-    for (const target of ["digitalocean", "aws", "gcp"] as const) {
+    for (const target of ["digitalocean", "aws", "azure", "gcp"] as const) {
       const beside = library(target, { database: { kind: "machine", engine: "mysql", size: "s", diskGb: 30 } });
       expect(beside).toMatch(/MySQL on a server of its own, `[\w-]+-db`, size `s`, with a data disk of 30 GB/);
       expect(beside).toMatch(/is on the disk `[\w-]+-db-data`, and the Deployer makes no backups of it/);
@@ -159,7 +159,7 @@ describe("the documentation", () => {
 
   it("names the parts as Terraform does", () => {
     const main = (target: string) => readFileSync(new URL(`../../terraform/${target}/main.tf`, import.meta.url), "utf8");
-    for (const target of ["digitalocean", "aws", "gcp"] as const) {
+    for (const target of ["digitalocean", "aws", "azure", "gcp"] as const) {
       const file = main(target);
       const names = PLACES[target].parts(record({ target, settings: input({ name: "NAME", database: { kind: "machine", engine: "postgres", size: "s", diskGb: 20 } }), webLimit: ["104.16.0.0/13"] })).map((part) => part.name).join(" ");
       for (const suffix of ["-data", "-db", "-db-data", ...(target === "gcp" ? ["-db-deny", "-web", "-deny-web", "-ssh", "-deny-ssh"] : [])]) {

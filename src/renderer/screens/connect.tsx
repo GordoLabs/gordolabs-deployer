@@ -9,14 +9,16 @@ interface Secrets {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken: string;
+  clientSecret: string;
   password: string;
   passphrase: string;
 }
-const NO_SECRETS: Secrets = { token: "", accessKeyId: "", secretAccessKey: "", sessionToken: "", password: "", passphrase: "" };
+const NO_SECRETS: Secrets = { token: "", accessKeyId: "", secretAccessKey: "", sessionToken: "", clientSecret: "", password: "", passphrase: "" };
 
 const TITLES: Record<DeploymentView["target"], string> = {
   digitalocean: "Connect your DigitalOcean account",
   aws: "Connect your AWS account",
+  azure: "Connect your Azure subscription",
   gcp: "Connect your Google Cloud project",
   server: "Connect to your server",
 };
@@ -35,6 +37,7 @@ export function Connect({ api, runner, view, info, back, onDone }: {
   const [awsKind, setAwsKind] = useState<"keys" | "profile">("keys");
   const [profiles, setProfiles] = useState<string[]>([]);
   const [profile, setProfile] = useState("");
+  const [azure, setAzure] = useState({ tenantId: "", clientId: "", subscriptionId: "" });
   const [file, setFile] = useState<PickedFile | null>(null);
   const [server, setServer] = useState({ host: "", port: "22", user: "root" });
   const [auth, setAuth] = useState<"password" | "keyFile">("password");
@@ -60,6 +63,10 @@ export function Connect({ api, runner, view, info, back, onDone }: {
     secret: true, value: secrets[key], error: errors[key],
     onChange: (value: string) => setSecrets((s) => ({ ...s, [key]: value })),
   });
+  const azureId = (key: keyof typeof azure) => ({
+    value: azure[key], error: errors[key], placeholder: "00000000-0000-0000-0000-000000000000",
+    onChange: (value: string) => setAzure((a) => ({ ...a, [key]: value })),
+  });
   const pick = (purpose: "gcp-key" | "ssh-key") =>
     runner.quiet(api.pickFile(purpose).then((picked) => { if (picked) setFile(picked); }));
 
@@ -84,6 +91,15 @@ export function Connect({ api, runner, view, info, back, onDone }: {
               secretAccessKey: need("secretAccessKey", secrets.secretAccessKey, "Paste the secret access key."),
               ...(secrets.sessionToken.trim() ? { sessionToken: secrets.sessionToken.trim() } : {}),
             };
+        break;
+      case "azure":
+        result = {
+          target,
+          clientId: need("clientId", azure.clientId, "Paste the application (client) ID."),
+          tenantId: need("tenantId", azure.tenantId, "Paste the directory (tenant) ID."),
+          clientSecret: need("clientSecret", secrets.clientSecret, "Paste the value of the client secret."),
+          subscriptionId: need("subscriptionId", azure.subscriptionId, "Paste the subscription ID."),
+        };
         break;
       case "gcp":
         if (!file) missing.file = "Choose the key file you downloaded.";
@@ -284,6 +300,43 @@ export function Connect({ api, runner, view, info, back, onDone }: {
             </div>
           )}
         </>
+      )}
+
+      {target === "azure" && (
+        <ol className="instructions">
+          <Instruction title="Sign in to Azure">
+            <p>If you are new there, create an account and add a payment method. That gives you a subscription, which is what Azure bills.</p>
+            <LinkButton api={api} link="azure-signup" runner={runner}>Create an account</LinkButton>
+          </Instruction>
+          <Instruction title="Create an app registration">
+            <p>It is the Deployer's own sign-in. Choose <b>New registration</b>, name it deployer, leave the rest as it is, and choose <b>Register</b>. Its overview page then shows both IDs.</p>
+            <LinkButton api={api} link="azure-apps" runner={runner}>Open App registrations</LinkButton>
+            <TextField label="Application (client) ID" {...azureId("clientId")} />
+            <TextField label="Directory (tenant) ID" {...azureId("tenantId")} />
+            <Help question="Which IDs do I need?">
+              <p>The two with these names on the <b>Overview</b> page of the app registration. The <b>Object ID</b> next to them looks the same and doesn't work here.</p>
+              <p><b>Can't create one?</b> Some organizations allow that only to administrators. Ask yours for an app registration with the role Contributor in one subscription, and for these four values.</p>
+            </Help>
+          </Instruction>
+          <Instruction title="Create a client secret and paste it here">
+            <p>In the app registration, open <b>Certificates &amp; secrets</b> and choose <b>New client secret</b>. Azure shows its value only once.</p>
+            <TextField label="Client secret" {...secret("clientSecret")} />
+            <Help question="Which secret do I need?">
+              <p>What stands under <b>Value</b>. The <b>Secret ID</b> next to it is only a name for it and doesn't work here.</p>
+              <p>Azure asks when the secret should expire. After that day the site keeps running, but the app needs a new secret before it can change, update or delete the server.</p>
+              <p><b>Lost it?</b> Azure can't show it again. Create a new one, and delete the old one when nothing uses it.</p>
+            </Help>
+          </Instruction>
+          <Instruction title="Let it use your subscription">
+            <p>Open your subscription, then <b>Access control (IAM)</b>. Choose <b>Add role assignment</b>, pick <b>Contributor</b> under <b>Privileged administrator roles</b>, and select deployer as the member. It can take a few minutes to work.</p>
+            <LinkButton api={api} link="azure-subscriptions" runner={runner}>Open the subscriptions page</LinkButton>
+            <TextField label="Subscription ID" {...azureId("subscriptionId")} />
+            <Help question="Why Contributor, and can I limit it?">
+              <p>The app makes a resource group for each deployment and everything in it, which needs this role for the whole subscription. It can't let other people in: that takes the role Owner, which you should not give it.</p>
+              <p>To keep the app away from everything else you have, create a subscription only for the Deployer. That costs nothing by itself.</p>
+            </Help>
+          </Instruction>
+        </ol>
       )}
 
       {target === "gcp" && (

@@ -129,9 +129,9 @@ describe("a Deployer that updates itself", () => {
 });
 
 describe("the configurations", () => {
-  it("covers three clouds and a server you already have", () => {
-    expect(ROOTS).toHaveLength(4);
-    expect(ROOTS).toEqual(expect.arrayContaining(["aws", "gcp", "server"]));
+  it("covers four clouds and a server you already have", () => {
+    expect(ROOTS).toHaveLength(5);
+    expect(ROOTS).toEqual(expect.arrayContaining(["aws", "azure", "digitalocean", "gcp", "server"]));
   });
 
   it.each(ROOTS)("%s uses the shared bootstrap module", (root) => {

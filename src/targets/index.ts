@@ -3,6 +3,7 @@ import type { FieldErrors, SettingsInput, TargetId } from "../shared/contract";
 import { ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE } from "../shared/data-services";
 import type { TargetAdapter } from "../shared/internal";
 import { awsTarget, type AwsClients } from "./aws";
+import { azureTarget } from "./azure";
 import { digitalOceanTarget } from "./digitalocean";
 import { gcpTarget } from "./gcp";
 import { serverTarget } from "./server";
@@ -22,6 +23,7 @@ export function createTargets(deps: TargetDeps = {}): Record<TargetId, TargetAda
   return {
     digitalocean: digitalOceanTarget(fetchFn),
     aws: awsTarget(deps.awsClients),
+    azure: azureTarget(fetchFn),
     gcp: gcpTarget(fetchFn),
     server: serverTarget(),
   };

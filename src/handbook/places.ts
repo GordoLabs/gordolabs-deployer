@@ -98,6 +98,40 @@ export const PLACES: Record<TargetId, Place> = {
     ],
     installLog: "tail -n 100 /var/log/cloud-init-output.log",
   },
+  azure: {
+    name: "Microsoft Azure",
+    user: "deployer",
+    parts({ settings: { name, database }, sharedData, outputs }) {
+      const all = (type: string): string => `https://portal.azure.com/#browse/${q(type)}`;
+      return [
+        { what: "Resource group, which holds all the rest", name, link: "https://portal.azure.com/#browse/resourcegroups" },
+        { what: "Server (virtual machine)", name, link: all("Microsoft.Compute/VirtualMachines") },
+        { what: "Data disk (managed disk)", name: `${name}-data`, link: all("Microsoft.Compute/disks") },
+        { what: "Fixed address (public IP address)", name: `${name}, ${outputs?.publicIp ?? "none yet"}`, link: all("Microsoft.Network/PublicIpAddresses") },
+        { what: "Firewall (network security group)", name, link: all("Microsoft.Network/NetworkSecurityGroups") },
+        { what: "Network (virtual network)", name: sharedData ? "the one of the data server it uses" : name, link: all("Microsoft.Network/virtualNetworks") },
+        ...(database?.kind === "managed" ? [{ what: "Database (Azure Database for PostgreSQL)", name: `its name starts with ${name}-db-`, link: all("Microsoft.DBforPostgreSQL/flexibleServers") }] : []),
+        ...(database?.kind === "machine" ? [
+          { what: "Data server (virtual machine)", name: `${name}-db`, link: all("Microsoft.Compute/VirtualMachines") },
+          { what: "Disk of the database (managed disk)", name: `${name}-db-data`, link: all("Microsoft.Compute/disks") },
+          { what: "Firewall of the data server (network security group)", name: `${name}-db`, link: all("Microsoft.Network/NetworkSecurityGroups") },
+        ] : []),
+      ];
+    },
+    snapshot: {
+      how: "Open the data disk under **Disks**, and choose **Create snapshot**. Put it in another resource group, because this one is deleted with the deployment.",
+      schedule: "To do it on a schedule, use Azure Backup for disks. It is not set up until you do it.",
+      link: "https://learn.microsoft.com/azure/backup/disk-backup-overview",
+    },
+    wayIn: () => [
+      "In the Azure portal, open the virtual machine, then **Reset password** under **Help**. Choose **Add SSH public key**, enter the user name `deployer` and paste your public key.",
+      "Open the network security group, and add an inbound security rule that allows port 22 from your address. Its priority has to be a number below 4000.",
+      "Sign in as `deployer`. It can use `sudo` without a password.",
+      BACK,
+      "Azure describes this under [Reset access to a Linux virtual machine](https://learn.microsoft.com/troubleshoot/azure/virtual-machines/linux/reset-password).",
+    ],
+    installLog: "sudo tail -n 100 /var/log/cloud-init-output.log",
+  },
   gcp: {
     name: "Google Cloud",
     user: "draftmesh",

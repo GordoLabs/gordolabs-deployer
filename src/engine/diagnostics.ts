@@ -53,12 +53,22 @@ const KNOWN: { match: RegExp; title: string; hint: string }[] = [
     hint: "A database in Amazon RDS with backups needs a paid plan. Upgrade the plan in the AWS console, or keep the database on the server. Then try again.",
   },
   {
+    match: /RequestDisallowedByPolicy/i,
+    title: "A policy of your organization does not allow this.",
+    hint: "Ask the administrator of your Azure subscription which regions and sizes you may use, and choose one of those.",
+  },
+  {
+    match: /ReadOnlyDisabledSubscription|subscription[^\n]{0,80} is disabled/i,
+    title: "Your Azure subscription is turned off.",
+    hint: "Open the subscription in the Azure portal to see what it needs, such as a payment method. Then try again.",
+  },
+  {
     match: /quota|LimitExceeded|exceed your \S+ limit|limit (has been )?(exceeded|reached)|maximum number of/i,
     title: "Your cloud account has reached one of its limits.",
     hint: "Delete something you no longer use, pick a smaller size or another region, or ask the provider to raise the limit. Then try again.",
   },
   {
-    match: /InsufficientInstanceCapacity|ZONE_RESOURCE_POOL_EXHAUSTED|requested (instance type|configuration)[^\n]*not supported|does not support creating a DB instance|size is (not available|unavailable)|not available in (this|the) (region|zone)/i,
+    match: /InsufficientInstanceCapacity|SkuNotAvailable|AllocationFailed|OverconstrainedAllocationRequest|LocationIsOfferRestricted|ZONE_RESOURCE_POOL_EXHAUSTED|requested (instance type|configuration)[^\n]*not supported|does not support creating a DB instance|size is (not available|unavailable)|not available in (this|the) (region|zone)/i,
     title: "This size is not available in the chosen region right now.",
     hint: "Pick another size, or another region, and try again.",
   },
@@ -73,12 +83,12 @@ const KNOWN: { match: RegExp; title: string; hint: string }[] = [
     hint: "The details below show where it stopped. Trying again is safe.",
   },
   {
-    match: /InvalidClientTokenId|SignatureDoesNotMatch|AuthFailure|ExpiredToken|RequestExpired|InvalidAccessKeyId|no valid credential sources|failed to refresh cached credentials|unable to authenticate you|invalid_grant|invalid authentication credentials|could not find default credentials|(status code:?|error|POST|GET)[^\n]{0,200}\b401\b/i,
+    match: /InvalidClientTokenId|SignatureDoesNotMatch|AuthFailure|ExpiredToken|RequestExpired|InvalidAccessKeyId|no valid credential sources|failed to refresh cached credentials|unable to authenticate you|invalid_grant|AADSTS\d+|invalid authentication credentials|could not find default credentials|(status code:?|error|POST|GET)[^\n]{0,200}\b401\b/i,
     title: "Your cloud account did not accept the sign-in details.",
     hint: "They may have expired or been deleted. Connect the account again, then retry.",
   },
   {
-    match: /UnauthorizedOperation|AccessDenied|not authorized to perform|you are not authorized|PERMISSION_DENIED|insufficientPermissions|insufficient authentication scopes|required '[^']+' permission|\b403\b|forbidden/i,
+    match: /UnauthorizedOperation|AuthorizationFailed|AccessDenied|not authorized to perform|you are not authorized|PERMISSION_DENIED|insufficientPermissions|insufficient authentication scopes|required '[^']+' permission|\b403\b|forbidden/i,
     title: "Your sign-in details are not allowed to do this.",
     hint: "Give them the permissions the connect step lists, or connect with an account that has them. Then try again.",
   },

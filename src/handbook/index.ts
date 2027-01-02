@@ -83,7 +83,8 @@ function firewallLines({ target, webLimit, sshCidr }: DeploymentRecord): string[
 function elsewhere({ target, settings: { name, database, storage }, share, sharedData }: DeploymentRecord): { what: "database" | "files"; name: string; where: string; backup: string }[] {
   const place = PLACES[target];
   const others = (share?.used ?? []).filter((u) => !u.gone).map((u) => code(u.name));
-  const link = target === "aws" ? "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html" : "https://docs.digitalocean.com/products/databases/postgresql/how-to/restore-from-backups/";
+  const link = target === "aws" ? "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html"
+    : target === "azure" ? "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore" : "https://docs.digitalocean.com/products/databases/postgresql/how-to/restore-from-backups/";
   return [
     ...(database?.kind === "managed" ? [{
       what: "database" as const, name: MANAGED_DATABASE[target] ?? "", where: `${MANAGED_DATABASE[target]}, size ${code(database.size)}`,

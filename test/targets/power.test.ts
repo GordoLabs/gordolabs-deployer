@@ -174,3 +174,96 @@ describe("Google Cloud", () => {
     expect((await failure(createTargets({ fetchFn }).gcp.power!.on(power("gcp", credentials, machine).ctx), [privateKey])).user.title).toMatch(/no longer in your Google Cloud account/);
   });
 });
+
+describe("Azure", () => {
+  const SUB = "aaaaaaaa-0000-4000-8000-000000000001";
+  const TENANT = "bbbbbbbb-0000-4000-8000-000000000002";
+  const SECRET = "not~a.real-secret";
+  const credentials = { target: "azure", tenantId: TENANT, clientId: TENANT, clientSecret: SECRET, subscriptionId: SUB } as const;
+  const GROUP = `/subscriptions/${SUB}/resourceGroups/docs/providers`;
+  const machine = (name: string) => ({ id: `${GROUP}/Microsoft.Compute/virtualMachines/${name}`, name });
+  const all = {
+    "azurerm_linux_virtual_machine.this": machine("docs"), "azurerm_linux_virtual_machine.data_server[0]": machine("docs-db"),
+    "azurerm_postgresql_flexible_server.this[0]": { id: `${GROUP}/Microsoft.DBforPostgreSQL/flexibleServers/docs-db-1`, name: "docs-db-1" },
+  };
+  const one = { "azurerm_linux_virtual_machine.this": machine("docs") };
+
+  function cloud(state: Record<string, string> = { docs: "running", "docs-db": "running", "docs-db-1": "Ready" }, { full = false, refuses = "" } = {}) {
+    const acts: string[] = [];
+    const failed = new Set<string>();
+    const next: Record<string, string> = { deallocating: "deallocated", starting: "running", Stopping: "Stopped", Starting: "Ready" };
+    const tick = (): void => { for (const id of Object.keys(state)) state[id] = next[state[id]!] ?? state[id]!; };
+    const fetchFn = fakeFetch({});
+    fetchFn.mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.host === "login.microsoftonline.com") return new Response(JSON.stringify({ access_token: "fake" }));
+      const [, kind, id, action] = /\/(virtualMachines|flexibleServers)\/([^/]+)(?:\/(\w+))?$/.exec(url.pathname)!;
+      if (!state[id!]) return new Response(JSON.stringify({ error: { code: "ResourceNotFound" } }), { status: 404 });
+      if (init?.method !== "POST") {
+        return new Response(JSON.stringify(kind === "flexibleServers" ? { properties: { state: state[id!] } }
+          : { statuses: [{ code: failed.has(id!) ? "ProvisioningState/failed/AllocationFailed" : "ProvisioningState/succeeded" }, { code: `PowerState/${state[id!]}` }] }));
+      }
+      if (refuses) return new Response(JSON.stringify({ error: { code: refuses } }), { status: 409 });
+      acts.push(`${action} ${id}`);
+      if (kind === "flexibleServers") state[id!] = action === "stop" ? "Stopping" : "Starting";
+      else if (action === "deallocate") state[id!] = "deallocating";
+      else if (full) failed.add(id!);
+      else state[id!] = "starting";
+      return new Response(null, { status: 202 });
+    });
+    return { azure: createTargets({ fetchFn }).azure, acts, tick, state };
+  }
+
+  it("gives the servers back and then stops the database, and starts them the other way round", async () => {
+    const c = cloud();
+    const { ctx } = power("azure", credentials, all, c.tick);
+    await c.azure.power!.off(ctx);
+    expect(c.acts).toEqual(["deallocate docs", "deallocate docs-db", "stop docs-db-1"]);
+    await c.azure.power!.on(ctx);
+    expect(c.acts.slice(3)).toEqual(["start docs-db-1", "start docs-db", "start docs"]);
+    expect(c.state).toEqual({ docs: "running", "docs-db": "running", "docs-db-1": "Ready" });
+    expect(c.azure.power!.deletes).toEqual([]);
+  });
+
+  it("also gives back a server that was shut down from the inside, because that one still costs its full price", async () => {
+    const c = cloud({ docs: "stopped" });
+    await c.azure.power!.off(power("azure", credentials, one, c.tick).ctx);
+    expect(c.acts).toEqual(["deallocate docs"]);
+    const again = cloud({ docs: "stopped" });
+    await again.azure.power!.on(power("azure", credentials, one, again.tick).ctx);
+    expect(again.acts).toEqual(["start docs"]);
+  });
+
+  it("stops a database again that Azure has started, and wakes it before it is deleted", async () => {
+    const c = cloud({ docs: "deallocated", "docs-db": "deallocated", "docs-db-1": "Ready" });
+    const { ctx } = power("azure", credentials, all, c.tick);
+    await c.azure.power!.keepOff!(ctx);
+    await c.azure.power!.keepOff!(ctx);
+    expect(c.acts).toEqual(["stop docs-db-1"]);
+    await c.azure.power!.beforeDelete!(ctx);
+    expect(c.acts).toEqual(["stop docs-db-1", "start docs-db-1"]);
+  });
+
+  it("shuts down only the servers that the next step replaces", async () => {
+    const c = cloud();
+    const { ctx } = power("azure", credentials, all, c.tick);
+    await c.azure.stopToReplace!(ctx, ["azurerm_managed_disk.data", "azurerm_linux_virtual_machine.this"]);
+    expect(c.acts).toEqual(["deallocate docs"]);
+    await cloud({}).azure.stopToReplace!(ctx, ["azurerm_linux_virtual_machine.this"]);
+  });
+
+  it("says when something is gone, and when Azure has no server left, at once or later", async () => {
+    const title = async (c: ReturnType<typeof cloud>): Promise<string> =>
+      (await failure(c.azure.power!.on(power("azure", credentials, one, c.tick).ctx), [SECRET])).user.title;
+    expect(await title(cloud({}))).toMatch(/no longer in your Azure account/);
+    expect(await title(cloud({ docs: "deallocated" }, { refuses: "AllocationFailed" }))).toMatch(/no free server/);
+    expect(await title(cloud({ docs: "deallocated" }, { full: true }))).toMatch(/no free server/);
+  });
+
+  it("takes its token nowhere but to the resources of a subscription", async () => {
+    const c = cloud();
+    const bad = { "azurerm_linux_virtual_machine.this": { id: "@evil.example.com/virtualMachines/docs", name: "docs" } };
+    await expect(c.azure.power!.off(power("azure", credentials, bad).ctx)).rejects.toThrow();
+    expect(c.acts).toEqual([]);
+  });
+});

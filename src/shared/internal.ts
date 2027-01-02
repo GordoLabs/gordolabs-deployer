@@ -206,6 +206,7 @@ export type StoredCredentials =
   | { target: "digitalocean"; token: string }
   | { target: "aws"; kind: "keys"; accessKeyId: string; secretAccessKey: string; sessionToken?: string }
   | { target: "aws"; kind: "profile"; profile: string }
+  | { target: "azure"; tenantId: string; clientId: string; clientSecret: string; subscriptionId: string }
   | { target: "gcp"; serviceAccountJson: string }
   | { target: "server" };
 
@@ -421,6 +422,11 @@ export interface TargetAdapter {
   id: TargetId;
   /** null: the machine is not the app's to turn off. */
   power: Power | null;
+  /**
+   * For a provider where Terraform takes the data disk away from a machine that still runs: shuts down the ones at these addresses, which the
+   * next apply replaces. One that is gone already needs nothing.
+   */
+  stopToReplace?(ctx: PowerContext, addresses: string[]): Promise<void>;
   /** Checks the credentials against the provider and names the account. Throws DeployError. */
   verify(credentials: StoredCredentials): Promise<{ accountId: string; accountLabel: string }>;
   options(credentials: StoredCredentials, region: string | undefined): Promise<TargetOptions>;

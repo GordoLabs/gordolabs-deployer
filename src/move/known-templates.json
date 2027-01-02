@@ -41,6 +41,21 @@
     "87c5b5343743d34d83bb1949d933c4153473654c3ee0a671d83d7d5c847e5054",
     "91fc95f40c9e5d93e9c7f5cea6a96de39a8e522d46e4785198212580babb471f"
   ],
+  "azure/.terraform.lock.hcl": [
+    "c8b5c193367b077bcb2c8d1323ff5baa93ad1cafc0e23dfcded4658d4a76b1e9"
+  ],
+  "azure/main.tf": [
+    "a0eb1d34f9a10f35a9cebc8db2aea648f5f9ffa9c3ada423155618472f7ba365"
+  ],
+  "azure/outputs.tf": [
+    "6f505cdac5c31b54bf72fae301b4efab4f60270a0327e9ac3403d3331165b873"
+  ],
+  "azure/variables.tf": [
+    "8605d507cf36b10f2a78b7fa24145dcd3378acd45615e30b9e0fa6f91937c2f8"
+  ],
+  "azure/versions.tf": [
+    "fe89ba56a15bf37755d77e2b241774acfc4a19fd184e935225e6fede01b4a2e8"
+  ],
   "digitalocean/.terraform.lock.hcl": [
     "ada18fcd779a8397b5921fa736af9b3c63306b8389679636af93ebe9f0d3b554"
   ],

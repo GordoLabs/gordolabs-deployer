@@ -3,7 +3,7 @@
 // names a file path, and never sends a command: it picks from the methods of DeployerApi, and main
 // validates every argument.
 
-export const TARGET_IDS = ["digitalocean", "aws", "gcp", "server"] as const;
+export const TARGET_IDS = ["digitalocean", "aws", "azure", "gcp", "server"] as const;
 export type TargetId = (typeof TARGET_IDS)[number];
 
 /**
@@ -86,6 +86,7 @@ export type Credentials =
   | { target: "digitalocean"; token: string }
   | { target: "aws"; kind: "keys"; accessKeyId: string; secretAccessKey: string; sessionToken?: string }
   | { target: "aws"; kind: "profile"; profile: string }
+  | { target: "azure"; tenantId: string; clientId: string; clientSecret: string; subscriptionId: string }
   | { target: "gcp"; keyFileRef: string }
   | {
       target: "server";
@@ -441,7 +442,7 @@ export const USAGE = {
   /** How bad it is to lose a day of work. */
   loss: ["trial", "bearable", "critical"],
   files: ["few", "many"],
-  has: ["none", "aws", "gcp", "server"],
+  has: ["none", "aws", "azure", "gcp", "server"],
 } as const;
 export type Usage = { -readonly [K in keyof typeof USAGE]: (typeof USAGE)[K][number] };
 
@@ -628,7 +629,7 @@ export interface DraftmeshSaved {
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
-  "gcp-compute-api", "gcp-pricing", "deployment-guide", "deployer-security",
+  "gcp-compute-api", "gcp-pricing", "azure-signup", "azure-apps", "azure-subscriptions", "azure-pricing", "azure-database-pricing", "deployment-guide", "deployer-security",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
   "ses-guide", "ses-identities", "ses-smtp", "ses-account", "do-database-pricing", "aws-database-pricing", "aws-dynamodb-pricing",
 ] as const;

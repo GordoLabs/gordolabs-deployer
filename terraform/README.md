@@ -6,6 +6,7 @@ settings, keeps the state and brings its own Terraform.
 | Folder | What it creates |
 |---|---|
 | [`aws/`](aws) | An EC2 instance in its own small VPC, an encrypted EBS data disk, an Elastic IP. With `database`, PostgreSQL in Amazon RDS, with `data_server`, a second instance that runs the database, and with `storage`, a private S3 bucket. |
+| [`azure/`](azure) | A resource group with a virtual machine in its own virtual network, a managed disk, a static public address, a network security group. With `database`, Azure Database for PostgreSQL, and with `data_server`, a second machine that runs the database. Azure Blob Storage has no S3 interface, so there is no `storage`. |
 | [`gcp/`](gcp) | A Compute Engine VM, a persistent data disk, a static address, firewall rules. With `data_server`, a second VM that runs the database. |
 | [`digitalocean/`](digitalocean) | A Droplet, a block-storage volume, a reserved IP, a firewall. With `database`, a managed PostgreSQL cluster, and with `data_server`, a second Droplet that runs the database. |
 | [`server/`](server) | Nothing new: it signs in to a Linux server over SSH and sets it up. |

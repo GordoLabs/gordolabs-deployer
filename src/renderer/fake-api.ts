@@ -107,6 +107,17 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         defaults: { region: "us-east-1", zone: "", size: "t3.medium" },
         projects: { choices: [{ value: "Website", label: "Website" }], usual: null },
       };
+    case "azure":
+      return {
+        ...none,
+        regions: [
+          { value: "eastus2", label: "East US 2", detail: "eastus2" }, { value: "westeurope", label: "West Europe", detail: "westeurope" },
+        ],
+        sizes: [size("Standard_B2als_v2", 2, 4), size("Standard_B2as_v2", 2, 8), size("Standard_B4as_v2", 4, 16), size("Standard_B8as_v2", 8, 32)],
+        dnsZones: zones.map((z) => ({ value: `dns/${z.label}`, label: z.label, detail: "dns" })),
+        databases: [size("B_Standard_B1ms", 1, 2), size("B_Standard_B2s", 2, 4), size("B_Standard_B2ms", 2, 8)],
+        defaults: { region: "eastus2", zone: "", size: "Standard_B2als_v2" },
+      };
     case "gcp": {
       const chosen = region || "us-central1";
       return {
@@ -128,6 +139,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
 const RESOURCES: Record<TargetId, string[]> = {
   digitalocean: ["Server", "Data disk", "Fixed address", "Firewall"],
   aws: ["Private network", "Server", "Data disk", "Fixed address", "Firewall"],
+  azure: ["Resource group", "Private network", "Server", "Data disk", "Fixed address", "Firewall"],
   gcp: ["Server", "Data disk", "Fixed address", "Firewall rules"],
   server: ["DraftMesh on your server"],
 };
@@ -291,6 +303,7 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   "connect-saved": () => [fakeView()],
   "connect-replace": () => [fakeView({ credentials: "remembered", accountLabel: "Example team" })],
   "connect-aws": () => [fakeView({ target: "aws" })],
+  "connect-azure": () => [fakeView({ target: "azure" })],
   "connect-gcp": () => [fakeView({ target: "gcp" })],
   "connect-server": () => [fakeView({ target: "server" })],
   address: () => [fakeView({ credentials: "session", accountLabel: "Example team" })],
@@ -392,7 +405,7 @@ function reviewFor(target: TargetId, replaces: boolean): DeploymentView["review"
     remove: [],
     replacesMachine: replaces,
     monthlyUsd: target === "digitalocean" ? 24 : null,
-    pricingUrl: target === "aws" || target === "gcp" ? "https://example.com/pricing" : null,
+    pricingUrl: target === "aws" || target === "azure" || target === "gcp" ? "https://example.com/pricing" : null,
     dns: null,
     workos: null,
     project: null,
@@ -708,7 +721,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
         const previous = options.previousFingerprint;
         return { ok: true, value: { kind: "confirmHostKey", fingerprint: FAKE_FINGERPRINT, ...(previous ? { previous } : {}) } };
       }
-      const accountLabel = { digitalocean: "Example team", aws: "Account 111122223333", gcp: "example-project", server: "root at your server" }[credentials.target];
+      const accountLabel = { digitalocean: "Example team", aws: "Account 111122223333", azure: "Example subscription", gcp: "example-project", server: "root at your server" }[credentials.target];
       patch(id, { credentials: remember || credentials.target === "server" ? "remembered" : "session", accountLabel });
       if (during(id, "review")) settle(id);
       return { ok: true, value: { kind: "connected", accountLabel } };

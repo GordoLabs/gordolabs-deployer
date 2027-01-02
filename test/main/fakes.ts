@@ -235,6 +235,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
       off: act("power off"), on: act("power on"), deletes: id === "digitalocean" ? ["droplet"] : [],
       ...(id === "aws" ? { keepOff: act("keep off"), beforeDelete: act("wake") } : {}),
     },
+    ...(id === "azure" ? { stopToReplace: async (_ctx, addresses) => void log.push(`stop to replace ${addresses.join(" ")}`) } : {}),
     verify: async () => state.account,
     options: async () => ({
       regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], notices: [],
@@ -307,7 +308,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
   const deps: ManagerDeps = {
     store, source, deployerSource, shelf, openSource, terraform, finisher, onboarding, backups, copier,
     placeForBackup: async () => null, chooseBackup: async () => null,
-    targets: { digitalocean: adapter("digitalocean"), aws: adapter("aws"), gcp: adapter("gcp"), server: adapter("server") },
+    targets: { digitalocean: adapter("digitalocean"), aws: adapter("aws"), azure: adapter("azure"), gcp: adapter("gcp"), server: adapter("server") },
     dns: providers,
     workos: {
       check: async (key, addresses) => {

@@ -408,12 +408,14 @@ export function AbandonDialog({ api, runner, view, onClose }: Props & { onClose:
 const BACKUPS = {
   digitalocean: "Nothing is backed up until you arrange it. In DigitalOcean, open Volumes and take a snapshot of the data disk regularly.",
   aws: "Nothing is backed up until you arrange it. In AWS, set up Data Lifecycle Manager to take snapshots of the data disk.",
+  azure: "Nothing is backed up until you arrange it. In Azure, set up Azure Backup for the data disk.",
   gcp: "Nothing is backed up until you arrange it. In Google Cloud, attach a snapshot schedule to the data disk.",
 };
 
 const REGULARLY = {
   digitalocean: "For regular ones, open Volumes in DigitalOcean and take snapshots of the data disk.",
   aws: "For regular ones, set up Data Lifecycle Manager in AWS to take snapshots of the data disk.",
+  azure: "For regular ones, set up Azure Backup for the data disk in Azure.",
   gcp: "For regular ones, attach a snapshot schedule to the data disk in Google Cloud.",
 };
 
@@ -662,7 +664,7 @@ function StillCosts({ view }: { view: DeploymentView }) {
       <li>{target === "digitalocean" ? "The address, which costs extra while no server uses it"
         : target === "gcp" ? "The address, which costs more while the server is off" : "The address"}</li>
       {database?.kind === "managed" && target === "digitalocean" && <li><b>The managed database, at its full price.</b> DigitalOcean has no way to pause it.</li>}
-      {database?.kind === "managed" && target === "aws" && <li>The database's storage and backups, but not the database itself</li>}
+      {database?.kind === "managed" && (target === "aws" || target === "azure") && <li>The database's storage and backups, but not the database itself</li>}
       {database?.kind === "dynamodb" && <li>What is stored in the DynamoDB tables, and their backups</li>}
       {database?.kind === "shared" && <li>The data server of {view.dataServer}, which holds its database and stays on</li>}
       {storage?.kind === "managed" && <li>The files in the storage</li>}
@@ -671,7 +673,11 @@ function StillCosts({ view }: { view: DeploymentView }) {
   );
 }
 
-const WEEK = "AWS starts a database again when it has been off for seven days. The app then turns it off again, as long as the app is open and connected to your account.";
+/** Who starts a managed database again by itself after a week. */
+const restarts = ({ target, settings: { database } }: DeploymentView): string | null =>
+  database?.kind !== "managed" ? null : target === "aws" ? "AWS" : target === "azure" ? "Azure" : null;
+const week = (who: string): string =>
+  `${who} starts a database again when it has been off for seven days. The app then turns it off again, as long as the app is open and connected to your account.`;
 
 export function TurnOffDialog({ runner, view, onConfirm, onBackUp, onClose }: Props & { onConfirm: () => void; onBackUp: () => void; onClose: () => void }) {
   const what = whatOf(view);
@@ -686,7 +692,7 @@ export function TurnOffDialog({ runner, view, onConfirm, onBackUp, onClose }: Pr
         {view.product === "deployer" && <p>The servers that this Deployer set up keep running, but nobody can manage them until it is on again.</p>}
         <p>You still pay for:</p>
         <StillCosts view={view} />
-        {view.target === "aws" && view.settings.database?.kind === "managed" && <p>{say(WEEK)}</p>}
+        {restarts(view) && <p>{say(week(restarts(view)!))}</p>}
         {view.canBackUp && view.sharesData.length === 0 && (
           <p>
             <b>To pay nothing at all,</b> keep its data in a backup and delete the rest. Bringing it back then means to deploy it again from the backup.
@@ -710,7 +716,7 @@ export function Off({ runner, view, onTurnOn, onTurnOff, onChange, onConnect, on
   const say = useSay();
   const what = whatOf(view);
   const partly = view.off === "partly";
-  const watched = view.target === "aws" && view.settings.database?.kind === "managed";
+  const watched = restarts(view);
   return (
     <Page
       title={partly ? "This is only partly turned off" : "Your deployment is turned off"}
@@ -724,13 +730,13 @@ export function Off({ runner, view, onTurnOn, onTurnOff, onChange, onConnect, on
       {view.canDiscard && <Undeployed runner={runner} onDiscard={onDiscard} />}
       {watched && view.credentials === "missing" && (
         <Panel tone="warn" title="The app is not connected to your account">
-          <p>AWS starts the database again after seven days. Connect, so that the app can turn it off again.</p>
+          <p>{watched} starts the database again after seven days. Connect, so that the app can turn it off again.</p>
           <Button onClick={onConnect} disabled={busy}>Connect</Button>
         </Panel>
       )}
       <Panel title={partly ? "What you still pay for once it is off" : "What you still pay for"}>
         <StillCosts view={view} />
-        {watched && view.credentials !== "missing" && <p>{say(WEEK)}</p>}
+        {watched && view.credentials !== "missing" && <p>{say(week(watched))}</p>}
         {view.product !== "deployer" && !partly && <p>To pay nothing at all, turn it on, then back it up and delete it. You can deploy it again from the backup.</p>}
       </Panel>
       <div className="manage">

@@ -1229,7 +1229,7 @@ describe("wording", () => {
   });
 
   it("keeps to plain words on every step for every target", async () => {
-    for (const target of ["digitalocean", "aws", "gcp", "server"] as const) {
+    for (const target of ["digitalocean", "aws", "azure", "gcp", "server"] as const) {
       await openView({ ...preview("draft"), target, settings: { ...preview("draft").settings, region: "", size: "" }, }, { awsProfiles: ["work"] });
       for (const step of ["Connect", "Address", "Server", "Sign-in"]) {
         const link = screen.queryByRole("button", { name: `${step} (done)` });

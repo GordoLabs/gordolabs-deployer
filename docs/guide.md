@@ -30,6 +30,7 @@ It can set up:
 |---|---|
 | DigitalOcean | An account, and an API token the app asks for |
 | AWS | An account, and an access key or a profile already on this computer |
+| Microsoft Azure | A subscription, and an app registration with a client secret. The app shows how to make it |
 | Google Cloud | A project with billing on, and the key file of a service account |
 | A Linux server you have | Its address, and a user name with a password or key file. The user must be root, or able to use `sudo` without a password. The server needs systemd (as Ubuntu and Debian have), 2 GB of memory (4 GB for some products), and ports 80 and 443 free and open to the internet |
 
@@ -40,7 +41,7 @@ is created until you delete it. The app shows a monthly price when the provider 
 
 Before the steps, the app asks [how you will use the product](#getting-a-suggestion), and suggests a setup that fits. You can skip that.
 
-1. **Where.** Pick one of the four. Here you can also choose
+1. **Where.** Pick one of the five. Here you can also choose
    [another repository or branch](#another-repository-or-branch-for-one-server), such as your own fork, and say what the server is for; see
    [Dev, staging and production](#dev-staging-and-production).
 2. **Connect.** Paste the token or key, or pick the file. The app checks it with the provider. For a server
@@ -100,7 +101,7 @@ suits you, with a reason for each part, and the steps start with those choices. 
 | Losing a day of work would really hurt | A copy of the data every day. For more than one person, a managed database where the app can make one |
 | You are trying it out | The smallest server that will do, 4 GB at most, with everything on it |
 | Many large files | A bigger disk, or a bucket at AWS |
-| You have an AWS or Google Cloud account, or a server | That place. Otherwise DigitalOcean, which has the fewest steps |
+| You have an AWS, Azure or Google Cloud account, or a server | That place. Otherwise DigitalOcean, which has the fewest steps |
 
 - **These are starting points, not promises.** They follow what the makers of such products and the clouds recommend. How much a server can take depends
   on the product and on what people do with it. If it gets slow, choose a bigger size later.
@@ -109,6 +110,7 @@ suits you, with a reason for each part, and the steps start with those choices. 
 - **Count the people you expect within a year,** not only those who start.
 - **Each product runs on one server.** Well above 2,000 people, such products usually need several that share the work, which the app doesn't set up.
 - **A new AWS account often allows only 5 processors at once.** For more than 500 people, ask for more in the AWS console first, under Service Quotas.
+- **A new Azure subscription also allows few processors,** and none of some kinds. The app checks this before it creates anything. Ask for more in the Azure portal, under Quotas.
 - **The disk and the place of the data can't change later,** so look at those twice.
 - **The price** is next to each size where the provider gives one, and in the plan before you deploy.
 - **The answers stay in the Deployer.** It fills them in when you set up the next product, which is handy for a set of tools with the same use.
@@ -147,6 +149,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 | **On the data server of another product** | A database of its own there, next to the one of that product | Not offered |
 | **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
 | **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
+| **Made by the app, at Azure** | Azure Database for PostgreSQL | Not offered: Azure's storage has no S3 interface. Files stay on the data disk, or go to storage of your own |
 | **Amazon DynamoDB, for a server at AWS** | Tables that the app makes, for products that work with them. None in the list does yet | Not offered |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
 
@@ -160,15 +163,16 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
   in their **Data** step, if they are in the same account and region and work with the same kind of database. Each gets its own database and
   password, and can't read the others. They share the memory, the disk and the quiet minutes of an update, so choose a size with room. One data
   server takes 15 more products. It belongs to the first one, which can't be deleted while others use it. When you delete one of the others, its
-  database stays on the data server, and no other product gets to use it. At AWS, a product that shares a data server also joins its network.
+  database stays on the data server, and no other product gets to use it. At AWS and Azure, a product that shares a data server also joins its network.
 - **Only the server gets in.** The database takes connections from the server alone, and from those of the products that share it, over the private network, and the key for the bucket opens
   nothing else. The app makes up the passwords. They are in its records and on the server.
-- **Backups.** DigitalOcean and Amazon RDS back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
+- **Backups.** DigitalOcean, Amazon RDS and Azure back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
   deployment's page in the [documentation](#documentation-for-your-team) says where each part is and how to back it up.
 - **DynamoDB has no size to choose.** You pay for each read and write, for what is stored and for its backups. AWS can bring back any second of
   the last 35 days, into a new table. Deleting the deployment deletes the tables.
 - **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, `AmazonDynamoDBFullAccess` and `IAMFullAccess` for DynamoDB, and `AmazonS3FullAccess`
   and `IAMFullAccess` for the bucket, to the user the app connects with. The free plan of an AWS account does not allow a database with these backups.
+- **Azure keeps some words for itself.** With a managed database, the name of the deployment can't contain words such as `microsoft`, `windows` or `azure`.
 - **A database of your own** has to let the server in. Create an empty database, and a user that may create tables in it. The server's address is
   only known once it exists, so the first installation may fail until you let it in: then choose **Try again**. A server at DigitalOcean connects from
   another address than its fixed one. Use the private network there.
@@ -197,6 +201,7 @@ A project groups what belongs together in your cloud account. It changes nothing
 |---|---|
 | DigitalOcean | At the top of the server step, choose one of your projects or **Create a new project**. The server, its disk and its fixed address go into it. Unless you choose, they go to your default project |
 | AWS | AWS has no projects of its own. In the server step, choose a name other things in the region already use, or a new one. The app puts it on everything it creates, as a tag named `Project`. You can use that tag to make an AWS resource group, or to split the bill |
+| Azure | Each deployment gets a resource group of its own, with the name of the deployment and everything in it. Deleting the deployment deletes the group |
 | Google Cloud | The key you connect with belongs to a project, and everything goes there. To use another one, or a new one, create the key in that project. What exists can't be moved to another project |
 
 - A new DigitalOcean project is created when you deploy, not before. Deleting the server never deletes the project.
@@ -252,7 +257,7 @@ the `Caddyfile`. A server set up with an older version of the app gets this with
 #### Letting only Cloudflare connect
 
 The proxy alone does not close the direct way in: somebody who knows the server's own address can still connect
-to it without going through Cloudflare. On AWS, DigitalOcean and Google Cloud, **Only let Cloudflare connect to the
+to it without going through Cloudflare. On AWS, Azure, DigitalOcean and Google Cloud, **Only let Cloudflare connect to the
 server** closes it. It needs a record the app writes at Cloudflare, with the proxy on, and is then on for a new
 server unless you turn it off.
 
@@ -283,10 +288,11 @@ copy of the data is still the one on the disk. To pay nothing at all, [back it u
 |---|---|---|---|
 | DigitalOcean | Shuts the server down, then **deletes it**, because a server that is only switched off costs the same there. The disk stays | The disk ($0.10 for each GB a month), and $5 a month for the address while no server uses it (January 2027) | Makes a new server with the disk. Up to 15 minutes |
 | AWS | Stops the server | The disks and the address | Starts it. A few minutes |
+| Azure | Stops the server and gives it back to Azure | The disks and the address | Starts it. A few minutes. Azure sometimes has no free server of that size for a while: then try again later |
 | Google Cloud | Stops the server | The disks, and the address at a higher price than while the server runs | Starts it. A few minutes |
 
-- **A database.** A data server that the app made is turned off and on with the product's own server. A managed database at AWS is stopped too, and only its storage and
-  backups cost money. AWS starts such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
+- **A database.** A data server that the app made is turned off and on with the product's own server. A managed database at AWS or Azure is stopped too, and only its storage and
+  backups cost money. Both start such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
   account. Turning it on can take 15 minutes or more. DigitalOcean can't pause a managed database, so that one **keeps its full price**.
 - **A data server that other products use** keeps its deployment on: you can't turn that one off while they have their databases there. A product that only uses it can be turned off.
 - **DynamoDB tables** and the key to them stay as they are. What is stored and its backups still cost money. Reads and writes stop with the server.
@@ -294,7 +300,7 @@ copy of the data is still the one on the disk. To pay nothing at all, [back it u
 - **Small servers at DigitalOcean** save little, because the disk and the address cost at least $6 a month. The app shows the sum before you confirm.
 - **While it is off**, you can't update it, move it or change who can connect. At DigitalOcean you can change its settings, such as the size: you then see the plan before the new server is made.
 - **If it stops half-way**, such as when the connection is lost, the page says so, and you can go on in either direction.
-- **Delete** works as before. At AWS, the app first starts a managed database that is off, so that AWS can keep a last snapshot of it.
+- **Delete** works as before. At AWS and Azure, the app first starts a managed database that is off: AWS keeps a last snapshot of it, and Azure can't delete it otherwise.
 - **Not offered** for a server you already had, where it would save nothing, and for a Deployer server at DigitalOcean: one that
   [updated itself](#update-it) would come back as an older version than its data.
 
@@ -326,6 +332,7 @@ data on it. Everyone signs in as before. On another computer, or in a Deployer s
 - **The address.** A new server usually has another address on the internet. If you look after the DNS record yourself, remove it after deleting, and set it again in the **Finish** step.
 - **The version.** The new server gets the newest version of the repository and branch. The app refuses one that lacks something the backup's version had, because it might not be able to read the data.
 - **The kind of place stays the same.** Data that was on the server goes on the server again, and a database that the app made needs one that the app makes. This way a managed PostgreSQL can become one on a data server, for example.
+- **Azure keeps nothing** when you delete a deployment there. Its resource group is deleted with the disks, the managed database and the backups of that. If you put something of your own in the group, Azure's part of the deletion stops until you move it.
 - **AWS keeps one last snapshot** of the data disk and of a managed database when you delete a deployment there. They cost a little until you delete them in the AWS console.
 - **Your own server.** Deleting the deployment leaves the data on the server, as always.
 - **If putting the data back fails,** the backup is unchanged: choose **Try again**. Until the data is there, you can't delete that backup.

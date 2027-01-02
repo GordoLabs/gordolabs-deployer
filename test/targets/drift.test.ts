@@ -18,6 +18,7 @@ const terraform = (target: TargetId | "modules/data-server", file: string) =>
 const credentials: Record<TargetId, StoredCredentials> = {
   digitalocean: { target: "digitalocean", token: "t" },
   aws: { target: "aws", kind: "profile", profile: "p" },
+  azure: { target: "azure", tenantId: `${"1".repeat(8)}-1111-1111-1111-${"1".repeat(12)}`, clientId: "c", clientSecret: "s", subscriptionId: `${"2".repeat(8)}-2222-2222-2222-${"2".repeat(12)}` },
   gcp: {
     target: "gcp",
     serviceAccountJson: JSON.stringify({
@@ -39,7 +40,7 @@ describe.each(TARGET_IDS)("%s", (target) => {
   const required = [...declared].filter(([, body]) => !/^\s*default\s*=/m.test(body)).map(([name]) => name);
 
   it("sets only declared variables, and every required one", () => {
-    for (const over of [{}, { dnsZone: "example.com" }, { project: { id: "", name: "Docs" } }, { image: { kind: "custom", image: "registry.example.com/d:1" } as const }]) {
+    for (const over of [{}, { dnsZone: "dns/example.com" }, { project: { id: "", name: "Docs" } }, { image: { kind: "custom", image: "registry.example.com/d:1" } as const }]) {
       const names = Object.keys(varsOf(target, over, "203.0.113.7/32"));
       expect([...declared.keys()]).toEqual(expect.arrayContaining(names));
       expect(names).toEqual(expect.arrayContaining(required));
@@ -116,7 +117,7 @@ describe.each(TARGET_IDS)("%s", (target) => {
   });
 
   it.skipIf(target === "server")("joins the data server of another product with what that one's outputs say", () => {
-    const networks: Record<TargetId, Record<string, string>> = { aws: { vpc: "v", subnet: "s", zone: "z", group: "g" }, digitalocean: { vpc: "v", tag: "t" }, gcp: { tag: "t" }, server: {} };
+    const networks: Record<TargetId, Record<string, string>> = { aws: { vpc: "v", subnet: "s", zone: "z", group: "g" }, digitalocean: { vpc: "v", tag: "t" }, azure: { subnet: "s", group: "g" }, gcp: { tag: "t" }, server: {} };
     const network = networks[target];
     const vars = context(target, credentials[target], { product: "library", definition: LIBRARY, sharedData: { from: "one", name: "git.example.com", slot: 3, host: "10.1.1.1", port: 5432, network }, settings: settings({ database: { kind: "shared", engine: "postgres", from: "one" } }) });
     const given = targets[target].vars(vars, {}).shared_data as object;
@@ -149,7 +150,7 @@ describe.each(TARGET_IDS)("%s", (target) => {
 
     expect(declared.get("web_allowed_cidrs")).toMatch(/default\s*= \["0\.0\.0\.0\/0"/);
     const main = terraform(target, "main.tf");
-    expect(main.match(/= var\.web_allowed_cidrs$/gm)!.length).toBeGreaterThan(0);
+    expect(main.match(/[=:] var\.web_allowed_cidrs$/gm)!.length).toBeGreaterThan(0);
     // What is open to everyone still: the way out, and HTTP/3 only while the site is.
     expect(main).toMatch(/web_open = contains\(var\.web_allowed_cidrs, "0\.0\.0\.0\/0"\)/);
   });
@@ -157,7 +158,7 @@ describe.each(TARGET_IDS)("%s", (target) => {
   it("signs in to the right place, and refuses while there is none", () => {
     const { ssh } = targets[target];
     const ctx = context(target, credentials[target], { outputs: { publicIp: "203.0.113.5", url: "https://docs.example.com" } });
-    const user = { digitalocean: "root", aws: "ubuntu", gcp: "draftmesh", server: "admin" }[target];
+    const user = { digitalocean: "root", aws: "ubuntu", azure: "deployer", gcp: "draftmesh", server: "admin" }[target];
     expect(ssh(ctx.record)).toEqual(target === "server" ? { host: "203.0.113.9", port: 2222, user } : { host: "203.0.113.5", port: 22, user });
     expect(() => ssh({ ...ctx.record, outputs: null, server: null })).toThrow();
   });

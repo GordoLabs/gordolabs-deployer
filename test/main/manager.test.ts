@@ -291,6 +291,19 @@ describe("changing a deployment that exists", () => {
     expect(await s.manager.saveSettings("one", allowed)).toMatchObject({ ok: true, value: { settings: allowed } });
   });
 
+  it("shuts a machine down before it is replaced, where the provider needs that", async () => {
+    const s = setup([record({ target: "azure" })]);
+    for (const [size, action] of [["s-4vcpu-8gb", "update"], ["s-2vcpu-4gb", "replace"]] as const) {
+      await s.manager.saveSettings("one", input({ size }));
+      s.state.plan = [change("azurerm_linux_virtual_machine", action), change("azurerm_network_security_group", "update")];
+      s.log.length = 0;
+      await deploy(s, "one");
+      const at = s.log.findIndex((line) => line.startsWith("stop to replace"));
+      expect(at >= 0).toBe(action === "replace");
+      if (at >= 0) expect([s.log[at], s.log.indexOf("apply") > at]).toEqual(["stop to replace azurerm_linux_virtual_machine.this", true]);
+    }
+  });
+
   it("records the new settings only when their plan is applied", async () => {
     const s = setup([record()]);
     await s.manager.saveSettings("one", input({ domain: "wiki.example.com", clientSecret: "new-fake-secret" }));

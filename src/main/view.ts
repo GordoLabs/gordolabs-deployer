@@ -5,8 +5,8 @@ import { DEPLOYER, infoOf, productOf, type Product } from "../products";
 import type { DeploymentRecord, PlannedChange, Release, Source, TargetAdapter, TerraformRun } from "../shared/internal";
 import { OTHER_LABEL } from "./progress";
 
-const MACHINES: ReadonlySet<string> = new Set(["aws_instance", "google_compute_instance", "digitalocean_droplet"]);
-const FIREWALLS: ReadonlySet<string> = new Set(["aws_security_group", "google_compute_firewall", "digitalocean_firewall"]);
+const MACHINES: ReadonlySet<string> = new Set(["aws_instance", "azurerm_linux_virtual_machine", "google_compute_instance", "digitalocean_droplet"]);
+const FIREWALLS: ReadonlySet<string> = new Set(["aws_security_group", "azurerm_network_security_group", "google_compute_firewall", "digitalocean_firewall"]);
 
 /** The product's own server. Changes to its data server don't stop the site for good or give it another key. */
 export const isMachine = (c: PlannedChange): boolean => MACHINES.has(c.type) && !/\.data_server\b/.test(c.address);
