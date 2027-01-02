@@ -76,7 +76,7 @@ const size = (value: string, cpu: number, gb: number, monthlyUsd?: number): Choi
 
 function optionsFor(target: TargetId, region: string | undefined, zones: Choice[]): TargetOptions {
   const none: TargetOptions = {
-    regions: [], zones: [], sizes: [], dnsZones: [], databases: [], defaults: { region: "", zone: "", size: "" }, projects: null, notices: [],
+    regions: [], zones: [], sizes: [], dnsZones: [], databases: [], defaults: { region: "", zone: "", size: "" }, projects: null, dnsNotice: null, notices: [],
   };
   switch (target) {
     case "digitalocean":

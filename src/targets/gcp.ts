@@ -2,7 +2,7 @@ import type { Choice } from "../shared/contract";
 import type { DeployError, PowerContext, StoredCredentials, TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, cloudVars, fail, inZone, machinesOf, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken, requestJson,
+  ADDRESS_RECORDS, cloudVars, fail, inZone, machinesOf, isFresh, mustCheckRecord, nameTaken, noDnsList, noSuitableRegion, recordTaken, requestJson,
   sshAt, zoneMismatch, type Reply,
 } from "./common";
 import { accessToken, isTurnedOff, keyFileOf, projectOf, reasonsOf, secretsOf } from "./gcp-sign-in";
@@ -211,13 +211,11 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
 
     async options(credentials, region) {
       const { all } = await connect(fetchFn, credentials);
-      const notices: string[] = [];
+      let dnsNotice: string | null = null;
       const [allZones, managed] = await Promise.all([
         all<{ name: string; status: string }>("compute", ["zones"], "items"),
         all<ManagedZone>("dns", ["managedZones"], "managedZones").catch((): ManagedZone[] => {
-          notices.push(
-            "Could not list the zones in Cloud DNS (it may be turned off, or not allowed for this service account), so you will need to add the DNS record yourself.",
-          );
+          dnsNotice = noDnsList("the zones in Cloud DNS, which may be turned off or not allowed for this service account", "Google Cloud");
           return [];
         }),
       ]);
@@ -237,7 +235,7 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
           .sort((a, b) => a.label.localeCompare(b.label)),
         defaults: { region: picked, zone: zones[0]!, size: DEFAULT_SIZE },
         projects: null, databases: DATABASE_SIZES,
-        notices,
+        dnsNotice, notices: [],
       };
     },
 

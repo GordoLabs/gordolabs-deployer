@@ -104,7 +104,7 @@ describe("options", () => {
   it("goes on without DNS zones when that API is off", async () => {
     const o = await adapter({ [`${COMPUTE}/zones`]: zones, [DNS]: refused("SERVICE_DISABLED") }).gcp.options(credentials, undefined);
     expect(o.dnsZones).toEqual([]);
-    expect(o.notices).toHaveLength(1);
+    expect(o.dnsNotice).toContain("only if your domain is managed at");
   });
 });
 

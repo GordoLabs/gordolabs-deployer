@@ -145,3 +145,7 @@ export function sshAt(record: DeploymentRecord, user: string): { host: string; p
   if (!record.outputs) throw fail("This server has no address yet.", "Deploy it first, then try again.");
   return { host: record.outputs.publicIp, port: 22, user };
 }
+
+/** When the provider's own domains can't be listed. Most domains are managed elsewhere, and then nothing is missing. */
+export const noDnsList = (what: string, vendor: string): string =>
+  `The app could not look up ${what}. This matters only if your domain is managed at ${vendor}. Otherwise you can ignore it.`;

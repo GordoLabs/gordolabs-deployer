@@ -128,6 +128,7 @@ suits you, with a reason for each part, and the steps start with those choices. 
 - **Each product runs on one server.** Well above 2,000 people, such products usually need several that share the work, which the app doesn't set up.
 - **A new AWS account often allows only 5 processors at once.** For more than 500 people, ask for more in the AWS console first, under Service Quotas.
 - **A new Azure subscription also allows few processors,** and none of some kinds. The app checks this before it creates anything. Ask for more in the Azure portal, under Quotas.
+- **Not every Azure subscription can use every region,** above all a new one. The app lists only the sizes that yours may use in the region, and names regions that work when there are none. A free trial can often use none at all: then upgrade it to pay-as-you-go in the Azure portal.
 - **The disk can't change later,** so look at that twice. The place of the data can, but [the product is offline while it moves](#moving-the-data-to-another-place).
 - **The price** is next to each size where the provider gives one, and in the plan before you deploy.
 - **The answers stay in the Deployer.** It fills them in when you set up the next product, which is handy for a set of tools with the same use.

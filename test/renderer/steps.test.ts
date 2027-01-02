@@ -12,7 +12,7 @@ const options: TargetOptions = {
   regions: [zone("East", "east"), zone("West", "west")],
   zones: [],
   sizes: [{ value: "small", label: "2 GB", memoryMb: 2048 }, { value: "medium", label: "4 GB", memoryMb: 4096 }],
-  dnsZones: [], defaults: { region: "west", zone: "", size: "small" }, projects: null, databases: [], notices: [],
+  dnsZones: [], defaults: { region: "west", zone: "", size: "small" }, projects: null, databases: [], dnsNotice: null, notices: [],
 };
 
 describe("steps", () => {

@@ -349,11 +349,11 @@ export function Connect({ api, runner, view, info, back, onDone }: {
           </Instruction>
           <Instruction title="Let the app registration use your subscription">
             <p>Open your subscription, then <b>Access control (IAM)</b>. Choose <b>Add</b>, then <b>Add role assignment</b>. Under <b>Privileged administrator roles</b>, pick <b>Contributor</b> and choose <b>Next</b>.</p>
-            <p>The member is the app registration you made in step 2, so there is no user to create. Keep <b>User, group, or service principal</b>, choose <b>Select members</b> and type its name, deployer: Azure lists it only when you search for it. Select it, then choose <b>Review + assign</b>. It can take a few minutes to work.</p>
+            <p>The member is the app registration you made in step 2, so there is no user to create. Keep <b>User, group, or service principal</b>, choose <b>Select members</b> and type the name you gave it: Azure lists it only when you search for it. Select it, then choose <b>Review + assign</b>. It can take a few minutes to work.</p>
             <LinkButton api={api} link="azure-subscriptions" runner={runner}>Open the subscriptions page</LinkButton>
             <TextField label="Subscription ID" {...azureId("subscriptionId")} />
-            <Help question="Can't find deployer among the members?">
-              <p>Type the whole name you gave the app registration. Azure shows people and groups at first, and applications only once you search for them.</p>
+            <Help question="Can't find it among the members?">
+              <p>Type the whole name of the app registration: deployer, unless you chose another one, which works just as well. Azure shows people and groups at first, and applications only once you search for them.</p>
               <p><b>Still not there?</b> The app registration may be in another directory than the subscription. Its <b>Directory (tenant) ID</b> has to be the one that the subscription belongs to.</p>
               <p><b>Can't choose Add role assignment?</b> Only somebody who may give out roles can do this, such as an Owner of the subscription. Ask them to do this step.</p>
             </Help>

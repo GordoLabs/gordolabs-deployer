@@ -124,7 +124,7 @@ describe("options", () => {
   it("turns a refused zone listing into a notice", async () => {
     const o = await fakeAws({ DescribeRegions: { Regions } }).adapter.options(keys, undefined);
     expect(o.dnsZones).toEqual([]);
-    expect(o.notices).toHaveLength(1);
+    expect(o.dnsNotice).toContain("only if your domain is managed at");
   });
 });
 
