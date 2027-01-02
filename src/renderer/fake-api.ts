@@ -66,7 +66,7 @@ const fail = (title: string, hint: string, fields?: FieldErrors): Result<never> 
 const done: Result<null> = { ok: true, value: null };
 
 const size = (value: string, cpu: number, gb: number, monthlyUsd?: number): Choice => ({
-  value, label: `${gb} GB memory`, detail: `${cpu} vCPU`, memoryMb: gb * 1024,
+  value, label: `${gb} GB memory`, detail: `${cpu} vCPU`, memoryMb: gb * 1024, vcpus: cpu,
   ...(monthlyUsd === undefined ? {} : { monthlyUsd }),
 });
 
@@ -85,10 +85,10 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         ],
         sizes: [
           size("s-1vcpu-2gb", 1, 2, 12), size("s-2vcpu-4gb", 2, 4, 24), size("s-4vcpu-8gb", 4, 8, 48),
-          size("s-8vcpu-16gb", 8, 16, 96),
+          size("s-8vcpu-16gb", 8, 16, 96), size("s-8vcpu-32gb-amd", 8, 32, 168),
         ],
         dnsZones: zones,
-        databases: [size("db-s-1vcpu-1gb", 1, 1), size("db-s-2vcpu-4gb", 2, 4)],
+        databases: [size("db-s-1vcpu-1gb", 1, 1), size("db-s-2vcpu-4gb", 2, 4), size("db-s-4vcpu-8gb", 4, 8)],
         defaults: { region: "nyc3", zone: "", size: "s-2vcpu-4gb" },
         projects: { choices: [{ value: "p-docs", label: "Docs" }, { value: "p-first", label: "first-project" }], usual: { value: "p-first", label: "first-project" } },
       };
@@ -98,9 +98,9 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         regions: [
           { value: "us-east-1", label: "N. Virginia (us-east-1)" }, { value: "eu-west-1", label: "Ireland (eu-west-1)" },
         ],
-        sizes: [size("t3.small", 2, 2), size("t3.medium", 2, 4), size("t3.large", 2, 8)],
+        sizes: [size("t3.small", 2, 2), size("t3.medium", 2, 4), size("t3.large", 2, 8), size("t3.xlarge", 4, 16), size("m6i.2xlarge", 8, 32)],
         dnsZones: zones.map((z, i) => ({ value: `Z0EXAMPLE${i}`, label: z.label })),
-        databases: [size("db.t4g.micro", 2, 1), size("db.t4g.small", 2, 2)],
+        databases: [size("db.t4g.micro", 2, 1), size("db.t4g.small", 2, 2), size("db.t4g.medium", 2, 4), size("db.t4g.large", 2, 8)],
         defaults: { region: "us-east-1", zone: "", size: "t3.medium" },
         projects: { choices: [{ value: "Website", label: "Website" }], usual: null },
       };

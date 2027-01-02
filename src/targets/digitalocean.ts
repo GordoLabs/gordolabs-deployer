@@ -10,7 +10,7 @@ import { projectError, validateCloud, zoneNameError } from "./validate";
 
 const API = "https://api.digitalocean.com/v2";
 const VENDOR = "DigitalOcean";
-const MAX_MEMORY_MB = 16384;
+const MAX_MEMORY_MB = 32768;
 const DEFAULT_REGION = "nyc3";
 const DEFAULT_SIZE = "s-2vcpu-4gb";
 
@@ -31,6 +31,8 @@ const DATABASE_SIZES: Choice[] = [
   { value: "db-s-1vcpu-1gb", label: "Small (db-s-1vcpu-1gb)", detail: "1 vCPU, 1 GB memory", memoryMb: 1024 },
   { value: "db-s-1vcpu-2gb", label: "Medium (db-s-1vcpu-2gb)", detail: "1 vCPU, 2 GB memory", memoryMb: 2048 },
   { value: "db-s-2vcpu-4gb", label: "Large (db-s-2vcpu-4gb)", detail: "2 vCPU, 4 GB memory", memoryMb: 4096 },
+  { value: "db-s-4vcpu-8gb", label: "Larger (db-s-4vcpu-8gb)", detail: "4 vCPU, 8 GB memory", memoryMb: 8192 },
+  { value: "db-s-6vcpu-16gb", label: "Largest (db-s-6vcpu-16gb)", detail: "6 vCPU, 16 GB memory", memoryMb: 16384 },
 ];
 /** As in terraform/digitalocean. */
 const clusterOf = ({ name }: DeploymentSettings): string => `${name}-db`;
@@ -191,6 +193,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           detail: `${s.vcpus} vCPU, ${s.memory / 1024} GB memory`,
           monthlyUsd: s.price_monthly,
           memoryMb: s.memory,
+          vcpus: s.vcpus,
           ...(s.slug.startsWith("g-") ? { steady: true } : {}),
         }));
       return {

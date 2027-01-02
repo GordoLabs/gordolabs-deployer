@@ -245,16 +245,16 @@ export function mergeSettings(
   const sizes = usableSizes(options.sizes, merged.image, view.about.memoryGb);
   merged.size = sizes.some((s) => s.value === merged.size) || (view.hasResources && merged.size === view.settings.size && merged.size !== "")
     ? merged.size
-    : suggested ? pickSize(sizes, suggested.memoryGb, suggested.steady) ?? defaults.size : pick("", sizes, defaults.size);
+    : suggested ? pickSize(sizes, suggested) ?? defaults.size : pick("", sizes, defaults.size);
   // Another region can have other sizes, and the step may not be seen again.
   const { database } = merged;
   if (database?.kind === "managed" && !view.hasResources && !options.databases.some((c) => c.value === database.size)) {
-    const size = pickSize(options.databases, suggested?.databaseMemoryGb ?? 0);
+    const size = pickSize(options.databases, { memoryGb: suggested?.databaseMemoryGb ?? 0 });
     // One that was only suggested gives way where there is none.
     if (size !== undefined || database.size === "") merged.database = size === undefined ? null : { ...database, size };
   }
   if (database?.kind === "machine" && !sizes.some((c) => c.value === database.size) && !view.hasResources) {
-    merged.database = { ...database, size: (suggested && pickSize(sizes, suggested.databaseMemoryGb)) ?? pick("", sizes, defaults.size) };
+    merged.database = { ...database, size: (suggested && pickSize(sizes, { memoryGb: suggested.databaseMemoryGb })) ?? pick("", sizes, defaults.size) };
   }
   return merged;
 }

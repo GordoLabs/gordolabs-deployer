@@ -6,6 +6,8 @@ import type { StoredCredentials } from "../../src/shared/internal";
 import { createTargets, type AwsClients } from "../../src/targets/index";
 import { profileCredentials } from "../../src/targets/aws";
 import { context, failure, inOwnZone, RECORD_CASES, settings } from "./helpers";
+import { USAGE } from "../../src/shared/contract";
+import { pickSize, suggest } from "../../src/shared/suggest";
 
 const ID = ["AK", "IA", "FAKEFAKEFAKEFAKE"].join("");
 const SECRET = "not-a-real-secret-key";
@@ -100,6 +102,10 @@ describe("options", () => {
     ]);
     expect(o.defaults).toEqual({ region: "us-west-2", zone: "", size: "t3.medium" });
     expect(o.sizes.every((s) => s.memoryMb! >= 2048)).toBe(true);
+    // One for each answer about the number of people.
+    const usage = { agents: "none", loss: "bearable", files: "few", has: "none" } as const;
+    expect(USAGE.people.map((people) => pickSize(o.sizes, suggest({ ...usage, people }, { memoryGb: 2, database: null, storage: null }, "aws"))))
+      .toEqual(["t3.small", "t3.small", "t3.medium", "t3.xlarge", "m6i.xlarge", "m6i.2xlarge"]);
     expect((await adapter.options(keys, undefined)).defaults.region).toBe("us-east-1");
   });
 

@@ -91,9 +91,10 @@ suits you, with a reason for each part, and the steps start with those choices. 
 | Your answer | What the app suggests |
 |---|---|
 | Just you, or up to 10 people | The smallest server the product runs on |
-| 11 to 50 people | 4 GB of memory |
-| 51 to 250 people | 8 GB, and your organization's own sign-in. The database and the files outside the server, where the app can make that |
-| More than 250 people | 16 GB or the largest size in the list, and otherwise the same. A data server of its own where there is no managed database |
+| 11 to 50 people | 4 GB of memory and 2 processors |
+| 51 to 200 people | 8 GB and 4 processors, and your organization's own sign-in. The database and the files outside the server, where the app can make that |
+| 201 to 500 people | 16 GB and 4 processors that are not shared, a bigger database, and otherwise the same. A data server of its own where there is no managed database |
+| More than 500 people | 32 GB and 8 processors that are not shared, and a bigger database again. This is meant for up to about 2,000 people |
 | Agents now and then | At least 4 GB |
 | Many agents, or around the clock | At least 8 GB, and a processor that is not shared |
 | Losing a day of work would really hurt | A copy of the data every day. For more than one person, a managed database where the app can make one |
@@ -103,6 +104,11 @@ suits you, with a reason for each part, and the steps start with those choices. 
 
 - **These are starting points, not promises.** They follow what the makers of such products and the clouds recommend. How much a server can take depends
   on the product and on what people do with it. If it gets slow, choose a bigger size later.
+- **Products differ a lot.** For 500 people, the makers of one product ask for 2 GB of memory and those of another for more than 8 GB. The
+  suggestions go by the heavier ones, so a light product may do well with less.
+- **Count the people you expect within a year,** not only those who start.
+- **Each product runs on one server.** Well above 2,000 people, such products usually need several that share the work, which the app doesn't set up.
+- **A new AWS account often allows only 5 processors at once.** For more than 500 people, ask for more in the AWS console first, under Service Quotas.
 - **The disk and the place of the data can't change later,** so look at those twice.
 - **The price** is next to each size where the provider gives one, and in the plan before you deploy.
 - **The answers stay in the Deployer.** It fills them in when you set up the next product, which is handy for a set of tools with the same use.

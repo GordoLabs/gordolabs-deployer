@@ -2327,11 +2327,11 @@ describe("the questions about the use", () => {
       ...draft, usage, settings: { ...draft.settings, size: "", diskGb: 50, database: { kind: "managed", size: "" }, storage: { kind: "managed" } },
     });
     await heading("Choose the server");
-    expect((await screen.findByRole<HTMLInputElement>("radio", { name: "8 GB memory" })).checked).toBe(true);
+    expect((await screen.findByRole<HTMLInputElement>("radio", { name: "16 GB memory" })).checked).toBe(true);
     await press("Continue");
     await heading("Choose where the database and the files are");
     expect(checked("Amazon RDS for PostgreSQL")).toBe(true);
-    expect(checked("2 GB memory")).toBe(true);
+    expect(checked("4 GB memory")).toBe(true);
     expect(checked("Amazon S3")).toBe(true);
     await user.click(screen.getAllByRole("radio", { name: "On the server" })[0]!);
     await press("Continue");

@@ -182,7 +182,7 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
   const fixed = view.hasResources;
   const sizes = value ? usableSizes(value.sizes, form.image, view.about.memoryGb) : [];
   const suggested = suggestionFor(view);
-  const fitting = suggested && pickSize(sizes, suggested.memoryGb, suggested.steady);
+  const fitting = suggested && pickSize(sizes, suggested);
   return (
     <Page
       title="Choose the server" back={back}

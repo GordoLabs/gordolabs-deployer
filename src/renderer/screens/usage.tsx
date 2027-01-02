@@ -11,7 +11,8 @@ type Texts = { [K in keyof Usage]: { ask: string; hint?: string; answers: Record
 const questions = (name: string): Texts => ({
   people: {
     ask: "How many people will use it?",
-    answers: { one: ["Just me"], few: ["A few", "2 to 10 people"], team: ["A team or a small business", "11 to 50 people"], company: ["A company", "51 to 250 people"], large: ["A large organization", "More than 250 people"] },
+    hint: "Count the people you expect within a year, not only those who start.",
+    answers: { one: ["Just me"], few: ["A few", "2 to 10 people"], team: ["A team or a small business", "11 to 50 people"], company: ["A company", "51 to 200 people"], midsize: ["A bigger company", "201 to 500 people"], large: ["A large organization", "More than 500 people"] },
   },
   agents: {
     ask: "Will AI agents or other programs use it too?",
@@ -69,11 +70,12 @@ export function UsageQuestions({ product, initial, back, onDone, onSkip }: {
 /** What suits the answers at `target`, each with its reason. */
 export function suggestions(usage: Usage, product: ProductInfo, target: TargetId): { what: string; choice: string; why: string }[] {
   const { people, agents, loss, files } = usage;
-  const { memoryGb, steady, diskGb, database, storage } = suggest(usage, product, target);
+  const { memoryGb, cpus, steady, diskGb, database, storage } = suggest(usage, product, target);
   const cloud = target !== "server";
   const trial = loss === "trial";
   const many = agents === "many";
   const smallest = memoryGb === product.memoryGb;
+  const processors = cpus > 1 ? ` and ${cpus} ${steady ? "steady " : ""}processors` : steady ? " and a steady processor" : "";
   const sizeWhy = smallest ? `The least that ${nameWhat(product).name} needs, and ${trial ? "enough to try it out" : people === "one" ? "enough for one person" : "enough for now"}.`
     : many && !trial ? "Agents that work all the time need memory and a processor of their own." : agents === "some" && memoryGb === 4 ? "Room for people and agents at the same time." : "Room for many people at the same time.";
   const lines = [
@@ -82,7 +84,7 @@ export function suggestions(usage: Usage, product: ProductInfo, target: TargetId
       why: target !== suggestTarget(usage) ? "Your own choice. The rest is what suits it there." : usage.has === "none" ? "The fewest steps, and the same price every month." : usage.has === "server" ? "You have it already, so there is nothing new to pay for." : "You have an account already, so it is on the same bill.",
     },
     {
-      what: "Server", choice: cloud ? `${memoryGb} GB of memory${steady ? ", with a steady processor" : ""}` : `At least ${memoryGb} GB of memory`,
+      what: "Server", choice: cloud ? `${memoryGb} GB of memory${processors}` : `At least ${memoryGb} GB of memory${cpus > 1 ? ` and ${cpus} processors` : ""}`,
       why: `${sizeWhy}${cloud ? " You can change the size later." : " Check that yours has that much free."}`,
     },
     ...(cloud ? [{ what: "Disk", choice: `${diskGb} GB`, why: `${files === "many" && storage === "here" && !trial ? "Room for your files." : "Plenty for text."} This can't be changed later.` }] : []),
@@ -112,7 +114,8 @@ export function SuggestionPanel({ usage, product, target, onChange }: { usage: U
           <div key={what}><dt>{what}</dt><dd><b>{choice}</b> <span>{why}</span></dd></div>
         ))}
       </dl>
-      {usage.people === "large" && <p>{nameWhat(product).Name} runs on one server, not on several that share the work. Try it with a part of your organization first.</p>}
+      {usage.people === "large" && <p>{nameWhat(product).Name} runs on one server, not on several that share the work. This suggestion is meant for up to about 2,000 people. Try it with a part of your organization first.</p>}
+      {usage.people === "large" && usage.loss !== "trial" && target === "aws" && <p>A new AWS account often allows only 5 processors at once. Ask for more in the AWS console first, under Service Quotas, as the answer can take a while.</p>}
       <p className="muted">The next steps start with these choices where they can, and you can change them there.</p>
       {onChange && <Button onClick={onChange}>Change your answers</Button>}
     </Panel>

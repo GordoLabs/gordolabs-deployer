@@ -79,7 +79,7 @@ function DatabaseChoice(props: SettingsProps) {
         onChange={(place) => {
           // A password typed for one place is never sent to another.
           password.set("");
-          edit({ database: place === "here" ? null : place === "own" ? own : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: pickSize(sizes, suggested?.databaseMemoryGb ?? 0) ?? "" } });
+          edit({ database: place === "here" ? null : place === "own" ? own : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: pickSize(sizes, { memoryGb: suggested?.databaseMemoryGb ?? 0 }) ?? "" } });
         }}
       />
       <Help question="Where should the database be?">

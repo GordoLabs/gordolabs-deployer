@@ -65,7 +65,7 @@ describe("options", () => {
       url.searchParams.get("page") === "1"
         ? {
             body: {
-              sizes: [size("s-1vcpu-2gb", 2048), size("s-4vcpu-8gb", 8192), size("gpu-h100", 8192), size("s-8vcpu-32gb", 32768)],
+              sizes: [size("s-1vcpu-2gb", 2048), size("s-4vcpu-8gb", 8192), size("gpu-h100", 8192), size("s-16vcpu-64gb", 65536)],
               links: { pages: { next: "https://elsewhere.example.com/v2/sizes?page=2" } },
             },
           }

@@ -132,6 +132,7 @@ export interface Choice {
   /** US dollars per month, only when the provider's API gave it. */
   monthlyUsd?: number;
   memoryMb?: number;
+  vcpus?: number;
   /** A server whose processor is not shared, or not limited to bursts. */
   steady?: boolean;
 }
@@ -406,8 +407,8 @@ export const ENVIRONMENT_NAMES: Record<Environment, string> = { dev: "Dev", stag
 
 /** What somebody said about how they will use a product. It decides what the setup suggests (suggest.ts), and nothing else. */
 export const USAGE = {
-  /** 1, 2 to 10, 11 to 50, 51 to 250, more. */
-  people: ["one", "few", "team", "company", "large"],
+  /** 1, 2 to 10, 11 to 50, 51 to 200, 201 to 500, more. */
+  people: ["one", "few", "team", "company", "midsize", "large"],
   /** AI agents and other programs. */
   agents: ["none", "some", "many"],
   /** How bad it is to lose a day of work. */
