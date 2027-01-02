@@ -1,6 +1,7 @@
 // The seams between the main-process modules, so each can be built and tested against fakes.
+import type { Readable, Writable } from "node:stream";
 import type {
-  Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, PlanReview, ProductId, ProjectSettings, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, Usage, UserError, WorkosAddress,
+  DatabaseEngine, Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, PlanReview, ProductId, ProjectSettings, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, Usage, UserError, WorkosAddress,
 } from "./contract";
 
 import type { Product } from "../products";
@@ -145,6 +146,8 @@ export interface DeploymentRecord {
    * it is, and the same way back. `applied` stays true.
    */
   off: "off" | "partly" | null;
+  /** The backup whose data goes on the server once that runs. `begun`: part of it may be there, so the product may not start before all of it is. null: none, or it is there. */
+  restore: { backup: string; begun: boolean } | null;
   /** The first-boot install failed, so the next follow() has to run it again. */
   installFailed: boolean;
   /** The site answered and the finishing steps completed. */
@@ -471,7 +474,63 @@ export interface ExecResult {
 
 export interface Ssh {
   /** Connects, runs one command, disconnects. Throws DeployError on connection failure. */
-  exec(target: SshTarget, command: string, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ExecResult>;
+  exec(target: SshTarget, command: string, options?: ExecOptions): Promise<ExecResult>;
+}
+export interface ExecOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** What the command reads. */
+  input?: Readable;
+  /** Gets what the command prints, instead of ExecResult.stdout. Ended with it. */
+  output?: Writable;
+}
+
+// --- Backups ---------------------------------------------------------------
+
+/** What the first file in a backup, backup.json, says about it. No secrets, but the data beside it has the server's own. */
+export interface BackupContents {
+  format: 1;
+  product: ProductId;
+  productName: string;
+  domain: string;
+  target: TargetId;
+  createdAt: string;
+  repository: string;
+  branch: string;
+  /** What made the data: nothing older may read it. null for an image that the user chose. */
+  commit: string | null;
+  settings: DeploymentSettings;
+  /** It has a copy of a database that was not on the server, of this kind. */
+  database: DatabaseEngine | null;
+  /** It has a copy of the files in a bucket. */
+  files: boolean;
+}
+export interface Backup extends BackupContents {
+  id: string;
+  bytes: number;
+}
+
+/** The backups that the Deployer keeps. Each is a .tar.gz with backup.json, data/ and, as far as they were elsewhere, database.dump and files/. */
+export interface Backups {
+  /** The newest first. */
+  list(): Backup[];
+  get(id: string): Backup | null;
+  /** Keeps what `fill` writes, after it has read all of it again from the disk. Throws DeployError, and keeps nothing, when it is not a whole backup. */
+  add(fill: (out: Writable) => Promise<void>, onBytes?: (bytes: number) => void): Promise<Backup>;
+  /** The file, as saved elsewhere. */
+  open(id: string): Readable;
+  remove(id: string): void;
+}
+
+/** Copies the data of a product off its server and onto another. Both throw DeployError. */
+export interface Copier {
+  /**
+   * `keepStopped`: the product stays stopped after a copy that worked. Otherwise, and after any failure, it starts again. `running`: whether it did.
+   * It throws when the server can't say, such as when the connection is lost. `problem`: the server could not make the copy.
+   */
+  backUp(input: { ssh: SshTarget; product: Product; contents: BackupContents; keepStopped: boolean; out: Writable; signal: AbortSignal }): Promise<{ running: boolean; problem: DeployError | null }>;
+  /** Puts the data in the place of the server's own, and leaves the product stopped. Safe to repeat. */
+  restore(input: { ssh: SshTarget; product: Product; contents: BackupContents; source: Readable; signal: AbortSignal }): Promise<void>;
 }
 
 export interface ServerOnboarding {

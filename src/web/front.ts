@@ -3,17 +3,20 @@
 // someone who may deploy.
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { PassThrough } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { readJsonObjectBody, sendJson } from "../auth/json-body";
 import { hostAllowed, originAllowedForPost } from "../auth/request-gates";
 import type { AuthenticatedMember, AuthProvider } from "../auth/provider";
 import { isProxyPeerRange, normalizeAddress } from "../auth/client-rate-limit";
 import { fileAt, readAsset } from "../main/assets";
 import { argumentsFromJson, CALL_NAMES, dispatch, type CallName, type Calls } from "../main/ipc";
+import type { Manager } from "../main/manager";
 import { PARCEL_LIMIT } from "../move/parcel";
 import { ASKS, MOVE_ID, type Ask } from "../move/seal";
 import { renderMessagePage, sendPage } from "../auth/providers/builtin-pages";
 import type { Finished } from "../draftmesh";
-import type { DeploymentView, Result } from "../shared/contract";
+import type { BackupView, DeploymentView, Result } from "../shared/contract";
 import { networkCheck } from "../shared/networks";
 import { GRANTS, type AdminCall, type AiTools, type CallReply, type Grant, type Security, type ServerEvent } from "../shared/server-contract";
 import { visitor, type ActivityLog } from "./activity";
@@ -32,15 +35,17 @@ const BODY_LIMIT = 512 * 1024;
 const SEND_LIMIT = Math.ceil(PARCEL_LIMIT * 4 / 3) + 4096;
 /** The pictures of the documentation, as base64. */
 const PICTURES_LIMIT = 32 * 1024 * 1024;
+/** Takes a backup, and below it gives one out. */
+export const BACKUPS = "/api/backups";
 export const DRAFTMESH_CALLBACK = "/draftmesh/callback";
 const HEARTBEAT_MS = 25_000;
 const LINK_MS = 60_000;
 
 /** These happen in the browser, or not at all. */
-const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder", "moveTo", "checkMove", "takeBack"]);
+const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder", "moveTo", "checkMove", "takeBack", "saveBackup", "addBackup"]);
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
-  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals", "aiTools",
+  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "backups", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals", "aiTools",
   // The sign-in is written down once it worked.
   "draftmesh", "draftmeshWorkspaces", "openDraftmesh", "connectDraftmesh",
 ]);
@@ -61,6 +66,8 @@ const PAGE_HEADERS = {
 
 export interface FrontOptions {
   calls: Calls;
+  /** The files of backups, which are too large for a call. */
+  backups: Pick<Manager, "backupFile" | "takeBackup">;
   provider: AuthProvider;
   people: People;
   uploads: Uploads;
@@ -108,7 +115,7 @@ export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers"
 };
 
 export function createFront(opts: FrontOptions): Front {
-  const { calls, provider, people, uploads, updater, moves, apps, key, activity, log, now } = opts;
+  const { calls, backups, provider, people, uploads, updater, moves, apps, key, activity, log, now } = opts;
   const inNetwork = opts.allowedNetworks.length > 0 ? networkCheck(opts.allowedNetworks) : () => true;
   const listeners = new Set<{ res: ServerResponse; who: AuthenticatedMember; timer: NodeJS.Timeout }>();
   const links = new Map<string, { url: string; memberId: string; until: number }>();
@@ -145,7 +152,35 @@ export function createFront(opts: FrontOptions): Front {
     }
   }
 
+  async function sendBackup(req: IncomingMessage, res: ServerResponse, id: string): Promise<void> {
+    const who = await provider.authenticate(req);
+    if (!who || !mayDeploy(who.member)) return plain(res, 403, "You are signed out of the Deployer. Sign in, then try again.");
+    const file = backups.backupFile(id);
+    if (!file) return plain(res, 404, "This backup is not here any more.");
+    const headers = { ...HEADERS, "content-type": "application/gzip", "content-length": file.bytes, "content-disposition": `attachment; filename="${file.name}"`, "cache-control": "no-store" };
+    res.writeHead(200, headers);
+    if (req.method === "HEAD") return void res.end();
+    // Written down before it has arrived: what somebody has of it by then is theirs.
+    activity.add({ who: who.member.email ?? who.member.displayName, action: "saveBackup", about: file.name, ok: true });
+    await pipeline(file.open(), res);
+  }
+
+  /** The file as it is, and not as JSON: it can be many gigabytes. */
+  async function takeBackup(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const who = await deployer(req, res);
+    if (!who) return;
+    // Between the two, so that a file that is refused half-way does not close the connection before the answer.
+    const file = new PassThrough();
+    req.once("close", () => { if (!req.complete) file.destroy(new Error("The upload ended early.")); });
+    const reply = await record(who, "addBackup", null, async () => {
+      const error = updater.holds("addBackup");
+      return error ? { ok: false, error } : backups.takeBackup(req.pipe(file));
+    }) as Result<BackupView>;
+    sendJson(req, res, 200, { value: reply } satisfies CallReply);
+  }
+
   async function api(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    if (`/api/${path}` === BACKUPS) return takeBackup(req, res);
     const [kind, name = "", ...rest] = path.split("/");
     if (!name || rest.length > 0 || !["call", "admin"].includes(kind!)) {
       req.resume();
@@ -425,6 +460,7 @@ export function createFront(opts: FrontOptions): Front {
     }
     if (method === "GET" && pathname === DRAFTMESH_CALLBACK) return draftmesh(req, res);
     if (pathname === "/api/events") return events(req, res);
+    if (pathname.startsWith(`${BACKUPS}/`)) return sendBackup(req, res, pathname.slice(BACKUPS.length + 1));
     if (pathname.startsWith("/open/")) return open(req, res, pathname.slice(6));
     return page(req, res, pathname);
   }

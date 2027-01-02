@@ -180,6 +180,16 @@ Nothing moves the data, so the choice can't change after the first deployment, a
 `storage` again: the Deployer refuses such an update where somebody uses it. Questions with the ids `databasePassword` and `storageSecret` are taken
 for a product with these fields. Deployers from before these fields existed refuse the whole file, so people have to update theirs first.
 
+## Backups
+
+The Deployer can [back up a product](guide.md#back-up-a-deployment-delete-it-and-bring-it-back) and bring it back on a new server. It stops the product, copies `/var/lib/deployer/<id>`, and adds a dump of the
+database and the files of the bucket if it made those. For this to work:
+
+- **Keep everything under `${DEPLOYER_DATA_DIR}`.** What is in a Docker volume of its own is not in the backup, and is lost when the server is deleted.
+- **Stop cleanly.** The containers get two minutes to write what they still have in memory.
+- **Accept data that is already there.** The new server starts the product once, empty. Then its data and secrets are replaced with the ones from the backup, and the product starts again.
+- **Pass the settings of a database or storage on as they are.** The Deployer reads `database.env` and `storage.env` back on the server to reach them. It needs `{host}`, `{port}`, `{name}`, `{username}` and `{password}`, or `{url}`, and `{bucket}`, `{accessKeyId}` and `{secretAccessKey}`.
+
 ## On the server
 
 | Path | What it holds |

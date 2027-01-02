@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { DNS_NAMES, type DeployerApi, type DeploymentView, type PlanReview, type TargetOptions } from "../../shared/contract";
+import { when } from "./people";
 import { ENGINES, MANAGED_DATABASE, MANAGED_STORAGE } from "../../shared/data-services";
 import { hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
 import { shortRepository } from "./source";
@@ -149,6 +150,11 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
       {limits && (!closed || moves) && (
         <Panel tone="note" title="Only Cloudflare can connect">
           <p>{moves && "The app first opens the firewall to everyone, so that the new address can start working. "}About five minutes after the site first opens through Cloudflare, the app closes the server's firewall to everyone else.{say(" Keep the app open until then.")}</p>
+        </Panel>
+      )}
+      {view.restoring && (
+        <Panel tone="note" title="The data comes from a backup">
+          <p>Once the site is up, the app puts the data that {view.restoring.domain} had on {when(view.restoring.createdAt)} on the new server.</p>
         </Panel>
       )}
       {cloud && (

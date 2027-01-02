@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import ssh2 from "ssh2";
 import type { Server } from "ssh2";
@@ -33,6 +34,8 @@ export async function startServer(options: {
   /** Offer the password only through keyboard-interactive, as PAM setups do. */
   interactive?: boolean;
   exec?: (command: string) => Reply | Promise<Reply>;
+  /** Runs the commands here, with the input and the output of a real server. */
+  real?: boolean;
 } = {}): Promise<FakeServer> {
   const host = newKey();
   const parsed = ssh2.utils.parseKey(host.publicKey);
@@ -76,6 +79,19 @@ export async function startServer(options: {
       accept().on("exec", (acceptExec, _reject, { command }) => {
         const channel = acceptExec();
         fake.commands.push(command);
+        if (options.real) {
+          const child = spawn("sh", ["-c", command]);
+          child.stdin.on("error", () => undefined);
+          channel.pipe(child.stdin);
+          child.stdout.pipe(channel, { end: false });
+          child.stderr.pipe(channel.stderr, { end: false });
+          channel.on("close", () => void child.stdout.destroy());
+          child.on("close", (code) => {
+            channel.exit(code ?? 1);
+            channel.end();
+          });
+          return;
+        }
         void Promise.resolve(options.exec?.(command) ?? {}).then((reply) => {
           if (reply === "hang") return;
           if (reply.stdout) channel.write(reply.stdout);

@@ -2,7 +2,7 @@
 // about the person's own computer (the clipboard, a file, a new tab) happens here in the browser.
 import { CALL_NAMES, type CallName, type Calls } from "../main/ipc";
 import { LINKS } from "../main/links";
-import type { DeployerApi, DeploymentView, PickedFile, Result } from "../shared/contract";
+import type { BackupView, DeployerApi, DeploymentView, PickedFile, Result } from "../shared/contract";
 import type { AdminApi, AdminCall, CallReply, ServerEvent } from "../shared/server-contract";
 
 export interface ServerApi {
@@ -16,10 +16,9 @@ const RETRY_MS = 3000;
 const FILE_LENGTH = 64 * 1024 + 1;
 
 export function createHttpApi(): ServerApi {
-  const post = async (path: string, args: unknown[]): Promise<CallReply> => {
-    const response = await fetch(`/api/${path}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ args }),
-    }).catch(() => { throw new Error("The Deployer's server could not be reached."); });
+  const post = (path: string, args: unknown[]): Promise<CallReply> => send(path, JSON.stringify({ args }));
+  const send = async (path: string, body: BodyInit, type = "application/json"): Promise<CallReply> => {
+    const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": type }, body }).catch(() => { throw new Error("The Deployer's server could not be reached."); });
     // Signed out, or access was taken away: the server says what comes now.
     if (response.status === 401 || response.status === 403) {
       const { error } = await response.json().catch(() => ({})) as { error?: string };
@@ -108,6 +107,18 @@ export function createHttpApi(): ServerApi {
         return file && (await post("call/pickFile", [file.name, (await file.text()).slice(0, FILE_LENGTH)])).value as PickedFile;
       },
       revealFolder: async () => undefined,
+      // The browser downloads it by itself, and says how far it is.
+      saveBackup: async (id) => {
+        const link = document.createElement("a");
+        link.href = `/api/backups/${encodeURIComponent(id)}`;
+        link.download = "";
+        link.click();
+        return { ok: true, value: null };
+      },
+      addBackup: async () => {
+        const file = await chooseFile(".gz,application/gzip");
+        return file ? (await send("backups", file, "application/gzip")).value as Result<BackupView> : { ok: true, value: null };
+      },
     },
     admin: {
       me: admin("me"), people: admin("people"), invite: admin("invite"), cancelInvite: admin("cancelInvite"),

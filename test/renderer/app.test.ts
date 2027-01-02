@@ -9,7 +9,7 @@ import type { Updates } from "../../src/shared/server-contract";
 import { App } from "../../src/renderer/app";
 import { Documentation } from "../../src/renderer/screens/documentation";
 import { checksOf, Gate } from "../../src/renderer/screens/people";
-import { createFakeApi, createFakeServer, FAKE_FINGERPRINT, fakeView, PREVIEWS, LIBRARY, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
+import { createFakeApi, createFakeServer, fakeBackup, FAKE_FINGERPRINT, fakeView, PREVIEWS, LIBRARY, TRACKER, type FakeApi, type FakeOptions } from "../../src/renderer/fake-api";
 
 // Many test files run at once, and the default second is short then.
 configure({ asyncUtilTimeout: 5000 });
@@ -2428,5 +2428,115 @@ describe("the questions about the use", () => {
     await press("Back");
     await heading("Choose where the database and the files are");
     expect(screen.getAllByRole<HTMLInputElement>("radio", { name: "On the server" })[0]!.checked).toBe(true);
+  });
+});
+
+describe("backups", () => {
+  it("backs up a running deployment, and says when the last one was made", async () => {
+    const api = await openView(preview("library-ready"));
+    await press("Back up…");
+    const dialog = await screen.findByRole("dialog", { name: "Back up library.example.com" });
+    expect(wording()).not.toMatch(BANNED);
+    await user.click(within(dialog).getByRole("button", { name: "Back up now" }));
+    await heading("Backing up library.example.com");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await heading("Your server is ready");
+    await screen.findByText(/The last backup is from/);
+    expect(called(api, "backUp")).toEqual([["d1"]]);
+    await press("Show backups");
+    await heading("Backups");
+    expect(await screen.findByRole("heading", { level: 2, name: "library.example.com" })).toBeTruthy();
+  });
+
+  it("leads from turning off to paying nothing, and deletes only after the address was typed", async () => {
+    const api = await openView(preview("ready"));
+    await press("Turn off…");
+    await press("Back up and delete instead…");
+    const dialog = await screen.findByRole("dialog", { name: "Back up docs.example.com" });
+    const go = within(dialog).getByRole("button", { name: "Back up and delete" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText("Type docs.example.com to confirm"), "docs.example.com");
+    await user.click(go);
+    await heading("Deleting docs.example.com");
+    await screen.findByText(/docs\.example\.com was deleted\. You can deploy it again under "Backups"/);
+    expect(called(api, "backUp")).toEqual([["d1", "docs.example.com"]]);
+    expect(called(api, "destroy")).toEqual([]);
+  });
+
+  it("says why a backup failed, on the page of the deployment that still runs", async () => {
+    await openView(preview("ready"), { backupProblem: { title: "The data could not be copied.", hint: "Look at the disk." } });
+    await press("Delete…");
+    await press("Back up first, then delete…");
+    const dialog = await screen.findByRole("dialog", { name: "Back up docs.example.com" });
+    await user.type(within(dialog).getByLabelText(/Type/), "docs.example.com");
+    await user.click(within(dialog).getByRole("button", { name: "Back up and delete" }));
+    await heading("Your server is ready");
+    expect((await screen.findByRole("alert")).textContent).toContain("The data could not be copied.");
+  });
+
+  it("can't delete a data server that others use", async () => {
+    await openView({ ...preview("library-ready"), canTurnOff: false, sharesData: [{ name: "wiki.example.com", here: true }] });
+    await press("Back up…");
+    const dialog = await screen.findByRole("dialog", { name: /Back up/ });
+    await user.click(within(dialog).getByRole("radio", { name: "Delete the deployment" }));
+    expect(dialog.textContent).toContain("wiki.example.com has its database there, so it can't be deleted.");
+    expect((within(dialog).getByRole("button", { name: "Back up and delete" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("does not offer it for a Deployer, or while the deployment is off", async () => {
+    await openView(preview("deployer-ready"));
+    await screen.findByRole("heading", { name: "Backups" });
+    expect(screen.queryByRole("button", { name: "Back up…" })).toBeNull();
+    cleanup();
+    await openView(preview("off"));
+    await heading("Your deployment is turned off");
+    expect(screen.queryByRole("button", { name: "Back up…" })).toBeNull();
+  });
+
+  it("deploys one again, and adds its product first when that is missing", async () => {
+    const backup = fakeBackup({ product: "tracker", productName: "Example Tracker", domain: "issues.example.com", repository: "https://github.com/example-org/tracker", branch: "stable" });
+    const api = open({ backups: [backup], canRemember: true });
+    await press("Backups");
+    await press(/^Deploy the backup of issues\.example\.com/);
+    await heading("Where should issues.example.com run now?");
+    expect(called(api, "addProduct")).toEqual([[{ repository: backup.repository, branch: "stable" }]]);
+    await press("Continue");
+    await heading(/Connect/);
+    const [[target, product, , , , id]] = called(api, "create") as [unknown[]];
+    expect([target, product, id]).toEqual(["digitalocean", "tracker", "b1"]);
+  });
+
+  it("starts from the repository and branch of the backup when the Deployer uses others now", async () => {
+    const api = open({ backups: [fakeBackup({ branch: "release/1.x" })] });
+    await press("Backups");
+    await press(/^Deploy the backup/);
+    await heading(/run now\?$/);
+    await press("Continue");
+    await heading(/Connect/);
+    expect(called(api, "create")[0]![3]).toMatchObject({ branch: "release/1.x" });
+  });
+
+  it("takes in a file, and deletes a backup after asking", async () => {
+    const api = open({ backups: [fakeBackup(), fakeBackup({ id: "b2", domain: "used.example.com", neededBy: "new.example.com" })] });
+    await press("Backups");
+    await press("Add a backup file");
+    await screen.findByText("The backup of wiki.example.com is in the list.");
+    expect((button(/^Delete the backup of used/) as HTMLButtonElement).disabled).toBe(true);
+    await press(/^Delete the backup of docs/);
+    const dialog = await screen.findByRole("dialog", { name: "Delete this backup?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 2, name: "docs.example.com" })).toBeNull());
+    expect(called(api, "removeBackup")).toEqual([["b1"]]);
+    await press(/^Save a copy of the backup of wiki/);
+    expect(called(api, "saveBackup")).toHaveLength(1);
+    expect(wording()).not.toMatch(BANNED);
+  });
+
+  it("shows how the data goes back, and offers no owner account before it is there", async () => {
+    await openView(preview("restoring"));
+    await screen.findByRole("heading", { name: /Put the data back/ });
+    expect(screen.queryByRole("button", { name: "Create your owner account" })).toBeNull();
+    expect((button("Open DraftMesh") as HTMLButtonElement).disabled).toBe(true);
+    expect(wording()).not.toMatch(BANNED);
   });
 });

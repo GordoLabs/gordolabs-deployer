@@ -13,14 +13,20 @@
 //   from just before a delete changes anything until all of it is gone. A delete that fails earlier
 //   leaves the deployment as it was. Likewise "partly" off before the first machine stops or starts.
 //
+// The data of a backup goes on a new server once that answers, so that the product has made its secrets and its databases. Then the
+// installation runs again. While data is copied off a server, the record says that the installation failed: whatever happens, the product starts again.
+//
 // The limit to Cloudflare's addresses comes last and goes first: the firewall closes only once the site
 // has opened through the proxy (watchWeb), and opens in the apply, before syncDns() touches the record.
 import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
 import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  AppInfo, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
+  AppInfo, BackupView, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
   Result, SavedKeys, SettingsInput, SourceInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
 import { ANSWER_FIELD, answerField, DATABASE_PASSWORD, DNS_NAMES, EMAIL_PASSWORD, OLDER_FIELD, STORAGE_SECRET } from "../shared/contract";
@@ -32,6 +38,7 @@ import { DATA_SHARES, databaseAccount, storageAccount } from "../shared/data-ser
 import { startingWith } from "../shared/suggest";
 import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, ownSecrets, productOf, type Product } from "../products";
+import { misfits, outsideOf, startFrom } from "../engine/backups";
 import { InvalidSource } from "../engine/source";
 import type { Draftmesh } from "../draftmesh";
 import { isDocumented, writeHandbook } from "../handbook";
@@ -40,7 +47,7 @@ import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
 import { readCode, sealFor, talkKey, type MoveAnswer } from "../move/seal";
 import {
   DeployError, NothingFoundError,
-  type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type Power, type PowerContext, type ServerOnboarding, type SharedData, type Site,
+  type Backup, type BackupContents, type Backups, type Copier, type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type Power, type PowerContext, type ServerOnboarding, type SharedData, type Site,
   type Release, type Shelf, type Source, type SourceStart, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformEvent, type TerraformRun, type WorkosSetup,
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
@@ -51,7 +58,7 @@ import type { Picker } from "./picker";
 import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
-  canAbandon, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
+  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
   type Pending, type Runtime,
 } from "./view";
 
@@ -74,6 +81,11 @@ export interface ManagerDeps {
   detectDns(domain: string): Promise<DnsProviderId | "other" | null>;
   onboarding: ServerOnboarding;
   finisher: Finisher;
+  copier: Copier;
+  backups: Backups;
+  /** Where the user wants the copy of a backup, or which file they have one in. null: nowhere. On a server, the browser sees to both. */
+  placeForBackup(name: string): Promise<string | null>;
+  chooseBackup(): Promise<string | null>;
   validateSettings(target: TargetId, input: SettingsInput, product: Product): FieldErrors;
   /** The server's own settings, beside the ones Terraform sets. */
   extraEnv(record: DeploymentRecord, clientSecret: string | undefined, secretAnswers?: Record<string, string>): Record<string, string>;
@@ -111,6 +123,10 @@ export interface Manager extends Calls {
   receive(parcel: Parcel, moveId: string): Promise<void>;
   /** A deployment came with this move. */
   received(moveId: string): Promise<boolean>;
+  /** A backup as a file to download, on a server. null: there is none. */
+  backupFile(id: string): { name: string; bytes: number; open(): Readable } | null;
+  /** addBackup() with a file that is sent here. */
+  takeBackup(file: Readable): Promise<Result<BackupView>>;
   /** Comes back from a sign-in to DraftMesh, on a server. */
   finishDraftmesh: Draftmesh["finish"];
   /** Somebody may not use this Deployer any more. */
@@ -160,6 +176,7 @@ const ASK_AT_MOST = 5 * 60_000;
 /** How often the app looks whether the provider has started a database again that is turned off. */
 const LOOK_OFF_FIRST = 10_000;
 const LOOK_OFF = 60 * 60_000;
+const MB = 1024 ** 2;
 const interrupted = ({ target }: DeploymentRecord): UserError => ({
   title: "The last change did not finish.",
   hint: `Some of it may already ${target === "server" ? "be on your server" : "exist in your account"}. Review and deploy again to complete it, or delete the deployment.`,
@@ -621,17 +638,22 @@ export function createManager(deps: ManagerDeps): Manager {
       dns: { automatic: isAutomatic(rt), host: rt.record.settings.dnsHost, problem: null, state: state === "done" ? "resolved" : "waiting", found: [], log: [] },
       install: { state, lines: [] },
       site: { state, log: [] },
+      restore: rt.record.restore ? { state: "pending", log: [] } : null,
       setupLinkReady: rt.setupUrl !== null,
     };
   }
 
-  function startFollow(rt: Entry): void {
+  /** `restored`: the data of a backup has just been put on the server, which the page goes on to show. */
+  function startFollow(rt: Entry, restored: Finishing["restore"] = null): void {
     if (closing) return;
     const abort = new AbortController();
     rt.stage = "finishing";
     rt.error = null;
     rt.progress = [];
-    rt.finishing = finishingFor(rt, "pending");
+    // Part of the data may be there already, and the product does not run.
+    const begun = rt.record.restore?.begun ?? false;
+    rt.finishing = finishingFor(rt, begun ? "done" : "pending");
+    rt.finishing.restore ??= restored;
     const follow = { abort, done: Promise.resolve() };
     rt.follow = follow;
     const current = (): boolean => rt.follow === follow;
@@ -649,6 +671,10 @@ export function createManager(deps: ManagerDeps): Manager {
     };
     follow.done = (async () => {
       try {
+        if (begun) {
+          if (await putBack(rt, current, abort.signal)) startFollow(rt, rt.finishing?.restore);
+          return;
+        }
         // First, or a resolver could look too early and remember that there is no such name.
         if (dnsHost) tell(dnsLog, `Checking the address record for ${domain} at ${DNS_NAMES[dnsHost.provider]}.`);
         const dnsProblem = await syncDns(rt, abort.signal);
@@ -679,12 +705,18 @@ export function createManager(deps: ManagerDeps): Manager {
               dns: { automatic: isAutomatic(rt), host: rt.record.settings.dnsHost, problem: dnsProblem, state: u.dnsState, found: u.dnsFound, log: dnsLog },
               install: { state: u.installState, lines: u.installLines.map((line) => wording(redact(line))) },
               site: { state: u.siteState, log: siteLog },
-              setupLinkReady: takeSetupUrl(rt, u.setupUrl),
+              restore: rt.finishing?.restore ?? null,
+              // The owner comes with the data.
+              setupLinkReady: rt.record.restore ? false : takeSetupUrl(rt, u.setupUrl),
             };
             emit(rt);
           },
         });
         if (!current()) return;
+        if (rt.record.restore) {
+          if (await putBack(rt, current, abort.signal)) startFollow(rt, rt.finishing?.restore);
+          return;
+        }
         await save(rt, { ready: true, installFailed: false });
         await readTemplates(rt);
         if (!current()) return;
@@ -694,6 +726,10 @@ export function createManager(deps: ManagerDeps): Manager {
         await rt.saving;
         if (!current()) return;
         if (rt.finishing?.site.state === "failed") tell(siteLog, user.title);
+        if (rt.finishing?.restore?.state === "active") {
+          tell(rt.finishing.restore.log, user.title);
+          rt.finishing = { ...rt.finishing, restore: { ...rt.finishing.restore, state: "failed" } };
+        }
         rt.stage = "failed";
         rt.error = user;
       }
@@ -702,6 +738,27 @@ export function createManager(deps: ManagerDeps): Manager {
       emit(rt);
     })();
     emit(rt);
+  }
+
+  /** Puts the data of its backup on a server that is set up. The installation has to run again after that. false: the follow was stopped meanwhile. */
+  async function putBack(rt: Entry, current: () => boolean, signal: AbortSignal): Promise<boolean> {
+    const { backup: id } = rt.record.restore!;
+    const backup = deps.backups.get(id);
+    if (!backup) throw refuse("The backup is not here any more.", "Without it, this server stays empty. Delete this deployment, then add the backup file again and deploy it from there.");
+    const log: LogLine[] = [];
+    const tell = (text: string): void => {
+      addLines(log, wording(text), deps.now());
+      rt.finishing = { ...rt.finishing!, restore: { state: "active", log } };
+      emit(rt);
+    };
+    tell(`Sending the backup of ${backup.domain} to the server (${Math.max(1, Math.round(backup.bytes / MB))} MB).`);
+    await save(rt, { restore: { backup: id, begun: true } });
+    await deps.copier.restore({ ssh: await sshTarget(rt), product: productOf(rt.record), contents: backup, source: deps.backups.open(id), signal });
+    await save(rt, { restore: null, installFailed: true });
+    if (!current()) return false;
+    tell(`The data is on the server. Starting ${productOf(rt.record).name} with it.`);
+    rt.finishing = { ...rt.finishing!, restore: { state: "done", log } };
+    return true;
   }
 
   async function stopFollow(rt: Entry): Promise<void> {
@@ -1068,6 +1125,13 @@ export function createManager(deps: ManagerDeps): Manager {
   async function checkRelease(rt: Entry): Promise<void> {
     const release = await releaseFor(rt);
     const { image } = rt.pending?.settings ?? rt.record.settings;
+    const made = image.kind === "release" ? backupOf(rt)?.commit ?? release.commit : release.commit;
+    if (made !== release.commit) {
+      const ahead = await (await sourceFor(rt)).isAhead(release, made);
+      if (ahead === null) throw refuse("The app could not compare this version with the one that made the backup.", "Check the internet connection, and that the backup and this deployment come from the same repository. Then try again.");
+      // What a newer version stored may not fit an older one.
+      if (!ahead) throw refuse("This version does not have everything that the one of the backup has.", "It may not be able to read the data. Choose the branch that the backup comes from, or check for a newer version.");
+    }
     if (rt.record.product !== DEPLOYER.id || image.kind !== "release" || (rt.record.applied && release.commit === rt.record.releaseCommit)) return;
     if (await deps.deployerSource.hasDeployer(release) === false) {
       throw refuse("This version does not contain the Deployer as a server.", `Choose the public Deployer repository instead, or bring ${release.repository} up to date with it. Then try again.`);
@@ -1143,14 +1207,14 @@ export function createManager(deps: ManagerDeps): Manager {
     });
 
   /** What the pages show about them. */
-  function dataOf(rt: Entry): Pick<DeploymentView, "dataServers" | "dataServer" | "sharesData"> {
+  function dataOf(rt: Entry): Pick<DeploymentView, "dataServers" | "dataServer" | "sharesData" | "restoring"> {
     const { record: { id, target, accountId, settings, sharedData } } = rt;
     const database = (rt.pending?.settings ?? settings).database;
     const servers = accountId === null ? [] : [...entries.values()].flatMap(({ record }) =>
       record.id !== id && record.target === target && record.accountId === accountId && hasRoom(record, id) && record.settings.database?.kind === "machine"
         ? [{ id: record.id, name: record.settings.domain, engine: record.settings.database.engine, region: record.settings.region }] : []);
     return {
-      dataServers: servers, sharesData: usersOf(rt),
+      dataServers: servers, sharesData: usersOf(rt), restoring: rt.record.restore && { domain: backupOf(rt)?.domain ?? "", createdAt: backupOf(rt)?.createdAt ?? "" },
       dataServer: database?.kind === "shared" ? entries.get(database.from)?.record.settings.domain ?? (sharedData?.from === database.from ? sharedData.name : "a deployment that is not in the list") : null,
     };
   }
@@ -1289,6 +1353,13 @@ export function createManager(deps: ManagerDeps): Manager {
     return Object.fromEntries(lost.map(([key, what]) => [key, `This version of ${product.name} can't use ${what}, and this deployment has its data there.`]));
   }
 
+  const backupOf = ({ record: { restore } }: Entry): Backup | null => restore && deps.backups.get(restore.backup);
+  /** The data of a backup needs the same kinds of places as before. */
+  const backupNeeds = (rt: Entry, settings: DeploymentSettings): FieldErrors => {
+    const backup = backupOf(rt);
+    return backup ? misfits(backup, settings) : {};
+  };
+
   async function checkPlan(rt: Entry): Promise<void> {
     notRemoving(rt);
     notTaken(rt, rt.record.server);
@@ -1299,7 +1370,7 @@ export function createManager(deps: ManagerDeps): Manager {
       ...deps.validateSettings(rt.record.target, settings, product),
       ...Object.fromEntries(missingAnswers(product, await secretAnswersOf(rt)).map((id) => [answerField(id), "This needs an answer."])),
       ...(await emailNeeds(rt, product.email ? settings.email : null, undefined)),
-      ...(await dataNeeds(rt, supported(settings, product), {})), ...sharedNeeds(rt, settings), ...lostData(rt, product),
+      ...(await dataNeeds(rt, supported(settings, product), {})), ...sharedNeeds(rt, settings), ...lostData(rt, product), ...backupNeeds(rt, settings),
     };
     if (Object.keys(fields).length > 0) {
       throw new InvalidSettings({ title: "Some settings still need your attention.", hint: "Go back to the settings and correct them." }, fields);
@@ -1491,7 +1562,7 @@ export function createManager(deps: ManagerDeps): Manager {
       settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, bootKey, sharedData, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, off: null, ...attempting(rt.record, settings),
       dnsReplaces: dns?.replaces ?? null,
       dnsProxyAgreed: dns?.proxyOnly ?? false,
-      ...(newMachine ? { hostKey: null, installFailed: false } : {}),
+      ...(newMachine ? { hostKey: null, installFailed: false, restore: rt.record.restore && { ...rt.record.restore, begun: false } } : {}),
     });
     tellSharers(rt);
     await store.settleTemplates(rt.record.id).catch(() => undefined);
@@ -1871,7 +1942,7 @@ export function createManager(deps: ManagerDeps): Manager {
     finishDraftmesh: (person, answer) => deps.draftmesh.finish(person, answer),
     revoked: (person) => deps.draftmesh.forget(person),
 
-    async create(target, product = DRAFTMESH.id, environment, input, usage) {
+    async create(target, product = DRAFTMESH.id, environment, input, usage, backupId) {
       try {
         await loaded;
         // Read first: when that fails, nothing is added.
@@ -1882,22 +1953,26 @@ export function createManager(deps: ManagerDeps): Manager {
         const definition = newest.definition ?? null;
         const about = productOf({ product, definition });
         const { signIn } = about;
+        const backup = backupId === undefined ? null : deps.backups.get(backupId);
+        if (backupId !== undefined && backup?.product !== product) throw refuse("This backup is not here any more.", "Go back to the list of backups and choose another one.");
         const start = usage && startingWith(usage, infoOf(about), target);
         // The provider's console shows it, and 40 characters is the most every provider takes.
         const suffix = environment ? { dev: "-dev", staging: "-staging", production: "-prod" }[environment] : "";
         const first = `${product === DEPLOYER.id ? "draftmesh-deployer" : product}${suffix}`;
         let name = first;
         for (let n = 2; taken.has(name); n += 1) name = `${first}-${n}`;
+        const id = randomUUID();
+        const shared = backup?.settings.database?.kind === "shared" ? entries.get(backup.settings.database.from)?.record : undefined;
         const record: DeploymentRecord = {
           version: 1,
-          id: randomUUID(),
+          id,
           product,
           definition,
           target,
           environment: environment ?? null,
           usage: usage ?? null,
           createdAt: deps.now().toISOString(),
-          settings: {
+          settings: backup ? supported(startFrom(backup, target, name, shared !== undefined && hasRoom(shared, id)), about) : {
             domain: "", name, region: "", zone: "", size: "", diskGb: start?.diskGb ?? 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
             signIn: signIn.builtin || !signIn.oidc ? { kind: "builtin" } : { kind: "oidc", issuer: "", clientId: "", name: "" },
             image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
@@ -1921,6 +1996,7 @@ export function createManager(deps: ManagerDeps): Manager {
           dnsProxyAgreed: false,
           removing: false,
           off: null,
+          restore: backup && { backup: backup.id, begun: false },
           installFailed: false,
           ready: false,
           sshCidr: "",
@@ -2044,6 +2120,7 @@ export function createManager(deps: ManagerDeps): Manager {
         ...Object.fromEntries(missing.map((id) => [answerField(id), "This needs an answer."])),
         ...deps.validateSettings(rt.record.target, input, product), ...fixedSettings(rt, settings), ...(await workosNeeds(rt, input)),
         ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])), ...(await dataNeeds(rt, settings, answers)), ...sharedNeeds(rt, settings),
+        ...backupNeeds(rt, settings),
       };
       if (Object.keys(fields).length > 0) {
         throw new InvalidSettings({ title: "Some settings need your attention.", hint: "Correct the marked fields, then save again." }, fields);
@@ -2176,7 +2253,7 @@ export function createManager(deps: ManagerDeps): Manager {
     renewSetupLink: (id) => run(id, async (rt) => {
       mayChange(rt);
       if (!productOf(rt.record).ownerLink) throw refuse("This product has no setup link.", "Open the site and sign in.");
-      if (!rt.record.applied || !["ready", "finishing", "failed"].includes(rt.stage)) {
+      if (!rt.record.applied || rt.record.restore || !["ready", "finishing", "failed"].includes(rt.stage)) {
         throw refuse("The server is not running yet.", "Finish the deployment first.");
       }
       if (isCloud(rt) && rt.record.sshCidr === "") {
@@ -2317,65 +2394,48 @@ export function createManager(deps: ManagerDeps): Manager {
 
     destroy: (id, confirmDomain) => start(id, async (rt) => {
       if (!rt.record.hasResources) throw refuse("There is nothing to delete.", "Remove the deployment from the list instead.");
-      if (confirmDomain !== viewOf(rt).settings.domain) throw refuse("The web address does not match.", "Type the deployment's web address exactly as shown.");
-      const users = usersOf(rt).filter((u) => u.here).map((u) => u.name);
-      if (users.length > 0) throw refuse("Other products keep their database on this data server.", `Delete ${users.join(" and ")} first.`);
+      mayDestroy(rt, confirmDomain);
       await needCredentials(rt);
       await verifyAccount(rt);
-    }, async (rt, signal) => {
-      const before = { stage: rt.stage, error: rt.error, progress: rt.progress };
-      await stopFollow(rt);
-      await terraform.discard(store.folder(id));
-      await restTemplates(rt).catch(() => undefined);
-      Object.assign(rt, { stage: "removing", error: null, review: null, planned: null, progress: [], givenUp: false });
-      emit(rt);
-      const cloud = isCloud(rt);
-      const markRemoving = async (): Promise<void> => {
-        await save(rt, { removing: true, applied: false });
-        Object.assign(rt, { pending: null, finishing: null, setupUrl: null });
-      };
-      try {
-        if (cloud) {
-          await ensureTools(() => undefined);
-          const wake = rt.record.off ? adapterOf(rt).power?.beforeDelete : undefined;
-          if (wake) {
-            setSteps(rt, [["wake", "Starting the database, to keep a last snapshot of it"]], "wake");
-            // One that is gone already must not stand in the way.
-            await wake(await powerContext(rt, signal)).catch(() => signal.throwIfAborted());
-          }
-          const tfRun = await buildRun(rt, rt.record, await store.secrets(id), false, signal);
-          await withResourceSteps(rt, tfRun, [], (onEvent) => terraform.destroy(tfRun, onEvent, markRemoving));
-        } else {
-          setSteps(rt, [["stop", `Stopping ${productOf(rt.record).name} on the server`]], "stop");
-          note(rt, `Signing in to ${rt.record.server?.host ?? "the server"}.`);
-          await deps.onboarding.stopServer(await sshTarget(rt), productOf(rt.record), (await store.keyPair(id)).publicKey, async () => {
-            await markRemoving();
-            note(rt, `Signed in. Stopping ${productOf(rt.record).name}. Its data stays on the server.`);
-          });
-        }
-      } catch (error) {
-        // There is nothing to go back to when all of it is gone.
-        const vanished = cloud && error instanceof NothingFoundError;
-        if (vanished) await markRemoving();
-        rt.givenUp = vanished || !cloud;
-        if (rt.record.removing) throw error;
-        // Nothing was touched, so nothing has failed but this request.
-        const result = await failed(rt, error);
-        // The plan of a review is gone, and a follow has to be started again.
-        if (before.stage === "review" || before.stage === "finishing") settle(rt);
-        else Object.assign(rt, before);
-        keepProblem(rt, result);
-        return;
-      }
-      if (cloud) await cleanup(rt);
-      await save(rt, {
-        hasResources: false, removing: false, off: null, ready: false, everApplied: false, deployedDns: null, attemptedDns: null,
-        installFailed: false, outputs: null, ...(cloud ? { sshCidr: "", hostKey: null, ...EVERYONE } : {}),
-      });
-      await clearDns(rt, rt.record.dnsRecords, false, signal);
-      await leaveData(rt);
-      await forgetEntry(rt);
+    }, destroyJob),
+
+    backUp: (id, deleteDomain) => start(id, async (rt) => {
+      mayChange(rt);
+      if (rt.record.product === DEPLOYER.id) throw refuse("A Deployer can't be backed up from here.", "A copy of it would hold the keys to everything it manages.");
+      if (!canBackUp(rt.record) || !(rt.stage === "ready" || (rt.stage === "failed" && isSound(rt)))) throw refuse("This deployment can't be backed up right now.", "Its site has to be up. Finish or leave what is going on first, then try again.");
+      if (deleteDomain !== undefined) mayDestroy(rt, deleteDomain);
+      await needCredentials(rt);
+      await verifyAccount(rt);
+      if (isCloud(rt)) await needClientSecret(rt, rt.record.settings);
+    }, (rt, signal) => turn(rt, "backup", () => backUpJob(rt, signal, deleteDomain !== undefined))),
+
+    async backups() {
+      await loaded;
+      return deps.backups.list().map(backupView);
+    },
+
+    saveBackup: (id) => withBackups(async () => {
+      const file = backupFile(id);
+      if (!file) throw noBackup();
+      const path = await deps.placeForBackup(file.name);
+      if (path) await pipeline(file.open(), createWriteStream(path, { mode: 0o600 })).catch((error: unknown) => { throw atDisk("The backup could not be saved there.", "Check that the disk has enough room and that you may write to this folder, then try again.", error); });
+      return null;
     }),
+
+    addBackup: () => withBackups(async () => {
+      const path = await deps.chooseBackup();
+      return path ? keepBackup(createReadStream(path)) : null;
+    }),
+
+    removeBackup: (id) => withBackups(async () => {
+      const waiting = waitingFor(id);
+      if (waiting) throw refuse("A deployment still needs this backup.", `${nameOf(waiting)} gets its data from it. Finish that deployment or remove it first.`);
+      deps.backups.remove(id);
+      return null;
+    }),
+
+    backupFile,
+    takeBackup: (file) => withBackups(() => keepBackup(file)),
 
     forget: (id, abandon) => run(id, async (rt) => {
       if (rt.record.move) {
@@ -2560,6 +2620,171 @@ export function createManager(deps: ManagerDeps): Manager {
     return readable({ product, ...sourceOf(product).view() });
   }
 
+  // --- Deleting --------------------------------------------------------------------
+
+  function mayDestroy(rt: Entry, confirmDomain: string): void {
+    if (confirmDomain !== viewOf(rt).settings.domain) throw refuse("The web address does not match.", "Type the deployment's web address exactly as shown.");
+    const users = usersOf(rt).filter((u) => u.here).map((u) => u.name);
+    if (users.length > 0) throw refuse("Other products keep their database on this data server.", `Delete ${users.join(" and ")} first.`);
+  }
+
+  async function destroyJob(rt: Entry, signal: AbortSignal): Promise<void> {
+    const before = { stage: rt.stage, error: rt.error, progress: rt.progress };
+    await stopFollow(rt);
+    await terraform.discard(store.folder(rt.record.id));
+    await restTemplates(rt).catch(() => undefined);
+    Object.assign(rt, { stage: "removing", error: null, review: null, planned: null, progress: [], givenUp: false });
+    emit(rt);
+    const cloud = isCloud(rt);
+    const markRemoving = async (): Promise<void> => {
+      await save(rt, { removing: true, applied: false });
+      Object.assign(rt, { pending: null, finishing: null, setupUrl: null });
+    };
+    try {
+      if (cloud) {
+        await ensureTools(() => undefined);
+        const wake = rt.record.off ? adapterOf(rt).power?.beforeDelete : undefined;
+        if (wake) {
+          setSteps(rt, [["wake", "Starting the database, to keep a last snapshot of it"]], "wake");
+          // One that is gone already must not stand in the way.
+          await wake(await powerContext(rt, signal)).catch(() => signal.throwIfAborted());
+        }
+        const tfRun = await buildRun(rt, rt.record, await store.secrets(rt.record.id), false, signal);
+        await withResourceSteps(rt, tfRun, [], (onEvent) => terraform.destroy(tfRun, onEvent, markRemoving));
+      } else {
+        setSteps(rt, [["stop", `Stopping ${productOf(rt.record).name} on the server`]], "stop");
+        note(rt, `Signing in to ${rt.record.server?.host ?? "the server"}.`);
+        await deps.onboarding.stopServer(await sshTarget(rt), productOf(rt.record), (await store.keyPair(rt.record.id)).publicKey, async () => {
+          await markRemoving();
+          note(rt, `Signed in. Stopping ${productOf(rt.record).name}. Its data stays on the server.`);
+        });
+      }
+    } catch (error) {
+      // There is nothing to go back to when all of it is gone.
+      const vanished = cloud && error instanceof NothingFoundError;
+      if (vanished) await markRemoving();
+      rt.givenUp = vanished || !cloud;
+      if (rt.record.removing) throw error;
+      // Nothing was touched, so nothing has failed but this request.
+      const result = await failed(rt, error);
+      // The plan of a review is gone, and a follow has to be started again. After a backup, so does the product.
+      if (before.stage === "review" || before.stage === "finishing" || before.stage === "applying") settle(rt);
+      else Object.assign(rt, before);
+      keepProblem(rt, result);
+      return;
+    }
+    if (cloud) await cleanup(rt);
+    await save(rt, {
+      hasResources: false, removing: false, off: null, ready: false, everApplied: false, deployedDns: null, attemptedDns: null,
+      installFailed: false, outputs: null, ...(cloud ? { sshCidr: "", hostKey: null, ...EVERYONE } : {}),
+    });
+    await clearDns(rt, rt.record.dnsRecords, false, signal);
+    await leaveData(rt);
+    await forgetEntry(rt);
+  }
+
+  // --- Backups ------------------------------------------------------------------------
+
+  async function backUpJob(rt: Entry, signal: AbortSignal, andDelete: boolean): Promise<void> {
+    const product = productOf(rt.record);
+    const closes = isCloud(rt) && rt.record.sshCidr === "";
+    const steps: [string, string][] = [
+      ["reach", "Reaching the server"], ["copy", "Copying the data"],
+      ...(closes && !andDelete ? [["close", "Turning off remote access"] as [string, string]] : []),
+    ];
+    setSteps(rt, steps, "reach");
+    await restTemplates(rt);
+    if (isCloud(rt)) {
+      const sshCidr = `${await finisher.publicIpv4()}/32`;
+      if (rt.record.sshCidr !== sshCidr) {
+        note(rt, "Letting this computer reach the server.");
+        await ensureTools(() => undefined);
+        await changeFirewall(rt, { sshCidr, webSelf: "" }, signal, () => save(rt, { sshCidr }));
+        await save(rt, { sshCidr, webSelf: "" });
+      }
+    }
+    const { record } = rt;
+    const { settings } = record;
+    const contents: BackupContents = {
+      format: 1, product: product.id, productName: product.name, domain: settings.domain, target: record.target, createdAt: deps.now().toISOString(),
+      repository: record.repository, branch: record.branch, commit: settings.image.kind === "release" ? record.releaseCommit : null, settings, ...outsideOf(settings),
+    };
+    let running = false;
+    let stopped = false;
+    try {
+      const ssh = await sshTarget(rt);
+      // Whatever happens from here on, such as a lost connection, the next follow() starts the product again.
+      await save(rt, { ready: false, installFailed: true });
+      setSteps(rt, steps, "copy");
+      note(rt, `${product.name} is stopped while its data is copied, so that the copy is whole.`);
+      let shown = 0;
+      await deps.backups.add(async (out) => {
+        const copied = await deps.copier.backUp({ ssh, product, contents, keepStopped: andDelete, out, signal });
+        running = copied.running;
+        if (copied.problem) throw copied.problem;
+        stopped = andDelete;
+        note(rt, "All of it has arrived. Checking the copy.");
+      }, (bytes) => {
+        const mb = Math.floor(bytes / MB);
+        const step = rt.progress.find(({ id }) => id === "copy");
+        if (!step || mb === shown) return;
+        step.note = `${(shown = mb)} MB`;
+        emitSoon(rt);
+      });
+    } finally {
+      if (running) {
+        await save(rt, { ready: true, installFailed: false });
+        if (closes) {
+          if (!andDelete) setSteps(rt, steps, "close");
+          // Not worth hiding how the copy went. What is still open shows on the page.
+          await ensureTools(() => undefined).then(() => changeFirewall(rt, { sshCidr: "" }, signal)).then(() => save(rt, { sshCidr: "" })).catch(() => undefined);
+        }
+      }
+    }
+    if (!stopped) return settle(rt);
+    rt.turning = null;
+    await destroyJob(rt, signal);
+  }
+
+  // Functions and not constants from here on: what stands below the returned object is never assigned.
+  function waitingFor(id: string): Entry | undefined {
+    return [...entries.values()].find(({ record }) => record.restore?.backup === id);
+  }
+  function backupView({ id, product, productName, domain, target, createdAt, bytes, repository, branch, settings: { database, storage } }: Backup): BackupView {
+    const waiting = waitingFor(id);
+    return {
+      id, product, productName, domain, target, createdAt, bytes, repository, branch,
+      without: [...(database?.kind === "own" ? ["database" as const] : []), ...(storage?.kind === "own" ? ["files" as const] : [])],
+      neededBy: waiting ? nameOf(waiting) : null,
+    };
+  }
+
+  function noBackup(): DeployError {
+    return refuse("This backup is not here any more.", "Go back to the list of backups and choose another one.");
+  }
+  function atDisk(title: string, hint: string, error: unknown): unknown {
+    return error instanceof DeployError ? error : new DeployError({ title, hint, ...(error instanceof Error ? { detail: error.message } : {}) });
+  }
+
+  function backupFile(id: string): ReturnType<Manager["backupFile"]> {
+    const backup = deps.backups.get(id);
+    // domain and createdAt are checked when a backup is read, so both are fit for the name of a file.
+    return backup && { name: `${backup.domain}-${backup.createdAt.slice(0, 10)}.tar.gz`, bytes: backup.bytes, open: () => deps.backups.open(id) };
+  }
+
+  async function keepBackup(file: Readable): Promise<BackupView> {
+    return backupView(await deps.backups.add((out) => pipeline(file, out)).catch((error: unknown) => { throw atDisk("The file could not be read.", "Check that it is still there, then choose it again.", error); }));
+  }
+
+  async function withBackups<T>(work: () => Promise<T>): Promise<Result<T>> {
+    try {
+      await loaded;
+      return { ok: true, value: await work() };
+    } catch (error) {
+      return failed(null, error);
+    }
+  }
+
   // --- Turning off and on --------------------------------------------------------
 
   /** Without its data server, the products that have a database there would stop, and at DigitalOcean it would come back at another address. */
@@ -2583,7 +2808,7 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   /** A failure leaves the deployment where its record says, which is always somewhere to go on from. */
-  async function turn(rt: Entry, to: "off" | "on", work: () => Promise<void>): Promise<void> {
+  async function turn(rt: Entry, to: NonNullable<Entry["turning"]>, work: () => Promise<void>): Promise<void> {
     await stopFollow(rt);
     rt.watch?.abort.abort();
     if (rt.poll) clearTimeout(rt.poll);

@@ -18,13 +18,13 @@ Found a vulnerability? Don't open an issue: follow [SECURITY.md](SECURITY.md).
 | `src/products/` | What the app knows about each product, from a settings file: the built-in ones here, others from their repositories ([the format](docs/products.md)). `catalog.json` lists the ones it offers from the start. |
 | `src/shared/internal.ts` | The interfaces between the main-process modules. |
 | `src/main/` | The Electron main process, the preload script and the deployment manager. |
-| `src/engine/` | The deployment folders and the Terraform runner. |
+| `src/engine/` | The deployment folders, the backups (`backups.ts`: how they are kept, and the check of every one) and the Terraform runner. |
 | `src/targets/` | One adapter for each place to deploy to. |
 | `src/dns/` | One client for each DNS provider, and the rules for changing somebody's address record. |
 | `src/handbook/` | The documentation of all deployments: the main page and one for each deployment in Markdown, its pictures as SVG, and what an administrator needs at each provider. `places.ts` names the parts as `terraform/<target>/main.tf` does. The page makes the PNG and the zip file (`src/renderer/save-documentation.ts`). |
 | `src/draftmesh/` | Keeps that documentation in a workspace of a DraftMesh: the OAuth sign-in, the calls to its `/mcp`, and `merge.ts`, which saves around what people wrote and commented there. |
 | `src/signin/` | What the app sets up at a sign-in provider: the addresses WorkOS needs. |
-| `src/ssh/` | SSH, the checks on an existing server, and the steps after an apply. |
+| `src/ssh/` | SSH, the checks on an existing server, and the steps after an apply. `copier.ts` copies a product's data off its server and puts it on another. |
 | `src/renderer/` | The window (React), the same for both editions. `static/index.html` is its page in the app, `static/server.html` on a server. |
 | `src/auth/` | Sign-in for the server edition: accounts, sessions and invitations, in SQLite. It began as a copy of another product's code, so a security fix may belong in both: see [AGENTS.md](AGENTS.md#traps). |
 | `src/web/` | The server edition: sign-in, administrators, HTTP and its settings. The second step (`password-sign-in.ts`) and the session limits (`session-limits.ts`) wrap `src/auth/` instead of changing it. `mcp.ts` is the endpoint for AI tools, `mcp-tools.ts` what they can do, and `apps.ts` how people let them in. `updates.ts` asks the machine for a newer version of the server; the machine's side is `self-update.sh` in `terraform/modules/bootstrap/files/`. `src/shared/server-contract.ts` is what it adds to the contract. |
