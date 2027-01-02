@@ -290,6 +290,8 @@ export type Stage =
   /** The machine exists; `finishing` is set (DNS, install, certificate). */
   | "finishing"
   | "ready"
+  /** Turned off to save money: `off` is set. */
+  | "off"
   /** `error` is set. `hasResources` says whether anything may exist (and cost money). */
   | "failed"
   | "removing"
@@ -435,6 +437,14 @@ export interface DeploymentView {
    * it. "done": it is managed there now. `silent`: that server gave no answer last time, so takeBack(id, true) would be accepted.
    */
   move: { to: string; state: "sending" | "waiting" | "done"; silent: boolean } | null;
+  /** stage "off". "partly": turning it off or on stopped half-way, and either can be tried again. */
+  off: "off" | "partly" | null;
+  /** stage "applying" (or "planning"), while it is being turned off or on. */
+  turning: "off" | "on" | null;
+  /** turnOff() can be used for it, now or once it is at rest. */
+  canTurnOff: boolean;
+  /** It is off, and turning it on makes a new server. Until then its settings can still change. */
+  rebuilds: boolean;
   /** It came from another Deployer, whose key still opens the server until replaceKey(). */
   keyDue: boolean;
   url: string;
@@ -664,6 +674,16 @@ export interface DeployerApi {
    * For a deployment that does not exist yet, it only saves the choice.
    */
   switchSource(id: string, input: SourceInput | "common", older?: boolean): Promise<Result<null>>;
+  /**
+   * Clouds only. Stops the site to save money, and keeps the data, the address and the settings. What the cloud charges for even when it
+   * is stopped is deleted, as far as it can be made again without a loss.
+   */
+  turnOff(id: string): Promise<Result<null>>;
+  /**
+   * Brings it back as it was; follow the view, as after a deployment. Ends in "review" when there is something the user has not agreed to
+   * yet, such as settings that changed meanwhile.
+   */
+  turnOn(id: string): Promise<Result<null>>;
   /** Deletes everything, documents included. `confirmDomain` must equal the domain. */
   destroy(id: string, confirmDomain: string): Promise<Result<null>>;
   /**

@@ -75,7 +75,7 @@ messages right below it, as they come in, and works on finished and failed steps
 taken out first. Each step keeps its newest 200 lines, and only while the app is open: the logs are not saved.
 
 Later, the same window can change the settings, open or close SSH on a cloud server, update the server to the
-newest version in [the repository you chose](#choosing-where-a-product-comes-from), [switch it to another repository or branch](#another-repository-or-branch-for-one-server), or delete it. Deleting removes the product's data too, so the app asks you to type the domain
+newest version in [the repository you chose](#choosing-where-a-product-comes-from), [switch it to another repository or branch](#another-repository-or-branch-for-one-server), [turn it off](#turn-off-a-deployment) to save money, or delete it. Deleting removes the product's data too, so the app asks you to type the domain
 first. AWS keeps a last snapshot of the data disk, with that data in it, and charges for it until you
 delete it in the AWS console. A database and a bucket that the app made in your cloud account are deleted as well, and AWS keeps a last
 snapshot of the database too. A database or storage of your own stays as it is. On a server you already have, the app stops the product and leaves its data where it is.
@@ -229,6 +229,29 @@ server unless you turn it off.
 
 All Cloudflare customers share these addresses. The limit stops direct connections; it does not prove that a
 connection came through your own Cloudflare account.
+
+### Turn off a deployment
+
+A deployment that nobody uses for a while does not have to cost its full price. **Turn off** on its page takes the site offline and keeps the
+data disk, the address, the accounts and the settings. **Turn on** brings it back at the same address, with the same version. Nothing is backed up by this: the only
+copy of the data is still the one on the disk.
+
+| | What the app does | What still costs money | Turning it on |
+|---|---|---|---|
+| DigitalOcean | Shuts the server down, then **deletes it**, because a server that is only switched off costs the same there. The disk stays | The disk ($0.10 for each GB a month), and $5 a month for the address while no server uses it (January 2027) | Makes a new server with the disk. Up to 15 minutes |
+| AWS | Stops the server | The disks and the address | Starts it. A few minutes |
+| Google Cloud | Stops the server | The disks, and the address at a higher price than while the server runs | Starts it. A few minutes |
+
+- **A database.** A data server that the app made is turned off and on with the product's own server. A managed database at AWS is stopped too, and only its storage and
+  backups cost money. AWS starts such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
+  account. Turning it on can take 15 minutes or more. DigitalOcean can't pause a managed database, so that one **keeps its full price**.
+- **Files in a bucket** stay there and cost what they did. A database or storage of your own is not touched.
+- **Small servers at DigitalOcean** save little, because the disk and the address cost at least $6 a month. The app shows the sum before you confirm.
+- **While it is off**, you can't update it, move it or change who can connect. At DigitalOcean you can change its settings, such as the size: you then see the plan before the new server is made.
+- **If it stops half-way**, such as when the connection is lost, the page says so, and you can go on in either direction.
+- **Delete** works as before. At AWS, the app first starts a managed database that is off, so that AWS can keep a last snapshot of it.
+- **Not offered** for a server you already had, where it would save nothing, and for a Deployer server at DigitalOcean: one that
+  [updated itself](#update-it) would come back as an older version than its data.
 
 ### Where it keeps its records
 
@@ -426,7 +449,7 @@ Then each administrator connects their own tools:
 | Prepare a deployment with a saved cloud account, and changes to address, region, size, disk, project and DNS zone | No | Yes |
 | Plan changes and updates, drop a plan, run the last checks of a deployment again | No | Yes |
 | Deploy a plan, whether for a new server, changed settings or an update | No | After your click |
-| Delete a server, connect a running one to an account, change sign-in, email, networks or where its code comes from, open remote access, replace a key, move a deployment, change products or administrators | No | No |
+| Delete a server, turn one off or on, connect a running one to an account, change sign-in, email, networks or where its code comes from, open remote access, replace a key, move a deployment, change products or administrators | No | No |
 | See a password, a cloud key or a setup link | No | No |
 
 **Nothing reaches a server or costs money before you click.** A tool prepares a plan and gives you a link to it. The link opens the plan in the Deployer, after you sign

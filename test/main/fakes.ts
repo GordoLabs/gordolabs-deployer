@@ -43,7 +43,7 @@ export function record(over: Partial<DeploymentRecord> = {}): DeploymentRecord {
   return {
     version: 1, id: "one", product: "draftmesh", definition: null, target: "digitalocean", environment: null, createdAt: "2026-01-02T03:04:05.000Z", settings: input(), accountLabel: "Acme", accountId: "id-acme",
     releaseCommit: COMMIT, repository: REPOSITORY, branch: "main", ownSource: false, privateRepository: false, hasResources: true, applied: true, everApplied: true, deployedDns: { domain: DOMAIN, dnsZone: "" }, attemptedDns: null,
-    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
+    dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, installFailed: false, ready: true, sshCidr: "203.0.113.7/32", webLimit: [], webSelf: "", webCheck: false, move: null, takeover: null, bootKey: null, server: null, hostKey: "SHA256:old",
     outputs: { publicIp: "203.0.113.50", url: `https://${DOMAIN}` }, ...over,
   };
 }
@@ -80,6 +80,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     outputs: { public_ip: "203.0.113.50" } as Record<string, string>,
     fields: {} as FieldErrors,
     prepared: [] as DeploymentRecord[],
+    powerError: null as Error | null,
     /** The address records at the DNS provider, by name. */
     dns: {} as Record<string, AddressRecord[]>,
     dnsError: null as Error | null,
@@ -215,10 +216,20 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     apply: async () => void log.push("apply"),
     discard: async () => void log.push("discard"),
     destroy: async (_run, _onEvent, beforeChange) => (await beforeChange(), void log.push("destroy")),
+    destroyOnly: async (_run, addresses) => void log.push(`destroy only ${addresses.join(" ")}`),
+    resources: async () => ({}),
     outputs: async () => state.outputs,
+  };
+  const act = (name: string) => async (): Promise<void> => {
+    log.push(name);
+    if (state.powerError) throw state.powerError;
   };
   const adapter = (id: TargetId): TargetAdapter => ({
     id,
+    power: id === "server" ? null : {
+      off: act("power off"), on: act("power on"), deletes: id === "digitalocean" ? ["droplet"] : [],
+      ...(id === "aws" ? { keepOff: act("keep off"), beforeDelete: act("wake") } : {}),
+    },
     verify: async () => state.account,
     options: async () => ({
       regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], notices: [],
@@ -294,6 +305,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     copyText: () => undefined,
     revealFolder: async () => undefined,
     now: () => new Date("2026-01-02T03:04:05.000Z"),
+    wait: async () => undefined,
     onChange: (view) => void views.push(view),
     onRemoved: (id) => void removed.push(id),
     ...over,

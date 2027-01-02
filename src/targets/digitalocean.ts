@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import type { Choice, DeploymentSettings, ProjectSettings, UserError } from "../shared/contract";
-import { DeployError, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
+import { DeployError, type PowerContext, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, machinesOf, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken,
   requestJson, sshAt, unnamedAccount, type Reply,
 } from "./common";
+import { addressesOf, reach } from "./power";
 import { projectError, validateCloud, zoneNameError } from "./validate";
 
 const API = "https://api.digitalocean.com/v2";
@@ -139,8 +140,42 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     ];
   }
 
+  const MACHINES = addressesOf("digitalocean_droplet");
+
+  /** `go` starts an action and waits until the Droplet is `wanted`. One that is gone already needs nothing. */
+  async function turn(ctx: PowerContext, addresses: string[], wanted: "off" | "active", work: (go: (action: string) => Promise<void>, state: () => Promise<string>) => Promise<void>): Promise<void> {
+    const { call, ok, error } = api(ctx.credentials);
+    for (const droplet of addresses.flatMap((address) => ctx.resources[address] ?? [])) {
+      const path = `/droplets/${encodeURIComponent(droplet.id)}`;
+      const state = async (): Promise<string> => {
+        const reply = await call(path);
+        if (reply.status === 404) return "gone";
+        if (reply.status >= 300) throw error(reply);
+        return reply.body?.droplet?.status ?? "";
+      };
+      ctx.note(`${wanted === "off" ? "Shutting down" : "Starting"} the server ${droplet.name}.`);
+      await work((type) => reach(ctx, `The server ${droplet.name}`, {
+        state, done: [wanted, "gone"], from: wanted === "off" ? "active" : "off", act: () => ok(`${path}/actions`, "POST", { type }), limitMs: 2 * 60_000,
+      }), state);
+    }
+  }
+
   return {
     id: "digitalocean",
+
+    power: {
+      // A Droplet costs the same when it is off, until it is deleted. Everything worth keeping is on the volumes.
+      deletes: MACHINES,
+      // It is asked to stop by itself first, so that its databases are written out. Only then is the power cut.
+      off: (ctx) => turn(ctx, MACHINES, "off", async (go, state) => {
+        await go("shutdown").catch(async (problem: unknown) => {
+          if (!(problem instanceof DeployError) || await state() !== "active") throw problem;
+          await go("power_off");
+        });
+      }),
+      // For one that was not deleted yet.
+      on: (ctx) => turn(ctx, [...MACHINES].reverse(), "active", (go) => go("power_on")),
+    },
 
     async verify(credentials) {
       const account = (await api(credentials).ok("/account"))?.account;

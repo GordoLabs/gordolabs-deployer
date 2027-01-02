@@ -795,6 +795,48 @@ describe("after the deployment", () => {
     expect(screen.getByText("docs.example.com was deleted.")).toBeTruthy();
   });
 
+  it("turns a deployment off after saying what it still costs, and on again", async () => {
+    const api = await openView(preview("ready"));
+    await press("Turn off…");
+    const dialog = await screen.findByRole("dialog", { name: "Turn off docs.example.com?" });
+    expect(dialog.textContent).toContain("about $7 a month");
+    expect(wording()).not.toMatch(BANNED);
+    expect(called(api, "turnOff")).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Turn off" }));
+    await heading("Your deployment is turned off");
+    expect(called(api, "turnOff")).toEqual([["d1"]]);
+    await press("Turn on");
+    await heading("Your server is ready");
+    expect(called(api, "turnOn")).toEqual([["d1"]]);
+  });
+
+  it("offers both directions half-way, and only the connect step where the server is just stopped", async () => {
+    const api = await openView(preview("off-partly"));
+    await heading("This is only partly turned off");
+    await press("Turn off");
+    await heading("Your deployment is turned off");
+    expect(called(api, "turnOff")).toEqual([["d1"]]);
+    expect(button("Change settings")).toBeTruthy();
+    cleanup();
+    await openView({ ...preview("off-database"), credentials: "missing" });
+    await heading("Your deployment is turned off");
+    expect(screen.queryByRole("button", { name: "Change settings" })).toBeNull();
+    await press("Connect");
+    await heading(/Connect/);
+  });
+
+  it("says that a managed database at DigitalOcean goes on costing", async () => {
+    const view = preview("off");
+    await openView({ ...view, settings: { ...view.settings, database: { kind: "managed", size: "db" } } });
+    expect(document.body.textContent).toContain("The managed database, at its full price.");
+    expect(document.body.textContent).not.toContain("a month");
+  });
+
+  it("does not offer to turn off a server the user has", async () => {
+    await openView({ ...preview("ready"), target: "server", canTurnOff: false });
+    expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
+  });
+
   it("says a server's documents stay when it is deleted", async () => {
     await openView({ ...preview("ready"), target: "server" });
     await press("Delete…");

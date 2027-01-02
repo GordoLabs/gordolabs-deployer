@@ -64,6 +64,9 @@ describe("steps", () => {
 
   it("leaves only connecting open after a delete that stopped", () => {
     const view = fakeView({ stage: "failed", hasResources: true, removalFailed: true });
+    const off = fakeView({ stage: "off", off: "off", target: "aws" });
+    expect([screenFor(off, null), screenFor(off, { step: "server" }), screenFor(off, { step: "connect" })]).toEqual(["off", "off", "connect"]);
+    expect(screenFor(fakeView({ stage: "off", off: "off" }), { step: "server" })).toBe("server");
     expect(screenFor(view, { step: "review" })).toBe("failed");
     expect(screenFor(view, { step: "address" })).toBe("failed");
     expect(screenFor(view, { step: "connect", then: null })).toBe("connect");

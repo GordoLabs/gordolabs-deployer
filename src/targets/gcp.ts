@@ -1,11 +1,12 @@
 import { SignJWT, importPKCS8 } from "jose";
 import type { Choice } from "../shared/contract";
-import type { DeployError, StoredCredentials, TargetAdapter } from "../shared/internal";
+import type { DeployError, PowerContext, StoredCredentials, TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, machinesOf, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken, requestJson,
   sshAt, zoneMismatch, type Reply,
 } from "./common";
+import { addressesOf, reach, vanished } from "./power";
 import { validateCloud } from "./validate";
 
 const VENDOR = "Google Cloud";
@@ -139,6 +140,11 @@ async function connect(fetchFn: typeof fetch, credentials: StoredCredentials) {
   };
   return {
     projectId: key.project_id,
+    async post(api: "compute", segments: string[]): Promise<void> {
+      const path = segments.map((s) => `/${encodeURIComponent(s)}`).join("");
+      const reply = await requestJson(fetchFn, VENDOR, `${bases[api]}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      if (reply.status >= 300) throw errorFor(reply, api);
+    },
     find,
     get,
     async all<T>(api: "compute" | "dns", segments: string[], field: string, query: Record<string, string> = {}): Promise<T[]> {
@@ -159,8 +165,29 @@ interface ManagedZone { name: string; dnsName: string; visibility?: string }
 const bareName = (zone: ManagedZone): string => zone.dnsName.replace(/\.$/, "");
 
 export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
+  const MACHINES = addressesOf("google_compute_instance");
+
+  async function turn(ctx: PowerContext, on: boolean): Promise<void> {
+    const { find, post } = await connect(fetchFn, ctx.credentials);
+    for (const address of on ? [...MACHINES].reverse() : MACHINES) {
+      const machine = ctx.resources[address];
+      if (!machine) continue;
+      const path = ["zones", ctx.record.settings.zone, "instances", machine.name];
+      ctx.note(`${on ? "Starting" : "Shutting down"} the server ${machine.name}.`);
+      await reach(ctx, `The server ${machine.name}`, {
+        state: async () => {
+          const found = await find("compute", path);
+          if (found === null) throw vanished(VENDOR, `The server ${machine.name}`);
+          return found.status ?? "";
+        },
+        done: [on ? "RUNNING" : "TERMINATED"], from: on ? "TERMINATED" : "RUNNING", act: () => post("compute", [...path, on ? "start" : "stop"]),
+      });
+    }
+  }
+
   return {
     id: "gcp",
+    power: { off: (ctx) => turn(ctx, false), deletes: [], on: (ctx) => turn(ctx, true) },
 
     async verify(credentials) {
       const { get, projectId } = await connect(fetchFn, credentials);

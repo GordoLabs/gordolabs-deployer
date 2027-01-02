@@ -188,7 +188,7 @@ const BLANK: DeploymentSettings = {
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
     id: "d1", environment: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
-    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false,
+    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
     canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
@@ -229,6 +229,8 @@ const finished = finishing({
   dns: { automatic: false, host: null, problem: null, state: "resolved", found: [], log: [] }, install: { state: "done", lines: LOG },
   site: { state: "done", log: [] }, setupLinkReady: true,
 });
+
+const OFF_STEPS = ["Checking your account", "Shutting down", "Deleting the server, and keeping its disk and address"];
 
 /** The states ?stage= can open. */
 const DEPLOYER_SERVER: Partial<DeploymentView> = {
@@ -319,6 +321,17 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   ...Object.fromEntries((["off", "unavailable", "waiting", "connect", "changing", "stuck", "on", "unsure", "outdated", "bypassed", "opening"] as const).map((webLimit) => [
     `limit-${webLimit}`, () => [fakeView({ ...created("session"), ...withDns, stage: "ready", diskFixed: true, finishing: finished, webLimit })],
   ])),
+  off: () => [fakeView({ ...created("session"), stage: "off", off: "off", diskFixed: true })],
+  "off-partly": () => [fakeView({
+    ...created("session"), stage: "off", off: "partly", diskFixed: true, problem: { title: "DigitalOcean could not be reached.", hint: "Check your internet connection, then try again." },
+  })],
+  "off-database": () => [fakeView({
+    ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "off", off: "off", diskFixed: true,
+    settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
+  })],
+  "turning-off": () => [fakeView({
+    ...created("session"), stage: "applying", turning: "off", diskFixed: true, progress: steps(OFF_STEPS, 1),
+  })],
   undeployed: () => [fakeView({
     ...created("session"), stage: "ready", diskFixed: true, canDiscard: true, finishing: finished,
     settings: { ...settled.settings!, size: "s-4vcpu-8gb" },
@@ -427,6 +440,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
   };
   /** Leaves the plan; edits that were not deployed stay. */
   const settle = (id: string) => {
+    if (views.get(id)?.off) return patch(id, { review: null, error: null, canDiscard: false, stage: "off" });
     const base = { review: null, error: null, canDiscard: deployed.has(id) && views.get(id)?.canDiscard === true };
     if (!sound.has(id) && deployed.has(id)) {
       patch(id, base);
@@ -506,7 +520,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
 
   async function runApply(id: string, target: TargetId) {
     const labels = applyLabels(target);
-    patch(id, { url: `https://${views.get(id)?.settings.domain}`, canDiscard: false, canAbandon: false });
+    patch(id, { off: null, rebuilds: false, url: `https://${views.get(id)?.settings.domain}`, canDiscard: false, canAbandon: false });
     for (let i = 0; i < labels.length; i++) {
       patch(id, { stage: "applying", review: null, hasResources: true, progress: steps(labels, i) });
       await pause();
@@ -695,7 +709,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       const view = views.get(id);
       if (!view) return gone;
       if (view.credentials === "missing") return reconnect;
-      if (view.removalFailed || (view.dnsLeft.length > 0 && !view.hasResources) || !["draft", "failed", "ready", "finishing"].includes(view.stage)) return wrongStage;
+      if (view.removalFailed || (view.dnsLeft.length > 0 && !view.hasResources) || !["draft", "failed", "ready", "finishing", "off"].includes(view.stage)) return wrongStage;
       void runPlan(id);
       return done;
     },
@@ -799,6 +813,34 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     },
     async setEnvironment(id, environment) {
       patch(id, { environment });
+      return done;
+    },
+    async turnOff(id) {
+      const view = views.get(id);
+      if (!view) return gone;
+      if (view.credentials === "missing") return reconnect;
+      if (!view.canTurnOff || !["ready", "finishing", "failed", "off"].includes(view.stage)) return wrongStage;
+      void (async () => {
+        const labels = view.target === "digitalocean" ? OFF_STEPS : OFF_STEPS.slice(0, 2);
+        for (let i = 0; i < labels.length; i++) {
+          patch(id, { stage: "applying", turning: "off", off: "partly", finishing: null, problem: null, error: null, progress: steps(labels, i) });
+          await pause();
+        }
+        patch(id, { stage: "off", turning: null, off: "off", rebuilds: view.target === "digitalocean", progress: [] });
+      })();
+      return done;
+    },
+    async turnOn(id) {
+      const view = views.get(id);
+      if (!view) return gone;
+      if (view.credentials === "missing") return reconnect;
+      if (view.stage !== "off") return wrongStage;
+      void (async () => {
+        patch(id, { stage: "applying", turning: "on", problem: null, progress: steps(["Starting the server"], 0) });
+        await pause();
+        patch(id, { turning: null, off: null, rebuilds: false, progress: [] });
+        await runFinish(id);
+      })();
       return done;
     },
     async destroy(id, confirmDomain) {
