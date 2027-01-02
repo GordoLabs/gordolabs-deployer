@@ -308,6 +308,8 @@ export interface TerraformRun {
   env: Record<string, string>;
   /** Strings to redact from anything reported. */
   redact: string[];
+  /** A deployment has finished before, so its database and its bucket hold something: a plan that deletes one is refused. */
+  inUse?: boolean;
   signal?: AbortSignal;
 }
 

@@ -1,10 +1,10 @@
 // Which screen a deployment shows, and the small rules the forms share. No React here.
-import { ANSWER_FIELD, type Question } from "../shared/contract";
+import { ANSWER_FIELD, answerField, DATABASE_PASSWORD, STORAGE_SECRET, type Question } from "../shared/contract";
 import type {
   Choice, DeploymentSettings, DeploymentView, DnsZone, FieldErrors, ProductInfo, SettingsInput, TargetId, TargetOptions,
 } from "../shared/contract";
 
-export type ConfigStep = "where" | "connect" | "address" | "server" | "signin" | "review";
+export type ConfigStep = "where" | "connect" | "address" | "server" | "data" | "signin" | "review";
 export type StepId = ConfigStep | "deploy" | "finish";
 
 /** A setup step the user opened. `then`: where to go after it; undefined means the next step. */
@@ -18,6 +18,7 @@ export const STEP_LABELS: Record<StepId, string> = {
   connect: "Connect",
   address: "Address",
   server: "Server",
+  data: "Data",
   signin: "Sign-in",
   review: "Review",
   deploy: "Deploy",
@@ -68,14 +69,17 @@ export const hasSignInChoice = ({ signIn }: ProductInfo): boolean => [signIn.bui
 export const isAnswered = (view: DeploymentView, { id, type }: Question): boolean =>
   (type === "password" ? view.answered.includes(id) : Boolean(view.settings.answers[id]));
 
-export function stepsFor(target: TargetId | null): StepId[] {
-  const all: StepId[] = ["where", "connect", "address", "server", "signin", "review", "deploy", "finish"];
-  return target === "server" ? all.filter((s) => s !== "server") : all;
+/** Which parts of the product decide the steps. */
+type Steps = Pick<ProductInfo, "database" | "storage">;
+
+export function stepsFor(target: TargetId | null, about: Steps | null): StepId[] {
+  const all: StepId[] = ["where", "connect", "address", "server", "data", "signin", "review", "deploy", "finish"];
+  return all.filter((s) => (s === "server" ? target !== "server" : s === "data" ? Boolean(about?.database || about?.storage) : true));
 }
 
 /** The setup step after or before `step`. */
-export function neighbour(target: TargetId, step: ConfigStep, by: 1 | -1): ConfigStep | null {
-  const steps = stepsFor(target).filter((s): s is ConfigStep => s !== "deploy" && s !== "finish");
+export function neighbour({ target, about }: Pick<DeploymentView, "target" | "about">, step: ConfigStep, by: 1 | -1): ConfigStep | null {
+  const steps = stepsFor(target, about).filter((s): s is ConfigStep => s !== "deploy" && s !== "finish");
   return steps[steps.indexOf(step) + by] ?? null;
 }
 
@@ -152,6 +156,8 @@ const FIELD_STEP: Record<string, ConfigStep> = {
   region: "server", zone: "server", size: "server", diskGb: "server", name: "server", project: "server",
   signIn: "signin", issuer: "signin", clientId: "signin", oidcName: "signin", organizationId: "signin", authkitDomain: "signin", clientSecret: "signin", image: "signin",
   allowedNetworks: "signin", email: "signin", emailRegion: "signin", emailEndpoint: "signin", emailHost: "signin", emailPort: "signin", emailUsername: "signin", emailFrom: "signin",
+  database: "data", databaseHost: "data", databasePort: "data", databaseName: "data", databaseUsername: "data", databaseSize: "data", [answerField(DATABASE_PASSWORD)]: "data",
+  storage: "data", storageEndpoint: "data", storageRegion: "data", storageBucket: "data", storageAccessKeyId: "data", [answerField(STORAGE_SECRET)]: "data",
 };
 
 export interface SortedErrors {
@@ -161,12 +167,12 @@ export interface SortedErrors {
   unknown: string[];
 }
 
-export function sortErrors(target: TargetId, fields: FieldErrors): SortedErrors {
-  const shown = stepsFor(target);
+export function sortErrors({ target, about }: Pick<DeploymentView, "target" | "about">, fields: FieldErrors): SortedErrors {
+  const shown = stepsFor(target, about);
   const steps: ConfigStep[] = [];
   const unknown: string[] = [];
   for (const [field, message] of Object.entries(fields)) {
-    const step = field.startsWith(ANSWER_FIELD) ? "signin" : FIELD_STEP[field];
+    const step = FIELD_STEP[field] ?? (field.startsWith(ANSWER_FIELD) ? "signin" : undefined);
     if (step && shown.includes(step)) steps.push(step);
     else unknown.push(message);
   }
@@ -174,8 +180,8 @@ export function sortErrors(target: TargetId, fields: FieldErrors): SortedErrors 
   return { step: steps[0] ?? null, unknown };
 }
 
-export function isBefore(target: TargetId, a: ConfigStep, b: ConfigStep): boolean {
-  const steps = stepsFor(target);
+export function isBefore({ target, about }: Pick<DeploymentView, "target" | "about">, a: ConfigStep, b: ConfigStep): boolean {
+  const steps = stepsFor(target, about);
   return steps.indexOf(a) < steps.indexOf(b);
 }
 
@@ -233,14 +239,20 @@ export function mergeSettings(
   merged.size = sizes.some((s) => s.value === merged.size) || (view.hasResources && merged.size === view.settings.size && merged.size !== "")
     ? merged.size
     : pick("", sizes, defaults.size);
+  // Another region can have other sizes, and the step may not be seen again.
+  const { database } = merged;
+  if (database?.kind === "managed" && !view.hasResources && options.databases[0] && !options.databases.some((c) => c.value === database.size)) {
+    merged.database = { ...database, size: options.databases[0].value };
+  }
   return merged;
 }
 
 /** What is wrong with the numbers, before they go to the app: it takes nothing but real ones. */
-export function numberErrors(target: TargetId, { diskGb, email }: SettingsInput): FieldErrors {
+export function numberErrors(target: TargetId, { diskGb, email, database }: SettingsInput): FieldErrors {
   return {
     ...(target === "server" || (Number.isInteger(diskGb) && diskGb >= 10 && diskGb <= 1000) ? {} : { diskGb: "Enter a whole number of GB from 10 to 1000." }),
     ...(email?.kind === "smtp" && !Number.isInteger(email.port) ? { emailPort: "Enter a port from 1 to 65535." } : {}),
+    ...(database?.kind === "own" && !Number.isInteger(database.port) ? { databasePort: "Enter a port from 1 to 65535." } : {}),
   };
 }
 

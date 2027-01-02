@@ -5,9 +5,9 @@ settings, keeps the state and brings its own Terraform.
 
 | Folder | What it creates |
 |---|---|
-| [`aws/`](aws) | An EC2 instance in its own small VPC, an encrypted EBS data disk, an Elastic IP. |
+| [`aws/`](aws) | An EC2 instance in its own small VPC, an encrypted EBS data disk, an Elastic IP. With `database`, PostgreSQL in Amazon RDS, and with `storage`, a private S3 bucket. |
 | [`gcp/`](gcp) | A Compute Engine VM, a persistent data disk, a static address, firewall rules. |
-| [`digitalocean/`](digitalocean) | A Droplet, a block-storage volume, a reserved IP, a firewall. |
+| [`digitalocean/`](digitalocean) | A Droplet, a block-storage volume, a reserved IP, a firewall. With `database`, a managed PostgreSQL cluster. |
 | [`server/`](server) | Nothing new: it signs in to a Linux server over SSH and sets it up. |
 | [`modules/bootstrap/`](modules/bootstrap) | The script all of them run on the server. It mounts the data disk, installs Docker, and builds and starts the product behind Caddy. On a Deployer server it also adds [`self-update.sh`](modules/bootstrap/files/self-update.sh), which replaces the Deployer when an owner asks. |
 
@@ -18,6 +18,7 @@ settings, keeps the state and brings its own Terraform.
   every such server is replaced with its next deployment.
 - **Each deployment keeps a frozen copy** of these files. It gets the new ones with an update, not before.
 - **The adapters set these variables** (`src/targets/`). `test/targets/drift.test.ts` fails when the two disagree.
+- **Databases and buckets hold data.** A change that makes Terraform replace one loses it. The Deployer stops such a plan, and then nobody can update.
 - **Three files have a twin** in another repository: `docker-compose.yml`, `Caddyfile` and `bootstrap.sh` in
   `modules/bootstrap/files`. A fix to one usually belongs in both; [AGENTS.md](../AGENTS.md#traps) says where.
 - **AWS takes a script of at most 16 KB.** The one for a Deployer server is close to 13 KB before its settings, so its files go in without comments.

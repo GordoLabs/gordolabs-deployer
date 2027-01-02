@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG, DEPLOYER, DRAFTMESH, answerErrors, envFor, foldersOf, infoOf, missingAnswers, parseProduct, productOf, readManifest } from "../../src/products";
+import { storageValues } from "../../src/shared/data-services";
+import { LIBRARY } from "../../src/renderer/fake-api";
 import { input, record, TRACKER, TRACKER_FILE } from "../main/fakes";
 
 const changed = (over: object, install: object = {}) => ({ ...TRACKER_FILE, ...over, install: { ...TRACKER_FILE.install, ...install } });
@@ -29,6 +31,13 @@ describe("a settings file", () => {
     ["a quote in a setting", changed({ env: { A: "x' y" } }), /single quote/],
     ["no way to sign in", changed({ signIn: { builtin: false } }), /at least one way/],
     ["two questions with one id", changed({ questions: [TRACKER_FILE.questions[0], { ...TRACKER_FILE.questions[0], env: "B" }] }), /two questions/],
+    ["a database nobody knows", changed({ database: { engines: ["oracle"], env: { DB: "{url}" } } }), /must be one of postgres, mysql, mongodb/],
+    ["a database twice", changed({ database: { engines: ["mysql", "mysql"], env: { DB: "{url}" } } }), /each only once/],
+    ["no kind of database", changed({ database: { env: { DB: "{url}" } } }), /at least one database/],
+    ["a second compose file outside the repository", changed({ database: { engines: ["mysql"], compose: "../x.yaml", env: { DB: "{url}" } } }), /"database.compose"/],
+    ["a storage without a setting", changed({ storage: { env: {} } }), /"storage.env" needs at least one/],
+    ["a setting of the storage that is set twice", changed({ storage: { env: { OWNER_EMAIL: "{bucket}" } } }), /OWNER_EMAIL in two places/],
+    ["a question with the id of the database password", changed({ questions: [{ ...TRACKER_FILE.questions[0], id: "databasePassword" }], database: { engines: ["mysql"], env: { DB: "{url}" } } }), /may not use the id databasePassword/],
   ])("may not have %s", (_what, file, message) => {
     expect(() => readManifest(JSON.stringify(file))).toThrow(message);
   });
@@ -53,6 +62,25 @@ describe("the products", () => {
 
   it("tell the pages nothing about the installation", () => {
     expect(JSON.stringify(infoOf(TRACKER))).not.toMatch(/compose|generate|prepare/);
+  });
+});
+
+describe("data that is not on the server", () => {
+  const envOf = (settings: Parameters<typeof input>[0], secrets = {}) => envFor(LIBRARY, { settings: input(settings), repository: "", branch: "" }, undefined, secrets);
+  const database = { kind: "own" as const, engine: "postgres" as const, host: "db.example.com", port: 5432, name: "library", username: "app@team", tls: true };
+  const storage = { kind: "own" as const, endpoint: "https://s3.example.com", region: "us-east-1", bucket: "uploads", accessKeyId: "AKIAEXAMPLE" };
+
+  it("is filled in for what the user has, and left to Terraform for what it makes", () => {
+    expect(envOf({ database }, { databasePassword: "p/w:1" })).toEqual({ DATABASE_URL: "postgres://app%40team:p%2Fw%3A1@db.example.com:5432/library?sslmode=require" });
+    expect(envOf({ database: { ...database, engine: "mysql", tls: false } }, { databasePassword: "x" }).DATABASE_URL).toBe("mysql://app%40team:x@db.example.com:5432/library?sslmode=disable");
+    expect(envOf({ storage }, { storageSecret: "s" })).toEqual({ S3_BUCKET: "uploads", S3_KEY: "AKIAEXAMPLE", S3_SECRET: "s" });
+    expect(envOf({ database: { kind: "managed", size: "x" }, storage: { kind: "managed" } })).toEqual({});
+    expect(envOf({})).toEqual({});
+  });
+
+  it("puts the bucket in the path, except at Amazon", () => {
+    expect(storageValues(storage, "s").pathStyle).toBe("true");
+    expect(storageValues({ ...storage, endpoint: "https://s3.eu-west-1.amazonaws.com" }, "s").pathStyle).toBe("false");
   });
 });
 

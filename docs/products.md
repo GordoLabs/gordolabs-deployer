@@ -59,6 +59,7 @@ A field the Deployer does not know is refused, so a spelling mistake shows when 
 | `env` | Fixed settings, by name. `{domain}`, `{repository}` and `{branch}` are filled in. |
 | `questions` | What to ask during setup: see below. |
 | `email` | How the product sends email: see below. |
+| `database`, `storage` | How the product uses a database or file storage that is not on its server: see below. |
 | `signIn` | Single sign-on the product supports: see below. |
 | `ownerLink` | For a product that prints a one-time link for its first owner: `path` of the link, `signIn` (where it leads once there is an owner) and `started`, the text it prints after the link. |
 
@@ -124,6 +125,60 @@ is empty is left out, and without a mail service all of them are. Such a product
 `purpose` says what the product sends, on the page that asks. With `required`, nobody can deploy the product without a mail service;
 use it only when the product does not work without email. Both may be left out. When a new version starts to require email, the Deployer
 asks for it before the update.
+
+### A database and file storage elsewhere
+
+A product normally runs its own database in its Compose file and keeps files under `${DEPLOYER_DATA_DIR}`. One that can also use
+a database or S3 storage somewhere else can say so. The Deployer then lets people choose: on the server, one that it makes in
+their cloud account, or one they have.
+
+```json
+"database": {
+  "engines": ["postgres", "mysql"],
+  "compose": "deploy/compose.database.yaml",
+  "env": {
+    "DB_TYPE": "{engine}", "DB_HOST": "{host}", "DB_PORT": "{port}", "DB_NAME": "{name}",
+    "DB_USER": "{username}", "DB_PASSWD": "{password}", "DB_SSL_MODE": "{sslmode}"
+  }
+},
+"storage": {
+  "purpose": "Attachments and avatars.",
+  "env": {
+    "S3_ENDPOINT": "{endpoint}", "S3_REGION": "{region}", "S3_BUCKET": "{bucket}",
+    "S3_ACCESS_KEY_ID": "{accessKeyId}", "S3_SECRET_ACCESS_KEY": "{secretAccessKey}", "S3_PATH_STYLE": "{pathStyle}"
+  }
+}
+```
+
+**The settings in `env` are only there when somebody chose another place.** Without them the product uses its own, so give each one a
+default in the Compose file, such as `DB_HOST: ${DB_HOST:-db}`. A name can't also be in `install.generate`.
+
+| Field | Meaning |
+|---|---|
+| `database.engines` | What it works with: `postgres`, `mysql` or `mongodb`. The first one is preselected. What the Deployer makes is always PostgreSQL 17. |
+| `database.compose` | A second Compose file, which Docker merges with the first when the database is elsewhere. Use it to take the product's own database away. May be left out. |
+| `storage.purpose` | Which files these are, on the page that asks. May be left out. |
+
+In `database.env`: `{engine}`, `{host}`, `{port}`, `{name}`, `{username}`, `{password}`, `{tls}` (`true` or `false`), `{sslmode}`
+(`require` or `disable`) and `{url}`, such as `postgres://user:password@host:5432/name`. The URL has no options, so add what the product needs:
+`{url}?sslmode={sslmode}`. What a library makes of `require` differs: some then also check the certificate, which fails at DigitalOcean and
+Amazon RDS, whose certificates come from an authority of their own.
+
+In `storage.env`: `{endpoint}`, such as `https://s3.example.com`, `{region}`, `{bucket}`, `{accessKeyId}`, `{secretAccessKey}` and `{pathStyle}`:
+`true` when the bucket belongs in the path of the address, and `false` at Amazon S3, where it belongs in the host name.
+
+The second Compose file changes the first. `!reset` needs no other setting on the server:
+
+```yaml
+services:
+  api:
+    depends_on: !reset {}
+  db: !reset null
+```
+
+Nothing moves the data, so the choice can't change after the first deployment, and a later version of the product may not drop `database` or
+`storage` again: the Deployer refuses such an update where somebody uses it. Questions with the ids `databasePassword` and `storageSecret` are taken
+for a product with these fields. Deployers from before these fields existed refuse the whole file, so people have to update theirs first.
 
 ## On the server
 

@@ -131,6 +131,12 @@ describe.skipIf(!unix)("running terraform", () => {
     expect(calls().some((c) => c.args[0] === "apply")).toBe(false);
   });
 
+  it.each(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]"])("refuses a plan that removes %s once it is in use", async (address) => {
+    const t = setup({ show: shown([address, ["delete", "create"]]) });
+    expect(await t.terraform.plan(t.run, t.onEvent)).toHaveLength(1);
+    expect((await failure(t.terraform.plan({ ...t.run, inUse: true }, t.onEvent))).user.title).toMatch(/would delete the (storage that holds your files|database that holds your data)/);
+  });
+
   it("drops an earlier plan when planning fails", async () => {
     const t = setup({ plan: { code: 1 } });
     writeFileSync(join(t.folder, "plan.bin"), "older");
@@ -393,6 +399,7 @@ describe("explaining failures", () => {
     ["googleapi: Error 403: Required 'compute.disks.create' permission for 'projects/x'", /not allowed/],
     ["googleapi: Error 403: Quota 'CPUS' exceeded. Limit: 8.0 in region us-central1", /limits/],
     ["422 creating this/these droplet(s) will exceed your droplet limit", /limits/],
+    ["creating RDS DB Instance: FreeTierRestrictionError: The specified backup retention period exceeds the maximum available to free tier customers.", /free plan/],
     ["InvalidKeyPair.Duplicate: The keypair already exists", /already exists/],
     ["remote-exec provisioner error", /did not finish/],
     ["Something else entirely", /^Fallback$/],

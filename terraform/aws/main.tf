@@ -24,6 +24,38 @@ locals {
 
   # Everyone may connect, not only the ranges of a proxy in front of the site.
   web_open = contains(var.web_allowed_cidrs, "0.0.0.0/0")
+
+  # RDS takes no two dashes in a row.
+  db_name = "${replace(var.name, "/-+/", "-")}-db"
+
+  services = concat(
+    [for db in aws_db_instance.this : {
+      env = var.database.env
+      values = {
+        engine   = "postgres"
+        host     = db.address
+        port     = tostring(db.port)
+        name     = db.db_name
+        username = db.username
+        password = local.db_password
+        tls      = "true"
+        sslmode  = "require"
+        url      = "postgres://${db.username}:${local.db_password}@${db.address}:${db.port}/${db.db_name}"
+      }
+    }],
+    [for key in aws_iam_access_key.files : {
+      env = var.storage.env
+      values = {
+        endpoint        = "https://s3.${var.region}.amazonaws.com"
+        region          = var.region
+        bucket          = aws_s3_bucket.files[0].bucket
+        accessKeyId     = key.id
+        secretAccessKey = key.secret
+        pathStyle       = "false"
+      }
+    }],
+  )
+  db_password = one([for p in terraform_data.database_password : sensitive(p.output)])
 }
 
 # --- Network ---------------------------------------------------------------
@@ -132,6 +164,147 @@ resource "aws_ebs_volume" "data" {
   tags           = { Name = "${var.name}-data" }
 }
 
+# --- Database (optional) ---------------------------------------------------
+
+# Two zones, because RDS asks for them. No route leads from here to the internet.
+resource "aws_subnet" "database" {
+  count = var.database == null ? 0 : 2
+
+  vpc_id            = aws_vpc.this.id
+  cidr_block        = "10.42.${10 + count.index}.0/24"
+  availability_zone = data.aws_availability_zones.available.names[count.index]
+  tags              = { Name = "${var.name}-database" }
+}
+
+resource "aws_db_subnet_group" "this" {
+  count = var.database == null ? 0 : 1
+
+  name       = local.db_name
+  subnet_ids = aws_subnet.database[*].id
+}
+
+resource "aws_security_group" "database" {
+  count = var.database == null ? 0 : 1
+
+  name_prefix = "${var.name}-database-"
+  description = "PostgreSQL, from the server only"
+  vpc_id      = aws_vpc.this.id
+  tags        = { Name = "${var.name}-database" }
+
+  ingress {
+    description     = "PostgreSQL"
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [aws_security_group.this.id]
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# Made up once and kept in the state. uuid() is random, and gives another one in every plan: those are ignored.
+resource "terraform_data" "database_password" {
+  count = var.database == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+resource "aws_db_instance" "this" {
+  count = var.database == null ? 0 : 1
+
+  identifier             = local.db_name
+  engine                 = "postgres"
+  engine_version         = var.database.version
+  instance_class         = var.database.size
+  db_name                = "app"
+  username               = "app"
+  password               = local.db_password
+  db_subnet_group_name   = aws_db_subnet_group.this[0].name
+  vpc_security_group_ids = [aws_security_group.database[0].id]
+  publicly_accessible    = false
+  apply_immediately      = true
+
+  # It grows by itself, up to the maximum.
+  storage_type          = "gp3"
+  storage_encrypted     = true
+  allocated_storage     = 20
+  max_allocated_storage = 200
+
+  backup_retention_period = 7
+  copy_tags_to_snapshot   = true
+  # `terraform destroy` leaves a last snapshot behind. Its name must be new each time.
+  skip_final_snapshot       = false
+  final_snapshot_identifier = "${local.db_name}-final-${nonsensitive(substr(sha256(local.db_password), 0, 8))}"
+}
+
+# --- Files (optional) ------------------------------------------------------
+
+resource "aws_s3_bucket" "files" {
+  count = var.storage == null ? 0 : 1
+
+  # AWS adds 26 characters, and takes 63 in all.
+  bucket_prefix = "${trimsuffix(substr(var.name, 0, 30), "-")}-files-"
+  # Deleting the deployment deletes the files too, as the Deployer says before.
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "files" {
+  count = var.storage == null ? 0 : 1
+
+  bucket                  = aws_s3_bucket.files[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# A product may have browsers send and fetch files themselves, with addresses it signs.
+resource "aws_s3_bucket_cors_configuration" "files" {
+  count = var.storage == null ? 0 : 1
+
+  bucket = aws_s3_bucket.files[0].id
+  cors_rule {
+    allowed_origins = ["https://${var.domain}"]
+    allowed_methods = ["GET", "HEAD", "PUT"]
+    allowed_headers = ["*"]
+    expose_headers  = ["ETag"]
+  }
+}
+
+# The server's own key, for this bucket and nothing else.
+resource "aws_iam_user" "files" {
+  count = var.storage == null ? 0 : 1
+
+  # Names in IAM are for all regions.
+  name = "${var.name}-files-${var.region}"
+}
+
+resource "aws_iam_user_policy" "files" {
+  count = var.storage == null ? 0 : 1
+
+  name = "files"
+  user = aws_iam_user.files[0].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"], Resource = aws_s3_bucket.files[0].arn },
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"], Resource = "${aws_s3_bucket.files[0].arn}/*" },
+    ]
+  })
+}
+
+resource "aws_iam_access_key" "files" {
+  count = var.storage == null ? 0 : 1
+
+  user = aws_iam_user.files[0].name
+}
+
 # --- Server ----------------------------------------------------------------
 
 module "bootstrap" {
@@ -145,6 +318,7 @@ module "bootstrap" {
   product        = var.product
   git_token      = var.git_token
   extra_env      = var.extra_env
+  services       = local.services
   # A Nitro instance shows an EBS volume as an NVMe disk named after the volume id.
   data_device = "/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(aws_ebs_volume.data.id, "-", "")}"
 }

@@ -29,7 +29,7 @@ export function Rail({ target, current, view, failed, canOpen, onOpen, onHome, l
   who?: { name: string; onSignOut: () => void };
   version: string;
 }) {
-  const steps = stepsFor(target);
+  const steps = stepsFor(target, view?.about ?? null);
   const at = current ? steps.indexOf(current) : steps.length;
   const showSteps = (current !== null || view !== null) && view?.stage !== "removing" && !view?.removalFailed && !(view && isDeleted(view));
   return (

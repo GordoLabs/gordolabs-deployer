@@ -26,8 +26,18 @@ locals {
     "",
   ])
 
+  # Settings for a database or a bucket that Terraform makes: only now are its address and password known.
+  service_env = merge([
+    for s in var.services : {
+      for name, template in s.env : name => join("", [
+        for part in regexall("\\{[A-Za-z]+\\}|[^{]+|\\{", template) : lookup(s.values, trim(part, "{}"), part)
+      ])
+    }
+  ]...)
+  env = merge(var.extra_env, local.service_env)
+
   # The DraftMesh container's env_file. Single quotes keep compose from interpolating a `$`.
-  extra_env = join("", [for k in sort(keys(var.extra_env)) : "${k}='${var.extra_env[k]}'\n"])
+  extra_env = join("", [for k in sort(keys(local.env)) : "${k}='${local.env[k]}'\n"])
 
   draftmesh_files = [
     { name = "docker-compose.yml", mode = "0644", content = file("${path.module}/files/docker-compose.yml") },
@@ -94,7 +104,8 @@ locals {
   product_compose = local.product == null ? "" : yamlencode({
     name = local.product.id
     include = [{
-      path     = "./source/${local.product.compose}"
+      # With an overlay, a list: Docker Compose merges the files. In JSON, because a conditional wants one type.
+      path     = jsondecode(local.product.overlay == "" ? jsonencode("./source/${local.product.compose}") : jsonencode(["./source/${local.product.compose}", "./source/${local.product.overlay}"]))
       env_file = ["./.env", "./product.env", "${local.data_dir}/secrets.env"]
     }]
     services = {

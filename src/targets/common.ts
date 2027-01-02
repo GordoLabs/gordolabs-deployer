@@ -41,9 +41,13 @@ export async function requestJson(fetchFn: typeof fetch, vendor: string, url: st
   }
 }
 
+/** Of a managed database. Another one here would make the next deployment upgrade the databases that exist. */
+const POSTGRES_VERSION = "17";
+
 /** The variables every cloud configuration declares under the same name. */
 export function cloudVars(record: DeploymentRecord): Record<string, unknown> {
   const { settings } = record;
+  const { database, storage } = productOf(record);
   return {
     domain: settings.domain,
     name: settings.name,
@@ -55,6 +59,9 @@ export function cloudVars(record: DeploymentRecord): Record<string, unknown> {
       // The app checks the server at its own address, from wherever it may also sign in.
       ? { web_allowed_cidrs: [...new Set([...record.webLimit, record.sshCidr, record.webSelf])].filter((c) => c !== "") }
       : {}),
+    // So are these. Terraform fills in where they are and how to sign in.
+    ...(database && settings.database?.kind === "managed" ? { database: { version: POSTGRES_VERSION, size: settings.database.size, env: database.env } } : {}),
+    ...(storage && settings.storage?.kind === "managed" ? { storage: { env: storage.env } } : {}),
     ...imageVars(record),
   };
 }
@@ -62,12 +69,13 @@ export function cloudVars(record: DeploymentRecord): Record<string, unknown> {
 export function imageVars(record: DeploymentRecord): Record<string, unknown> {
   const { image } = record.settings;
   if (image.kind === "custom") return { image: image.image };
-  const { id, install } = productOf(record);
+  const { id, install, database } = productOf(record);
   return {
     build_from_git: `${record.repository}.git#${record.releaseCommit}`,
     // Left out otherwise: an older copy of the configuration does not know these variables.
     ...(install.compose !== undefined
-      ? { product: { id, service: install.service, port: install.port, compose: install.compose, prepare: install.prepare ?? "", secrets: install.generate } }
+      ? { product: { id, service: install.service, port: install.port, compose: install.compose, prepare: install.prepare ?? "", secrets: install.generate,
+          ...(record.settings.database && database?.compose ? { overlay: database.compose } : {}) } }
       : install.stage ? { build_target: install.stage, ...(install.image ? { image: install.image } : {}) } : {}),
     // An older copy ignores this one: such a server can't update itself until the app has updated it.
     ...(id === DEPLOYER.id ? { build_branch: record.branch } : {}),

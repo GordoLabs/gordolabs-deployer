@@ -82,6 +82,7 @@ describe("arguments", () => {
     ["a source with more in it", "create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", path: "/etc" }]],
     ["a path as a product", "create", ["aws", "../wiki"]],
     ["an unknown mail service", "saveSettings", [ID, { ...input(), email: { kind: "pigeon", from: "a@example.com" } }]],
+    ["an unknown database", "saveSettings", [ID, { ...input(), database: { kind: "own", engine: "oracle", host: "a", port: 1, name: "a", username: "a", tls: true } }]],
     ["an answer that is not text", "saveSettings", [ID, { ...input(), answers: { email: 1 } }]],
     ["no answers", "saveSettings", [ID, { ...input(), answers: undefined }]],
     ["a network that is not text", "saveSettings", [ID, { ...input(), allowedNetworks: [1] }]],

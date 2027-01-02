@@ -108,8 +108,18 @@ variable "extra_env" {
   }
 }
 
+variable "services" {
+  description = "Databases and buckets that Terraform makes for the server. `env`: settings with placeholders such as {host}; `values`: what goes in their place."
+  type = list(object({
+    env    = map(string)
+    values = map(string)
+  }))
+  default   = []
+  sensitive = true
+}
+
 variable "product" {
-  description = "Another product to install instead of DraftMesh, from var.build_from_git: its id, the compose file in that repository, the service and port Caddy passes requests to, a script to run before building (may be empty) and the secrets to generate on the server. docs/products.md describes the format the Deployer reads it from."
+  description = "Another product to install instead of DraftMesh, from var.build_from_git: its id, the compose file in that repository, a second one that changes it (may be left out), the service and port Caddy passes requests to, a script to run before building (may be empty) and the secrets to generate on the server. docs/products.md describes the format the Deployer reads it from."
   type = object({
     id      = string
     compose = string
@@ -117,6 +127,7 @@ variable "product" {
     port    = number
     prepare = string
     secrets = list(string)
+    overlay = optional(string, "")
   })
   default = null
 
@@ -125,8 +136,8 @@ variable "product" {
     error_message = "product.id and product.service must be small letters, digits and dashes, and the service may not be caddy."
   }
   validation {
-    condition     = var.product == null ? true : alltrue([for f in [var.product.compose, var.product.prepare] : can(regex("^([A-Za-z0-9_.][A-Za-z0-9_./-]*)?$", f)) && !strcontains(f, "..")]) && var.product.compose != ""
-    error_message = "product.compose and product.prepare must be files inside the repository."
+    condition     = var.product == null ? true : alltrue([for f in [var.product.compose, var.product.prepare, var.product.overlay] : can(regex("^([A-Za-z0-9_.][A-Za-z0-9_./-]*)?$", f)) && !strcontains(f, "..")]) && var.product.compose != ""
+    error_message = "product.compose, product.prepare and product.overlay must be files inside the repository."
   }
   validation {
     condition     = var.product == null ? true : alltrue([for s in var.product.secrets : can(regex("^[A-Za-z_][A-Za-z0-9_]*$", s))])

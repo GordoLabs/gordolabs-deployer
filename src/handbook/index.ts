@@ -3,6 +3,7 @@
 // made from the records, which have none, and it leaves out what only a person can judge, such as the answers to a product's questions.
 import { DEPLOYER, foldersOf, productOf, sentence } from "../products";
 import { DNS_NAMES, ENVIRONMENT_NAMES, type AppInfo, type Documentation, type Stage } from "../shared/contract";
+import { ENGINES, MANAGED_DATABASE, MANAGED_STORAGE } from "../shared/data-services";
 import { smtpOf } from "../shared/email";
 import type { DeploymentRecord } from "../shared/internal";
 import { quote } from "../ssh/shell";
@@ -78,6 +79,28 @@ function firewallLines({ target, webLimit, sshCidr }: DeploymentRecord): string[
   return [`80 and 443: ${webLimit.length > 0 ? "only Cloudflare" : "everyone"}`, sshCidr ? `22: only ${sshCidr}` : "22: closed"];
 }
 
+/** What is not on the server: where it is, and who backs it up. */
+function elsewhere({ target, settings: { database, storage } }: DeploymentRecord): { what: "database" | "files"; name: string; where: string; backup: string }[] {
+  const link = target === "aws" ? "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html" : "https://docs.digitalocean.com/products/databases/postgresql/how-to/restore-from-backups/";
+  return [
+    ...(database?.kind === "managed" ? [{
+      what: "database" as const, name: MANAGED_DATABASE[target] ?? "", where: `${MANAGED_DATABASE[target]}, size ${code(database.size)}`,
+      backup: `**The database** is backed up by the provider every day, and the backups are kept for 7 days. To keep one for longer, take a snapshot or export it. A restore makes a new database, while the Deployer goes on using the one it made. So copy the data over from there, with \`pg_dump\` and \`pg_restore\`. [The provider's own steps](${link}).`,
+    }] : database ? [{
+      what: "database" as const, name: `${ENGINES[database.engine].name}, ${database.host}`,
+      where: `${ENGINES[database.engine].name} at ${code(`${database.host}:${database.port}`)}, database ${code(database.name)}, user ${code(database.username)}, ${database.tls ? "with" : "without"} TLS. Yours: the Deployer does not manage it`,
+      backup: "**The database** is one of your own. Back it up where it runs.",
+    }] : []),
+    ...(storage?.kind === "managed" ? [{
+      what: "files" as const, name: MANAGED_STORAGE[target] ?? "", where: `${MANAGED_STORAGE[target]}, in a bucket that the Deployer made`,
+      backup: "**The files** are in a bucket that nobody makes copies of. AWS keeps them safe from broken hardware, but not from being deleted. For that, turn on versioning for the bucket, or set up AWS Backup.",
+    }] : storage ? [{
+      what: "files" as const, name: `Bucket ${storage.bucket}`, where: `Bucket ${code(storage.bucket)} at ${code(storage.endpoint)}, access key ID ${code(storage.accessKeyId)}. Yours: the Deployer does not manage it`,
+      backup: "**The files** are in a storage of your own. Back them up there.",
+    }] : []),
+  ];
+}
+
 /** The SSH user, and what makes a command run as root. */
 function loginOf(entry: Entry) {
   const { record } = entry;
@@ -107,11 +130,14 @@ function page(entry: Entry, { heading, file }: { heading: string; file: string }
   const setKey = app ? [`KEY="${short(entry.folder, input).replaceAll("\\", "/")}/ssh/id_ed25519"`] : [];
   const ssh = `ssh ${app ? '-i "$KEY" ' : ""}${port === 22 ? "" : `-p ${port} `}${word(`${user}@${host}`)}`;
   const release = image.kind === "release";
+  const away = elsewhere(record);
+  const awayText = away.map(({ what }) => what).join(" and the ");
+  const whereIs = (what: string): string => away.find((part) => part.what === what)?.where ?? "On this server";
   const picture = drawServer({
     domain: settings.domain, proxied, firewall: firewallLines(record), place: placeOf(entry), address: addressOf(entry), product: sentence(product.name), service: product.install.service,
     data: [data, cloud ? `Separate disk ${settings.name}-data, ${settings.diskGb} GB` : "On the server's own disk"],
     sshPort: port, source: release ? [record.repository.replace(/^https:\/\/(github\.com\/)?/, ""), `${record.branch}, ${record.releaseCommit.slice(0, 7)}`] : [image.image, "Container image"],
-    signIn: provider, mail: mail?.host ?? null,
+    signIn: provider, mail: mail?.host ?? null, elsewhere: away.map(({ name }) => name),
   });
 
   const facts: [string, string][] = [
@@ -130,12 +156,14 @@ function page(entry: Entry, { heading, file }: { heading: string; file: string }
       ? `${text(provider!)}, issuer ${code(signIn.issuer)}, client ID ${code(signIn.clientId)}`
       : `${text(signIn.name.trim() || "WorkOS")}, at WorkOS, client ID ${code(signIn.clientId)}${signIn.organizationId ? `, organization ${code(signIn.organizationId)}` : ""}`],
     ...(product.email || email ? [["Email", mail ? `Through ${code(`${mail.host}:${mail.port}`)}, from ${code(mail.from ?? "")}` : "None: this product sends no email here"] as [string, string]] : []),
+    ...(product.database || settings.database ? [["Database", whereIs("database")] as [string, string]] : []),
+    ...(product.storage || settings.storage ? [["Files", whereIs("files")] as [string, string]] : []),
     ...(settings.allowedNetworks.length > 0 ? [["Opens only from", settings.allowedNetworks.map(code).join(", ")] as [string, string]] : []),
     ["Set up", stamp(new Date(record.createdAt))],
   ];
 
   const files: [string, string][] = [
-    [data, `**Everything that has to last:** what people put into ${text(product.name)}${own ? ", the generated secrets (`secrets.env`)" : " (in `data`)"} and the certificates (in \`caddy\`). Back this up`],
+    [data, `**Everything that has to last:** what people put into ${text(product.name)}${own ? ", the generated secrets (`secrets.env`)" : " (in `data`)"} and the certificates (in \`caddy\`). Back this up${away.length > 0 ? `. **Not here:** the ${awayText}` : ""}`],
     [install, `The installation${own ? ", with the product's source in `source`" : ""}. The Deployer writes it again with every update: don't change it here`],
     [`${install}/docker-compose.yml`, "Which containers run"],
     [`${install}/${own ? "product.env" : "draftmesh.env"}`, "The product's settings. **Holds secrets**, such as the one for single sign-on or email"],
@@ -160,7 +188,10 @@ function page(entry: Entry, { heading, file }: { heading: string; file: string }
   ];
 
   const backup = [
-    `Everything worth a backup is in ${code(data)}. The Deployer makes no backups of it.`,
+    away.length > 0
+      ? `What is on this server is in ${code(data)}, and the Deployer makes no backups of it. **That is not everything: the ${awayText} ${away.length > 1 || away[0]!.what === "files" ? "are" : "is"} somewhere else.** Back up all of it at about the same time, because the parts belong together.`
+      : `Everything worth a backup is in ${code(data)}. The Deployer makes no backups of it.`,
+    ...(away.length > 0 ? [bullets(away.map((part) => part.backup))] : []),
     isDeployer ? "\n**This backup opens other servers.** It holds the cloud keys, SSH keys and records of everything that this Deployer manages, and by default the key they are encrypted with (`data/secret.key`). Encrypt it, and keep the recovery copy of the key somewhere else." : "",
     ...(cloud ? [
       `**Snapshot of the data disk (the simplest).** ${place.snapshot.how} The disk is called ${code(`${settings.name}-data`)}. For a copy that is certain to be consistent, stop the product first and start it afterwards, with the commands below. ${place.snapshot.schedule} [The provider's own steps](${place.snapshot.link}).`,
@@ -179,6 +210,7 @@ function page(entry: Entry, { heading, file }: { heading: string; file: string }
 
   const clear = `${root}find ${data} -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +`;
   const restore = [
+    ...(away.length > 0 ? [`**These steps are for what is on this server.** Restore the ${awayText} as well, from backups of the same time, while the product is stopped.`] : []),
     `Restore onto a server that the Deployer has set up for the same product: this one, or a new one at the same address. **This replaces what is there now**, so make a backup of that first. Then check that the backup you want to restore can be read:`,
     commands(`tar -tzf ${word(`${file}-backup.tar.gz`)} > /dev/null && echo "The backup can be read"`),
     "Go on only if it can:",

@@ -2,7 +2,8 @@
 // Deployer itself are beside this one. Any other product keeps its own in its repository, as deployer.json, where
 // somebody else writes it: every value is checked here before it reaches a page, a script or a server.
 // The format is described in docs/products.md.
-import { answerField, EMAIL_PASSWORD, type DeploymentSettings, type FieldErrors, type ListedProduct, type ProductInfo, type Question, type SettingsInput } from "../shared/contract";
+import { answerField, DATABASE_ENGINES, DATABASE_PASSWORD, EMAIL_PASSWORD, STORAGE_SECRET, type DatabaseEngine, type DeploymentSettings, type FieldErrors, type ListedProduct, type ProductInfo, type Question, type SettingsInput } from "../shared/contract";
+import { databaseValues, storageValues } from "../shared/data-services";
 import { smtpOf } from "../shared/email";
 import catalogFile from "./catalog.json";
 import deployerFile from "./deployer.json";
@@ -45,6 +46,10 @@ export interface Product {
   };
   /** It can send email through a mail service. `required`: it does not work without. `purpose`: what it sends, for the page that asks. */
   email?: { required?: boolean; purpose?: string; env: Env };
+  /** It can use a database outside its server. `compose`: a second compose file, which takes the product's own database away. `env`: only set then. */
+  database?: { engines: DatabaseEngine[]; compose?: string; env: Env };
+  /** It can keep its files in object storage. `purpose`: which files, for the page that asks. */
+  storage?: { purpose?: string; env: Env };
   questions: Question[];
 }
 
@@ -56,6 +61,8 @@ const PLACEHOLDERS = {
   oidc: ["issuer", "clientId", "clientSecret", "name"],
   workos: ["clientId", "clientSecret", "organizationId", "joinRole", "authkitDomain", "name"],
   email: ["host", "port", "security", "username", "password", "from"],
+  database: ["engine", "host", "port", "name", "username", "password", "tls", "sslmode", "url"],
+  storage: ["endpoint", "region", "bucket", "accessKeyId", "secretAccessKey", "pathStyle"],
 } as const;
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -129,17 +136,27 @@ const question: Reader<Question> = (v, at) => shape<Question>(v, at, {
   optional: maybe(flag),
 });
 
+const composeFile = text(200, FILE, "must be a file in the repository, such as deploy/compose.yaml");
+const engine: Reader<DatabaseEngine> = (v, at) => DATABASE_ENGINES.find((known) => known === v) ?? wrong(at, `must be one of ${DATABASE_ENGINES.join(", ")}`);
+const engines: Reader<DatabaseEngine[]> = (v, at) => {
+  const all = listOf(DATABASE_ENGINES.length, engine)(v, at);
+  return all.length > 0 && new Set(all).size === all.length ? all : wrong(at, "must name at least one database, and each only once");
+};
+
 const install: Reader<Product["install"]> = (v, at) => {
   const service = text(63, SERVICE, "must be the name of a service in the compose file");
   if (fields(v, at).compose === undefined) return shape<Extract<Product["install"], { compose?: undefined }>>(v, at, {
     service, stage: maybe(text(60, SERVICE)), image: maybe(text(200, /^[a-z0-9][a-z0-9._/:-]*$/)),
     compose: () => undefined,
   });
-  const file = text(200, FILE, "must be a file in the repository, such as deploy/compose.yaml");
   return shape<Extract<Product["install"], { compose: string }>>(v, at, {
-    service, compose: file, port: whole(1, 65535), prepare: maybe(file), generate: listOf(20, envName),
+    service, compose: composeFile, port: whole(1, 65535), prepare: maybe(composeFile), generate: listOf(20, envName),
   });
 };
+
+/** The secrets the Deployer asks for itself, by where they are among the secret answers. */
+export const ownSecrets = ({ email, database, storage }: Product): string[] =>
+  [...(email ? [EMAIL_PASSWORD] : []), ...(database ? [DATABASE_PASSWORD] : []), ...(storage ? [STORAGE_SECRET] : [])];
 
 /** Checks a settings file. Throws InvalidProduct. */
 export function parseProduct(value: unknown): Product {
@@ -169,6 +186,12 @@ export function parseProduct(value: unknown): Product {
     email: (e, at) => (e === undefined ? undefined : shape<NonNullable<Product["email"]>>(e, at, {
       required: maybe(flag), purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.email),
     })),
+    database: (d, at) => (d === undefined ? undefined : shape<NonNullable<Product["database"]>>(d, at, {
+      engines, compose: maybe(composeFile), env: envOf(PLACEHOLDERS.database),
+    })),
+    storage: (s, at) => (s === undefined ? undefined : shape<NonNullable<Product["storage"]>>(s, at, {
+      purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.storage),
+    })),
     questions: listOf(20, question),
   });
   const { signIn, questions } = product;
@@ -177,9 +200,10 @@ export function parseProduct(value: unknown): Product {
   const twice = (names: string[]): string | undefined => names.find((name, i) => names.indexOf(name) !== i);
   const id = twice(questions.map((q) => q.id));
   if (id) wrong("questions", `has two questions with the id ${id}`);
-  if (product.email && questions.some((q) => q.id === EMAIL_PASSWORD)) wrong("questions", `may not use the id ${EMAIL_PASSWORD}: the Deployer asks for that itself`);
+  for (const own of ownSecrets(product)) if (questions.some((q) => q.id === own)) wrong("questions", `may not use the id ${own}: the Deployer asks for that itself`);
+  for (const key of ["database", "storage"] as const) if (product[key] && Object.keys(product[key].env).length === 0) wrong(`${key}.env`, "needs at least one setting, or the product would not know where to connect");
   const generated = product.install.compose === undefined ? [] : product.install.generate;
-  const always = [...questions.map((q) => q.env), ...generated, ...Object.keys(product.env), ...Object.keys(product.email?.env ?? {})];
+  const always = [...questions.map((q) => q.env), ...generated, ...[product, product.email, product.database, product.storage].flatMap((part) => Object.keys(part?.env ?? {}))];
   const name = [signIn.oidc, signIn.workos].map((way) => twice([...always, ...Object.keys(way?.env ?? {})])).find(Boolean);
   if (name) wrong(MANIFEST, `sets ${name} in two places`);
   return product;
@@ -225,6 +249,8 @@ export const infoOf = (product: Product): ProductInfo => ({
   id: product.id, name: product.name, summary: product.summary, data: product.data, exampleDomain: product.exampleDomain, memoryGb: product.memoryGb,
   ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions,
   email: product.email ? { required: product.email.required ?? false, purpose: product.email.purpose ?? null } : null,
+  database: product.database ? { engines: product.database.engines } : null,
+  storage: product.storage ? { purpose: product.storage.purpose ?? null } : null,
   signIn: { builtin: product.signIn.builtin, oidc: product.signIn.oidc?.redirect ?? null, workos: product.signIn.workos !== undefined, workosAi: product.signIn.workos?.ai !== undefined },
   dataFolder: foldersOf(product).data,
 });
@@ -236,12 +262,12 @@ function fill(env: Env, values: Record<string, string | undefined>): Env {
     .map(([name, template]) => [name, template.replace(/\{(\w+)\}/g, (_all, key: string) => values[key]!)]));
 }
 
-/** The settings of the product's own on the server. Holds secrets. */
+/** The settings of the product's own on the server, except those for what Terraform makes: it fills them in. Holds secrets. */
 export function envFor(
   product: Product, { settings, repository, branch }: { settings: DeploymentSettings; repository: string; branch: string },
   clientSecret: string | undefined, secretAnswers: Record<string, string>,
 ): Env {
-  const { signIn, allowedNetworks, domain, email } = settings;
+  const { signIn, allowedNetworks, domain, email, database, storage } = settings;
   const answers = Object.fromEntries(product.questions.flatMap(({ id, env, type }) => {
     const answer = (type === "password" ? secretAnswers : settings.answers)[id];
     return answer ? [[env, answer]] : [];
@@ -250,6 +276,8 @@ export function envFor(
     ...fill(product.env, { repository, branch, networks: allowedNetworks.join(","), domain }),
     ...answers,
     ...(email ? fill(product.email?.env ?? {}, smtpOf(email, secretAnswers[EMAIL_PASSWORD])) : {}),
+    ...(database?.kind === "own" ? fill(product.database?.env ?? {}, databaseValues(database, secretAnswers[DATABASE_PASSWORD])) : {}),
+    ...(storage?.kind === "own" ? fill(product.storage?.env ?? {}, storageValues(storage, secretAnswers[STORAGE_SECRET])) : {}),
     ...(signIn.kind === "oidc" ? fill(product.signIn.oidc?.env ?? {}, { ...signIn, name: signIn.name.trim(), clientSecret })
       : signIn.kind === "workos" ? fill(product.signIn.workos?.env ?? {}, { ...signIn, name: signIn.name.trim(), clientSecret, joinRole: signIn.organizationId && signIn.joinRole })
         : {}),

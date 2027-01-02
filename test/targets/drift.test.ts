@@ -8,6 +8,8 @@ import { TARGET_IDS, type SettingsInput, type TargetId } from "../../src/shared/
 import type { StoredCredentials } from "../../src/shared/internal";
 import { RELEASE_REPOSITORY } from "../../src/shared/release";
 import { createTargets } from "../../src/targets/index";
+import { LIBRARY } from "../../src/renderer/fake-api";
+import { ENGINES, databaseValues, storageValues } from "../../src/shared/data-services";
 import { COMMIT, context, fakeFetch, settings } from "./helpers";
 
 const terraform = (target: TargetId, file: string) =>
@@ -64,6 +66,33 @@ describe.each(TARGET_IDS)("%s", (target) => {
     expect(terraform(target, "main.tf")).toMatch(/^\s*build_target\s*= var\.build_target$/m);
     expect(terraform(target, "main.tf")).toMatch(/^\s*build_branch\s*= var\.build_branch$/m);
     expect(varsOf(target)).not.toHaveProperty("build_branch");
+  });
+
+  const data = (over: Partial<SettingsInput>) => targets[target].vars(context(target, credentials[target], { product: LIBRARY.id, definition: LIBRARY, settings: settings(over) }), {});
+
+  it("says nothing of data services until somebody chooses one, because an older configuration does not know them", () => {
+    const vars = data({});
+    expect(vars).not.toHaveProperty("database");
+    expect(vars).not.toHaveProperty("storage");
+    expect(vars.product).not.toHaveProperty("overlay");
+    expect(data({ storage: { kind: "managed" } }).product).not.toHaveProperty("overlay");
+  });
+
+  it("uses the second compose file with any database that is not the product's own", () => {
+    const own = { kind: "own", engine: "mysql", host: "db.example.com", port: ENGINES.mysql.port, name: "a", username: "b", tls: true } as const;
+    expect(data({ database: own }).product).toMatchObject({ compose: "compose.yaml", overlay: "compose.database.yaml" });
+    expect(data({ database: own })).not.toHaveProperty("database");
+    expect(declared.get("product")).toContain("overlay = optional(string");
+  });
+
+  it("gives what Terraform makes the same values as what the user has", () => {
+    const main = terraform(target, "main.tf");
+    const own = { database: databaseValues({ kind: "own", engine: "postgres", host: "h", port: 1, name: "n", username: "u", tls: true }, "p"), storage: storageValues({ kind: "own", endpoint: "e", region: "r", bucket: "b", accessKeyId: "a" }, "s") };
+    const made = Array.from(main.matchAll(/^ +values = \{\n([\s\S]*?)^ +\}\n/gm), ([, body]) => Array.from(body!.matchAll(/^\s*(\w+)\s*=/gm), ([, name]) => name!).sort());
+    const expected = [...(declared.has("database") ? [own.database] : []), ...(declared.has("storage") ? [own.storage] : [])];
+    expect(made).toEqual(expected.map((values) => Object.keys(values).sort()));
+    if (declared.has("database")) expect(data({ database: { kind: "managed", size: "s" } }).database).toEqual({ version: "17", size: "s", env: LIBRARY.database!.env });
+    if (declared.has("storage")) expect(data({ storage: { kind: "managed" } }).storage).toEqual({ env: LIBRARY.storage!.env });
   });
 
   it("names every kind of resource it creates", () => {

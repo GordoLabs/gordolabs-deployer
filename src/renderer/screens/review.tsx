@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { DNS_NAMES, type DeployerApi, type DeploymentView, type PlanReview, type TargetOptions } from "../../shared/contract";
+import { ENGINES, MANAGED_DATABASE, MANAGED_STORAGE } from "../../shared/data-services";
 import { hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
 import { shortRepository } from "./source";
 import { Button, CopyRow, Help, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
@@ -46,10 +47,11 @@ export function Review({ api, runner, view, options, back, onEdit, onPlan, onDep
 
 function ChangeLater({ view }: { view: DeploymentView }) {
   const cloud = view.target !== "server";
+  const { database, storage } = view.about;
   return (
     <Help question="What can I still change after I deploy?">
       <p><b>Any time:</b> the address{cloud && ", the size"} and everything you chose in the sign-in step. You see the plan again before anything changes.</p>
-      <p><b>Not any more:</b> where it runs{cloud && ", the region, the disk and the name in your account"}. For those, you set up another server.</p>
+      <p><b>Not any more:</b> where it runs{cloud && ", the region, the disk and the name in your account"}{(database || storage) && `, and where the ${[database && "database", storage && "files"].filter(Boolean).join(" and the ")} ${storage ? "are" : "is"}`}. For those, you set up another server.</p>
     </Help>
   );
 }
@@ -95,6 +97,8 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
   const limits = view.canLimitWeb && dnsHost?.proxied && onlyCloudflare;
   const closed = isClosed(view);
   const moves = closed && liveDomain(view) !== view.settings.domain;
+  const { database, storage } = view.settings;
+  const extra = [database?.kind === "managed" && "the database", storage?.kind === "managed" && "the file storage"].filter(Boolean).map((part) => `${part}, `).join("");
   const pricing = view.target === "aws" ? "aws-pricing" as const : view.target === "gcp" ? "gcp-pricing" as const : null;
   return (
     <>
@@ -151,8 +155,9 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
         <Panel tone="note" title={review.monthlyUsd !== null ? `About ${usd(review.monthlyUsd)} a month for the server` : "This costs money"}>
           <p>
             These are paid resources in your {TARGETS[view.target].account}. {TARGETS[view.target].name} bills you for them until you delete them.
-            {review.monthlyUsd !== null && " This price is for the server only: the data disk, taxes and extra traffic are not included."}
+            {review.monthlyUsd !== null && ` This price is for the server only: the data disk, ${extra}taxes and extra traffic are not included.`}
           </p>
+          {database?.kind === "managed" && <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : "do-database-pricing"} runner={runner}>See the prices of databases</LinkButton>}
           {review.monthlyUsd === null && pricing && <LinkButton api={api} link={pricing} runner={runner}>See the prices</LinkButton>}
         </Panel>
       )}
@@ -188,6 +193,10 @@ function Summary({ view, options, onEdit, disabled }: {
           </>
         ))}
         {view.canSetProject && row("Project", "server", s.project?.name ?? (target === "aws" ? "None" : view.hasResources ? "Left where it is" : "Your default project"))}
+        {view.about.database && row("Database", "data", s.database === null ? "On the server" : s.database.kind === "managed" ? <>{MANAGED_DATABASE[target]}<br /><span className="muted">{s.database.size}</span></>
+          : <>Your own {ENGINES[s.database.engine].name}<br /><span className="muted">{s.database.name} at {s.database.host}</span></>)}
+        {view.about.storage && row("Files", "data", s.storage === null ? "On the server" : s.storage.kind === "managed" ? MANAGED_STORAGE[target]
+          : <>Your own storage<br /><span className="muted">{s.storage.bucket} at {s.storage.endpoint}</span></>)}
         {view.product === "deployer" && row("Opens from", "signin", s.allowedNetworks.length > 0 ? s.allowedNetworks.join(", ") : "Any network")}
         {view.about.questions.map((q) => (
           <div className="summary-row" key={q.id}>

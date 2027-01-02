@@ -101,6 +101,32 @@ describe("options", () => {
   });
 });
 
+describe("a managed database", () => {
+  const offer = { body: { options: { pg: { regions: ["nyc3"], layouts: [{ num_nodes: 1, sizes: ["db-s-1vcpu-1gb", "db-s-2vcpu-4gb", "db-other"] }, { num_nodes: 2, sizes: ["db-s-1vcpu-2gb"] }] } } } };
+  const ctx = (over = {}, size = "db-s-1vcpu-1gb") => context("digitalocean", credentials, { ...over, settings: settings({ database: { kind: "managed", size } }) });
+  const routes = {
+    "GET /v2/databases/options": offer, "GET /v2/databases": { body: { databases: [] } }, "GET /v2/droplets": { body: {} }, "GET /v2/volumes": { body: {} }, "GET /v2/firewalls": { body: {} },
+    [`GET /v2/account/keys/${keyFingerprint(keyPair.publicKey)}`]: {},
+  };
+
+  it("is offered in the sizes that the region has", async () => {
+    const regions = { body: { regions: ["nyc3", "sfo3"].map((slug) => ({ slug, name: slug, available: true, features: ["storage"] })) } };
+    const fetchFn = fakeFetch({ "GET /v2/regions": regions, "GET /v2/sizes": { body: { sizes: [size("s-2vcpu-4gb", 4096)] } }, "GET /v2/databases/options": offer });
+    const sizes = async (region: string) => (await adapter(fetchFn).options(credentials, region)).databases.map((s) => s.value);
+    expect(await sizes("nyc3")).toEqual(["db-s-1vcpu-1gb", "db-s-2vcpu-4gb"]);
+    expect(await sizes("sfo3")).toEqual([]);
+  });
+
+  it("needs a size the region has, and a name that is free", async () => {
+    await adapter(fakeFetch(routes)).prepare(ctx());
+    expect((await failure(adapter(fakeFetch(routes)).prepare(ctx({}, "db-s-1vcpu-2gb")), [TOKEN])).user.title).toContain("does not offer this database");
+    const taken = fakeFetch({ ...routes, "GET /v2/databases": { body: { databases: [{ id: "x", name: "draftmesh-db" }] } } });
+    expect((await failure(adapter(taken).prepare(ctx()), [TOKEN])).user.title).toContain('a database named "draftmesh-db"');
+    // The one from a deployment that stopped half-way is its own.
+    await adapter(taken).prepare(ctx({ hasResources: true }));
+  });
+});
+
 describe("projects", () => {
   const DOCS = { id: "p1", name: "Docs", is_default: false };
   const own = {
@@ -143,6 +169,16 @@ describe("projects", () => {
     expect(await adapter(fresh).placeInProject!(chosen("", "Docs", deployed()))).toEqual({ id: "p1", name: "Docs" });
     expect(sent(fresh)[0]).toEqual(["/v2/projects", expect.objectContaining({ name: "Docs", purpose: "Web Application" })]);
     expect(sent(fresh)[1]).toEqual(["/v2/projects/p1/resources", { resources: URNS }]);
+  });
+
+  it("moves a database it made as well", async () => {
+    const ctx = context("digitalocean", credentials, { ...deployed(), settings: settings({ project: { id: "p1", name: "Docs" }, database: { kind: "managed", size: "db-s-1vcpu-1gb" } }) });
+    const fetchFn = fakeFetch({
+      ...own, "GET /v2/databases": { body: { databases: [{ id: "db1", name: "draftmesh-db" }, { id: "db2", name: "other" }] } },
+      "POST /v2/projects/p1/resources": { body: { resources: [] } },
+    });
+    await adapter(fetchFn).placeInProject!(ctx);
+    expect(sent(fetchFn)[0]![1].resources).toEqual([...URNS.slice(0, 2), "do:dbaas:db1", URNS[2]]);
   });
 
   it("reports parts that DigitalOcean did not move", async () => {
