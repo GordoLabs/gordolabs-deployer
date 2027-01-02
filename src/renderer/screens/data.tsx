@@ -3,7 +3,8 @@ import { useState } from "react";
 import { answerField, DATABASE_PASSWORD, STORAGE_SECRET } from "../../shared/contract";
 import type { DatabaseEngine, DatabaseSettings, DeploymentView, StorageSettings } from "../../shared/contract";
 import { DATA_SERVER_DISK_GB, databaseAccount, ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../../shared/data-services";
-import { TARGETS, usableSizes, usd, whatOf } from "../steps";
+import { pickSize } from "../../shared/suggest";
+import { suggestionFor, TARGETS, usableSizes, usd, whatOf } from "../steps";
 import { Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField } from "../ui";
 import type { SettingsProps } from "./settings";
 
@@ -37,6 +38,10 @@ function DatabaseChoice(props: SettingsProps) {
   const { name, Name } = whatOf(view);
   const managed = engines.includes("postgres") ? MANAGED_DATABASE[view.target] : null;
   const sizes = options.value?.databases ?? [];
+  const suggested = suggestionFor(view);
+  // A region may have no managed database.
+  const better: Place = suggested && !(suggested.database === "managed" && sizes.length === 0) ? suggested.database : "here";
+  const mark = (place: Place) => (place === better ? "Recommended" : undefined);
   const saved = view.settings.database;
   const [own, setOwn] = useState<OwnDatabase>(
     database?.kind === "own" ? database : saved?.kind === "own" ? saved
@@ -61,13 +66,13 @@ function DatabaseChoice(props: SettingsProps) {
     edit({ database: next });
   };
   const choices: { value: Place; title: string; text: string; badge?: string }[] = [
-    { value: "here", title: "On the server", badge: "Recommended", text: `${Name} runs its own database there. Nothing else to set up or pay for.` },
+    { value: "here", title: "On the server", badge: mark("here"), text: `${Name} runs its own database there. Nothing else to set up or pay for.` },
     ...(hasDataServer(view.target)
-      ? [{ value: "machine" as const, title: "On a data server of its own", text: `The app creates a second server in your ${TARGETS[view.target].account}, for this database. Other products can use it later. Costs extra every month.` }] : []),
+      ? [{ value: "machine" as const, title: "On a data server of its own", badge: mark("machine"), text: `The app creates a second server in your ${TARGETS[view.target].account}, for this database. Other products can use it later. Costs extra every month.` }] : []),
     ...(others.length > 0 || database?.kind === "shared"
       ? [{ value: "shared" as const, title: others.length > 1 ? "On the data server of another product" : `On the data server of ${others[0]?.name ?? view.dataServer}`, text: `${Name} gets a database of its own there, next to the one of the other product. Costs nothing extra.` }] : []),
     ...(managed && (sizes.length > 0 || database?.kind === "managed")
-      ? [{ value: "managed" as const, title: managed, text: `The app creates it in your ${TARGETS[view.target].account}. ${TARGETS[view.target].name} keeps it up to date and makes backups. Costs extra every month.` }] : []),
+      ? [{ value: "managed" as const, title: managed, badge: mark("managed"), text: `The app creates it in your ${TARGETS[view.target].account}. ${TARGETS[view.target].name} keeps it up to date and makes backups. Costs extra every month.` }] : []),
     { value: "own", title: "A database of your own", text: ownText(view, engines.length === 1 ? `a ${ENGINES[engines[0]!].name} server` : "a database server") },
   ];
   return (
@@ -78,7 +83,7 @@ function DatabaseChoice(props: SettingsProps) {
         onChange={(place) => {
           // A password typed for one place is never sent to another.
           password.set("");
-          edit({ database: place === "here" ? null : place === "own" ? own : place === "shared" ? shared(others[0]!.id) : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: sizes[0]?.value ?? "" } });
+          edit({ database: place === "here" ? null : place === "own" ? own : place === "shared" ? shared(others[0]!.id) : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: pickSize(sizes, { memoryGb: suggested?.databaseMemoryGb ?? 0 }) ?? "" } });
         }}
       />
       <Help question="Where should the database be?">
@@ -174,6 +179,7 @@ function StorageChoice(props: SettingsProps) {
   const { Name, name } = whatOf(view);
   const { purpose } = view.about.storage!;
   const managed = MANAGED_STORAGE[view.target];
+  const better = suggestionFor(view)?.storage === "managed";
   const saved = view.settings.storage;
   const [own, setOwn] = useState<OwnStorage>(
     storage?.kind === "own" ? storage : saved?.kind === "own" ? saved : { kind: "own", endpoint: "", region: "us-east-1", bucket: "", accessKeyId: "" },
@@ -185,8 +191,8 @@ function StorageChoice(props: SettingsProps) {
     edit({ storage: next });
   };
   const choices: { value: Place; title: string; text: string; badge?: string }[] = [
-    { value: "here", title: "On the server", badge: "Recommended", text: `${Name} keeps them on its own server.` },
-    ...(managed ? [{ value: "managed" as const, title: managed, text: `The app creates a private bucket in your ${TARGETS[view.target].account}. It grows by itself, and you pay for what is in it.` }] : []),
+    { value: "here", title: "On the server", badge: better ? undefined : "Recommended", text: `${Name} keeps them on its own server.` },
+    ...(managed ? [{ value: "managed" as const, title: managed, badge: better ? "Recommended" : undefined, text: `The app creates a private bucket in your ${TARGETS[view.target].account}. It grows by itself, and you pay for what is in it.` }] : []),
     { value: "own", title: "A storage of your own", text: ownText(view, "a storage with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage") },
   ];
   return (

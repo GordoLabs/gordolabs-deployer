@@ -3,6 +3,8 @@ import { decodeJwt, decodeProtectedHeader } from "jose";
 import { describe, expect, it, vi } from "vitest";
 import { createTargets } from "../../src/targets/index";
 import { calls, context, failure, fakeFetch, inOwnZone, RECORD_CASES, settings, type Route } from "./helpers";
+import { USAGE } from "../../src/shared/contract";
+import { pickSize, suggest } from "../../src/shared/suggest";
 
 const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
 const KEY_LINE = privateKey.split("\n")[1]!;
@@ -90,6 +92,10 @@ describe("options", () => {
     expect(o.defaults).toEqual({ region: "us-central1", zone: "us-central1-a", size: "e2-medium" });
     expect(o.dnsZones).toEqual([{ value: "example-com", label: "example.com", detail: "example-com" }]);
     expect(o.sizes.every((s) => s.memoryMb! >= 2048)).toBe(true);
+    // One for each answer about the number of people.
+    const usage = { agents: "none", loss: "bearable", files: "few", has: "none" } as const;
+    expect(USAGE.people.map((people) => pickSize(o.sizes, suggest({ ...usage, people }, { memoryGb: 2, database: null, storage: null }, "gcp"))))
+      .toEqual(["e2-small", "e2-small", "e2-medium", "e2-standard-4", "n2-standard-4", "n2-standard-8"]);
     expect((await gcp.options(credentials, "europe-west1")).defaults.zone).toBe("europe-west1-b");
   });
 

@@ -1,6 +1,6 @@
 // The seams between the main-process modules, so each can be built and tested against fakes.
 import type {
-  Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, PlanReview, ProductId, ProjectSettings, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, UserError, WorkosAddress,
+  Environment,  Choice, ConnectOutcome, Credentials, DeploymentSettings, DnsCredentials, DnsProviderId, DnsZone, FieldErrors, PlanReview, ProductId, ProjectSettings, SettingsInput, SourceInput, SourceView, TargetId, TargetOptions, Usage, UserError, WorkosAddress,
 } from "./contract";
 
 import type { Product } from "../products";
@@ -106,6 +106,7 @@ export interface DeploymentRecord {
   definition: Product | null;
   target: TargetId;
   environment: Environment | null;
+  usage: Usage | null;
   createdAt: string;
   settings: DeploymentSettings;
   accountLabel: string | null;

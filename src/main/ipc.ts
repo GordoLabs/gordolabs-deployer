@@ -1,8 +1,8 @@
 // The calls the renderer may make: one table of argument validators, used by the preload script (for
 // the method names) and by main (for the checks). Pure, because the preload script is sandboxed.
 import {
-  DATABASE_ENGINES, DNS_PROVIDER_IDS, ENVIRONMENTS, LINK_IDS, TARGET_IDS,
-  type Credentials, type DeployerApi, type DnsCredentials, type DnsHost, type FieldErrors, type Result, type SettingsInput,
+  DATABASE_ENGINES, DNS_PROVIDER_IDS, ENVIRONMENTS, LINK_IDS, TARGET_IDS, USAGE,
+  type Credentials, type DeployerApi, type DnsCredentials, type DnsHost, type FieldErrors, type Result, type SettingsInput, type Usage,
 } from "../shared/contract";
 import { APP_ORIGIN } from "./origin";
 
@@ -150,6 +150,10 @@ export const parseSettings = (value: unknown): SettingsInput => settings(value);
 
 const sourceInput = obj({ repository: text, branch: text, token: optional(secret) });
 
+const usage: Check<Usage> = obj({
+  people: oneOf(...USAGE.people), agents: oneOf(...USAGE.agents), loss: oneOf(...USAGE.loss), files: oneOf(...USAGE.files), has: oneOf(...USAGE.has),
+});
+
 const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   appInfo: [],
   list: [],
@@ -170,7 +174,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   ],
   openDraftmesh: [],
   disconnectDraftmesh: [],
-  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS)), optional(sourceInput)],
+  create: [oneOf(...TARGET_IDS), optional(product), optional(oneOf(...ENVIRONMENTS)), optional(sourceInput), optional(usage)],
   setEnvironment: [id, any(none, oneOf(...ENVIRONMENTS))],
   pickFile: [oneOf("gcp-key", "ssh-key")],
   awsProfiles: [],

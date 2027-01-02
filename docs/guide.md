@@ -38,6 +38,8 @@ is created until you delete it. The app shows a monthly price when the provider 
 
 ### The steps on screen
 
+Before the steps, the app asks [how you will use the product](#getting-a-suggestion), and suggests a setup that fits. You can skip that.
+
 1. **Where.** Pick one of the four. Here you can also choose
    [another repository or branch](#another-repository-or-branch-for-one-server), such as your own fork, and say what the server is for; see
    [Dev, staging and production](#dev-staging-and-production).
@@ -49,8 +51,8 @@ is created until you delete it. The app shows a monthly price when the provider 
    Route 53, DigitalOcean, Hetzner or Porkbun, wherever the server is; see
    [Letting the app write the DNS record](#letting-the-app-write-the-dns-record).
 4. **Server.** Region, size and disk. A server you already have skips this step. The app builds the
-   product on the server, which needs at least 2 GB of memory, and more for some products. It suggests 4 GB: choose
-   less to save money on a test server or for a small team.
+   product on the server, which needs at least 2 GB of memory, and more for some products. It preselects what suits your
+   answers, or 4 GB if you skipped the questions: choose less then to save money on a test server or for a small team.
 5. **Data.** Only for a product that leaves the choice: where its database and its files are. See
    [Keeping the data somewhere else](#keeping-the-data-somewhere-else).
 6. **Sign-in.** What the product offers: email and password, your own identity provider (OpenID Connect), or
@@ -79,6 +81,38 @@ newest version in [the repository you chose](#choosing-where-a-product-comes-fro
 first. AWS keeps a last snapshot of the data disk, with that data in it, and charges for it until you
 delete it in the AWS console. A database and a bucket that the app made in your cloud account are deleted as well, and AWS keeps a last
 snapshot of the database too. A database or storage of your own stays as it is. On a server you already have, the app stops the product and leaves its data where it is.
+
+### Getting a suggestion
+
+After you choose a product, the app asks five questions: how many people will use it, whether AI agents or other programs will too, how bad it would be
+to lose a day of work, what you will keep in it, and what you already have that it could run on. The first page of the setup then shows what
+suits you, with a reason for each part, and the steps start with those choices. You can change every one of them, or choose **Skip the questions**.
+
+| Your answer | What the app suggests |
+|---|---|
+| Just you, or up to 10 people | The smallest server the product runs on |
+| 11 to 50 people | 4 GB of memory and 2 processors |
+| 51 to 200 people | 8 GB and 4 processors, and your organization's own sign-in. The database and the files outside the server, where the app can make that |
+| 201 to 500 people | 16 GB and 4 processors that are not shared, a bigger database, and otherwise the same. A data server of its own where there is no managed database |
+| More than 500 people | 32 GB and 8 processors that are not shared, and a bigger database again. This is meant for up to about 2,000 people |
+| Agents now and then | At least 4 GB |
+| Many agents, or around the clock | At least 8 GB, and a processor that is not shared |
+| Losing a day of work would really hurt | A copy of the data every day. For more than one person, a managed database where the app can make one |
+| You are trying it out | The smallest server that will do, 4 GB at most, with everything on it |
+| Many large files | A bigger disk, or a bucket at AWS |
+| You have an AWS or Google Cloud account, or a server | That place. Otherwise DigitalOcean, which has the fewest steps |
+
+- **These are starting points, not promises.** They follow what the makers of such products and the clouds recommend. How much a server can take depends
+  on the product and on what people do with it. If it gets slow, choose a bigger size later.
+- **Products differ a lot.** For 500 people, the makers of one product ask for 2 GB of memory and those of another for more than 8 GB. The
+  suggestions go by the heavier ones, so a light product may do well with less.
+- **Count the people you expect within a year,** not only those who start.
+- **Each product runs on one server.** Well above 2,000 people, such products usually need several that share the work, which the app doesn't set up.
+- **A new AWS account often allows only 5 processors at once.** For more than 500 people, ask for more in the AWS console first, under Service Quotas.
+- **The disk and the place of the data can't change later,** so look at those twice.
+- **The price** is next to each size where the provider gives one, and in the plan before you deploy.
+- **The answers stay in the Deployer.** It fills them in when you set up the next product, which is handy for a set of tools with the same use.
+- A [Deployer server](#deploy-the-deployer-as-a-server) is for a few administrators, so the app doesn't ask about it.
 
 ### Sending email
 

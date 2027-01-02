@@ -142,6 +142,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: 
   return structuredClone({
     id: record.id,
     environment: record.environment,
+    usage: record.usage,
     product: record.product,
     about: infoOf(nextProduct(rt, newest)),
     target: record.target,

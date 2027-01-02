@@ -29,6 +29,7 @@ import { secretsOf as dnsSecretsOf } from "../dns/common";
 import { isPublicIpv4 } from "../dns/public-ip";
 import { nextStep, removeOwn, sameName } from "../dns/record";
 import { DATA_SHARES, databaseAccount, storageAccount } from "../shared/data-services";
+import { startingWith } from "../shared/suggest";
 import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, ownSecrets, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
@@ -1852,7 +1853,7 @@ export function createManager(deps: ManagerDeps): Manager {
     finishDraftmesh: (person, answer) => deps.draftmesh.finish(person, answer),
     revoked: (person) => deps.draftmesh.forget(person),
 
-    async create(target, product = DRAFTMESH.id, environment, input) {
+    async create(target, product = DRAFTMESH.id, environment, input, usage) {
       try {
         await loaded;
         // Read first: when that fails, nothing is added.
@@ -1861,7 +1862,9 @@ export function createManager(deps: ManagerDeps): Manager {
         const taken = new Set([...entries.values()].filter((e) => e.record.target === target).map((e) => viewOf(e).settings.name));
         const newest = (own ?? sourceOf(product)).latest();
         const definition = newest.definition ?? null;
-        const { signIn } = productOf({ product, definition });
+        const about = productOf({ product, definition });
+        const { signIn } = about;
+        const start = usage && startingWith(usage, infoOf(about), target);
         // The provider's console shows it, and 40 characters is the most every provider takes.
         const suffix = environment ? { dev: "-dev", staging: "-staging", production: "-prod" }[environment] : "";
         const first = `${product === DEPLOYER.id ? "draftmesh-deployer" : product}${suffix}`;
@@ -1874,11 +1877,13 @@ export function createManager(deps: ManagerDeps): Manager {
           definition,
           target,
           environment: environment ?? null,
+          usage: usage ?? null,
           createdAt: deps.now().toISOString(),
           settings: {
-            domain: "", name, region: "", zone: "", size: "", diskGb: 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
+            domain: "", name, region: "", zone: "", size: "", diskGb: start?.diskGb ?? 20, project: null, dnsZone: "", dnsHost: null, onlyCloudflare: true,
             signIn: signIn.builtin || !signIn.oidc ? { kind: "builtin" } : { kind: "oidc", issuer: "", clientId: "", name: "" },
-            image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null,
+            image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null,
+            database: start?.database ?? null, storage: start?.storage ?? null,
           },
           accountLabel: null,
           accountId: null,
