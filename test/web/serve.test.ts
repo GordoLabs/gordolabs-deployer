@@ -2,8 +2,10 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createFakeApi, fakeView } from "../../src/renderer/fake-api";
+import { createFakeApi, fakeBackup, fakeView } from "../../src/renderer/fake-api";
 import type { Manager } from "../../src/main/manager";
 import type { DeploymentView } from "../../src/shared/contract";
 import type { Me, People, ServerEvent } from "../../src/shared/server-contract";
@@ -16,6 +18,7 @@ import { Person } from "../helpers/person";
 import { startFakeOidcIssuer } from "../helpers/fake-oidc-issuer";
 import { serve, type ManagerParts, type Running } from "../../src/web/serve";
 
+let sent: string[];
 const PASSWORD = "a long enough example";
 let dir: string;
 let lines: string[];
@@ -37,11 +40,16 @@ function fakeManager(given: ManagerParts): Manager {
     shutdown: async () => undefined,
     received: async () => false,
     finishDraftmesh: (...args) => finish(...args),
+    takeBackup: async (file) => {
+      sent.push(await text(file));
+      return { ok: true, value: fakeBackup() };
+    },
   };
   const rest = createFakeApi() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   return new Proxy(own, {
     // The one call that answers at once.
-    get: (target, name: string) => name === "critical" ? () => false : async (...args: unknown[]) => {
+    get: (target, name: string) => name === "critical" ? () => false
+      : name === "backupFile" ? (id: string) => (id === "b1" ? { name: "docs.example.com-2026-01-15.tar.gz", bytes: 9, open: () => Readable.from(["the ", "bytes"]) } : null) : async (...args: unknown[]) => {
       calls.push([name, args]);
       return ((target as typeof rest)[name] ?? (async () => ({ ok: true, value: null })))(...args);
     },
@@ -59,7 +67,7 @@ async function start(env: Record<string, string> = {}): Promise<string> {
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "deployer-serve-"));
-  [lines, running, calls, views] = [[], null, [], [fakeView({ id: "d1", settings: { ...fakeView().settings, domain: "docs.example.com" } })]];
+  [lines, sent, running, calls, views] = [[], [], null, [], [fakeView({ id: "d1", settings: { ...fakeView().settings, domain: "docs.example.com" } })]];
 });
 afterEach(async () => {
   await running?.close();
@@ -109,7 +117,7 @@ describe("a Deployer server", () => {
     expect((await ada.post("call/plan", ["d1"])).value).toEqual({ ok: true, value: null });
     // An argument that was left out.
     await ada.post("call/create", ["aws", null]);
-    expect(calls.filter(([name]) => name !== "list")).toEqual([["plan", ["d1"]], ["create", ["aws", undefined, undefined, undefined, undefined]]]);
+    expect(calls.filter(([name]) => name !== "list")).toEqual([["plan", ["d1"]], ["create", ["aws", undefined, undefined, undefined, undefined, undefined]]]);
     expect((await ada.post("call/plan", ["../../etc"])).value.ok).toBe(false);
     for (const name of ["shutdown", "revealFolder", "copyText", "constructor", "list/x"]) expect((await ada.post(`call/${name}`, ["d1"])).status).toBe(404);
     expect(calls).toHaveLength(4);
@@ -258,6 +266,27 @@ describe("a Deployer server", () => {
     expect((await ada.post("call/saveToDraftmesh", [[{ name: "overview.png", png }], { create: "Our deployments" }])).value.ok).toBe(true);
     expect((await ada.post("call/saveToDraftmesh", [[{ name: "../overview.png", png }]])).value.ok).toBe(false);
     expect((await ada.post("call/plan", [png])).status).toBe(413);
+  });
+
+  it("gives out backups and takes them in, for those who may deploy", async () => {
+    const origin = await start();
+    const upload = (by: Person, headers: Record<string, string> = {}) => by.fetch("/api/backups", { method: "POST", body: "y".repeat(3_000_000), headers: { "content-type": "application/gzip", ...headers } });
+    const stranger = new Person(origin);
+    expect((await stranger.fetch("/api/backups/b1")).status).toBe(403);
+    expect((await upload(stranger)).status).toBe(401);
+    const ada = await owner(origin);
+    const file = await ada.fetch("/api/backups/b1");
+    expect(file.headers.get("content-disposition")).toBe('attachment; filename="docs.example.com-2026-01-15.tar.gz"');
+    expect(file.headers.get("content-length")).toBe("9");
+    expect(await file.text()).toBe("the bytes");
+    expect((await ada.fetch("/api/backups/b2")).status).toBe(404);
+    expect((await upload(ada, { origin: "https://evil.example.com" })).status).toBe(403);
+    expect(sent).toEqual([]);
+    expect(await (await upload(ada)).json()).toMatchObject({ value: { ok: true, value: { id: "b1" } } });
+    expect(sent.map((s) => s.length)).toEqual([3_000_000]);
+    for (const name of ["saveBackup", "addBackup"]) expect((await ada.post(`call/${name}`, ["b1"])).status).toBe(404);
+    const { value } = await ada.post("admin/activity");
+    expect(value.map(({ action, about }: { action: string; about: string | null }) => [action, about])).toEqual(expect.arrayContaining([["saveBackup", "docs.example.com-2026-01-15.tar.gz"], ["addBackup", null]]));
   });
 
   it("writes down who did what, and never the credentials", async () => {

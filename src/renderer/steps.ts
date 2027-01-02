@@ -127,7 +127,7 @@ export const isUnderWay = ({ stage }: DeploymentView): boolean => stage === "app
 export function workOf(view: DeploymentView): { text: string; state: "active" | "done" | "failed" } | null {
   switch (view.stage) {
     case "applying":
-      if (view.turning) return { text: view.turning === "off" ? "Turning off" : "Turning on", state: "active" };
+      if (view.turning) return { text: view.turning === "backup" ? "Backup in progress" : view.turning === "off" ? "Turning off" : "Turning on", state: "active" };
       return { text: "Deployment in progress", state: "active" };
     case "finishing": return { text: "Deployment in progress", state: "active" };
     case "removing": return { text: "Deletion in progress", state: "active" };

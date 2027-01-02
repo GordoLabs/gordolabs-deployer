@@ -17,9 +17,12 @@ const SERVER = { target: "server", host: "a.example.com", port: 22, user: "root"
 describe("arguments", () => {
   it.each<[CallName, unknown[]]>([
     ["appInfo", []],
-    ["create", ["gcp", "deployer", "staging", undefined, undefined]],
-    ["create", ["aws", "tracker", undefined, undefined, { people: "one", agents: "none", loss: "trial", files: "few", has: "none" }]],
-    ["create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", token: "t" }, undefined]],
+    ["create", ["gcp", "deployer", "staging", undefined, undefined, undefined]],
+    ["create", ["aws", "tracker", undefined, undefined, { people: "one", agents: "none", loss: "trial", files: "few", has: "none" }, undefined]],
+    ["create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", token: "t" }, undefined, ID]],
+    ["backUp", ["d1", undefined]],
+    ["backUp", ["d1", "docs.example.com"]],
+    ["removeBackup", [ID]],
     ["setEnvironment", ["d1", "production"]],
     ["setEnvironment", ["d1", null]],
     ["promote", ["d1", "d2"]],
@@ -75,11 +78,12 @@ describe("arguments", () => {
     expect(parseArguments("options", [ID])).toEqual([ID, undefined]);
     expect(parseArguments("options", [ID, undefined])).toEqual([ID, undefined]);
     expect(parseArguments("forget", [ID])).toEqual([ID, undefined]);
-    expect(parseArguments("create", ["aws"])).toEqual(["aws", undefined, undefined, undefined, undefined]);
+    expect(parseArguments("create", ["aws"])).toEqual(["aws", undefined, undefined, undefined, undefined, undefined]);
   });
 
   it.each<[string, CallName, unknown[]]>([
     ["an unknown target", "create", ["azure"]],
+    ["a backup outside its folder", "saveBackup", ["../deployments"]],
     ["a source with more in it", "create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", path: "/etc" }]],
     ["an unknown answer about the use", "create", ["aws", "tracker", undefined, undefined, { people: "nobody", agents: "none", loss: "trial", files: "few", has: "none" }]],
     ["a path as a product", "create", ["aws", "../wiki"]],

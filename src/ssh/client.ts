@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import ssh2 from "ssh2";
 import type { Client as SshClient, ClientChannel, KexAlgorithm } from "ssh2";
-import { DeployError, type ExecResult, type Ssh, type SshTarget } from "../shared/internal";
+import { DeployError, type ExecOptions, type ExecResult, type Ssh, type SshTarget } from "../shared/internal";
 import type { UserError } from "../shared/contract";
 
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -20,10 +20,7 @@ export class SshError extends DeployError {
   }
 }
 
-export interface ExecOptions {
-  timeoutMs?: number;
-  signal?: AbortSignal;
-}
+export type { ExecOptions };
 export type Exec = (command: string, options?: ExecOptions) => Promise<ExecResult>;
 
 /** The way OpenSSH prints a host key: SHA256 of the key blob, base64 without padding. */
@@ -170,7 +167,7 @@ function tail(): { add(chunk: Buffer): void; text(): string } {
   };
 }
 
-function run(client: SshClient, command: string, { timeoutMs = COMMAND_TIMEOUT_MS, signal }: ExecOptions): Promise<ExecResult> {
+function run(client: SshClient, command: string, { timeoutMs = COMMAND_TIMEOUT_MS, signal, input, output }: ExecOptions): Promise<ExecResult> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const stdout = tail();
@@ -194,7 +191,17 @@ function run(client: SshClient, command: string, { timeoutMs = COMMAND_TIMEOUT_M
 
     const attach = (error: Error | undefined, channel: ClientChannel): void => {
       if (error) return fail(connectionLost(error.message));
-      channel.on("data", stdout.add);
+      if (output) {
+        // Without an end, a command that waits for room would never learn that there will be none.
+        output.once("error", fail);
+        channel.pipe(output);
+      } else channel.on("data", stdout.add);
+      if (input) {
+        input.once("error", fail);
+        // A command that stopped early says why in its exit code.
+        channel.on("error", () => input.unpipe(channel));
+        input.pipe(channel);
+      }
       channel.stderr.on("data", stderr.add);
       channel.on("exit", (status: number | null) => { code = status; });
       channel.on("close", () => {

@@ -134,6 +134,20 @@ async function chooseFile(purpose: "gcp-key" | "ssh-key"): Promise<string | null
   return picked.canceled ? null : picked.filePaths[0] ?? null;
 }
 
+const BACKUP_FILES: Electron.FileFilter[] = [{ name: "Backup", extensions: ["gz"] }];
+
+async function placeForBackup(name: string): Promise<string | null> {
+  const options: Electron.SaveDialogOptions = { title: "Save a copy of the backup", defaultPath: join(app.getPath("downloads"), name), filters: BACKUP_FILES };
+  const place = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options));
+  return place.canceled ? null : place.filePath || null;
+}
+
+async function chooseBackup(): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = { title: "Choose a backup file", properties: ["openFile"], filters: BACKUP_FILES };
+  const picked = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
+  return picked.canceled ? null : picked.filePaths[0] ?? null;
+}
+
 function startManager(): Manager {
   const resources = app.isPackaged ? process.resourcesPath : null;
   return buildManager({
@@ -145,6 +159,8 @@ function startManager(): Manager {
     fetchFn: (input, init) => net.fetch(input as string, init),
     awsProfiles: listAwsProfiles,
     picker: createPicker(chooseFile),
+    placeForBackup,
+    chooseBackup,
     version: app.getVersion(),
     platform: process.platform as AppInfo["platform"],
     openExternal: (url) => shell.openExternal(url),

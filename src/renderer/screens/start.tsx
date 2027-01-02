@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ENVIRONMENT_NAMES, ENVIRONMENTS, type DeployerApi, type DeploymentView, type Environment, type FieldErrors, type ProductId, type ProductInfo, type SourceInput, type SourceView, type TargetId, type Usage } from "../../shared/contract";
+import { ENVIRONMENT_NAMES, ENVIRONMENTS, type BackupView, type DeployerApi, type DeploymentView, type Environment, type FieldErrors, type ProductId, type ProductInfo, type SourceInput, type SourceView, type TargetId, type Usage } from "../../shared/contract";
 import { nameWhat, TARGETS } from "../steps";
 import { Button, Help, LinkButton, Page, Panel, RadioCards, SelectField, useFocusInvalid, type PageAction, type Runner } from "../ui";
 import { suggestTarget } from "../../shared/suggest";
+import { when } from "./people";
 import { SuggestionPanel } from "./usage";
 import { AddHere, CheckForUpdates, LastCheck, shortRepository, SourceFields, type Offer } from "./source";
 
@@ -56,7 +57,7 @@ export function statusOf(view: DeploymentView): { text: string; tone: "good" | "
     case "draft": return { text: "Not deployed yet", tone: "idle" };
     case "planning": return { text: "Checking the plan", tone: "busy" };
     case "review": return { text: "Waiting for your review", tone: "idle" };
-    case "applying": return { text: view.turning === "off" ? "Turning off" : view.turning === "on" ? "Turning on" : "Deploying", tone: "busy" };
+    case "applying": return { text: view.turning === "off" ? "Turning off" : view.turning === "on" ? "Turning on" : view.turning === "backup" ? "Backing up" : "Deploying", tone: "busy" };
     case "finishing": return { text: "Finishing", tone: "busy" };
     case "ready": return { text: "Ready", tone: "good" };
     case "off": return view.off === "partly" ? { text: "Only partly turned off", tone: "bad" } : { text: "Turned off", tone: "idle" };
@@ -158,18 +159,20 @@ export interface FirstChoices {
   source: SourceInput | "common" | undefined;
 }
 
-export function Where({ runner, product, initial, environment: before = null, common, own = null, usage = null, onUsage, back, onChoose }: {
+export function Where({ runner, product, initial, environment: before = null, common, own = null, usage = null, onUsage, backup = null, back, onChoose }: {
   runner: Runner; product: ProductInfo; initial: TargetId; environment?: Environment | null; back?: PageAction;
   /** Where the product comes from, and where this deployment does when that was chosen before. */
   common: SourceView | null; own?: SourceView | null;
   /** What the user said about the use of the product, and the way back to those questions. */
   usage?: Usage | null; onUsage?: () => void;
+  /** Its settings and its data go there. */
+  backup?: BackupView | null;
   /** Resolves with the fields that are wrong. */
   onChoose: (choices: FirstChoices) => Promise<FieldErrors>;
 }) {
-  const [follows, setFollows] = useState<"common" | "own">(own ? "own" : "common");
-  const [repository, setRepository] = useState((own ?? common)?.repository ?? "");
-  const [branch, setBranch] = useState((own ?? common)?.branch ?? "");
+  const [follows, setFollows] = useState<"common" | "own">(own || (backup && common && !(backup.repository.toLowerCase() === common.repository.toLowerCase() && backup.branch === common.branch)) ? "own" : "common");
+  const [repository, setRepository] = useState((backup ?? own ?? common)?.repository ?? "");
+  const [branch, setBranch] = useState((backup ?? own ?? common)?.branch ?? "");
   const [token, setToken] = useState<string | undefined>(undefined);
   const [errors, setErrors] = useState<FieldErrors>({});
   useFocusInvalid(errors);
@@ -186,8 +189,8 @@ export function Where({ runner, product, initial, environment: before = null, co
   };
   return (
     <Page
-      title={`Where should ${nameWhat(product).name} run?`}
-      lead={product.id === "deployer"
+      title={backup ? `Where should ${backup.domain} run now?` : `Where should ${nameWhat(product).name} run?`}
+      lead={backup ? `It starts with the settings and the data of the backup from ${when(backup.createdAt)}.` : product.id === "deployer"
         ? "It gets a server of its own, with its own address. It can then deploy to any of these places."
         : "You can't move a deployment later, but you can set up another one."}
       error={runner.error} back={back}
@@ -200,7 +203,7 @@ export function Where({ runner, product, initial, environment: before = null, co
           value: id,
           title: TARGETS[id].name,
           text: <>{TARGETS[id].line} <span className="suits">{TARGETS[id].suits}</span></>,
-          badge: usage ? (id === suggestTarget(usage) ? "Suggested" : undefined) : id === "digitalocean" ? "Simplest" : undefined,
+          badge: backup ? (id === backup.target ? "As before" : undefined) : usage ? (id === suggestTarget(usage) ? "Suggested" : undefined) : id === "digitalocean" ? "Simplest" : undefined,
         }))}
       />
       <Help question="Which one should I choose?">
