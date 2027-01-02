@@ -26,9 +26,9 @@ interface Entry extends Backup {
   sealed?: { key: string; iv: string; tag: string };
 }
 
-/** What of a deployment is not in its data folder, and has to be copied from where it is. What is the user's own stays there. */
+/** What of a deployment is not in its data folder, and has to be copied from where it is. What is the user's own stays there. Tables in DynamoDB can't be copied: canBackUp() is false for them. */
 export const outsideOf = ({ database, storage }: DeploymentSettings): Pick<BackupContents, "database" | "files"> => ({
-  database: database === null || database.kind === "own" ? null : database.kind === "managed" ? "postgres" : database.engine,
+  database: database === null || database.kind === "own" || database.kind === "dynamodb" ? null : database.kind === "managed" ? "postgres" : database.engine,
   files: storage?.kind === "managed",
 });
 
@@ -56,7 +56,7 @@ function readContents(json: string): BackupContents {
       database: given.database === null ? null : DATABASE_ENGINES.find((engine) => engine === given.database) ?? bad("database"), files: given.files === true,
     };
     const { database, files } = outsideOf(settings);
-    if (database !== contents.database || files !== contents.files) bad("places");
+    if (database !== contents.database || files !== contents.files || settings.database?.kind === "dynamodb") bad("places");
     return contents;
   } catch (error) {
     throw error instanceof DeployError ? error : damaged("backup.json");

@@ -137,9 +137,9 @@ export const canSetProject = ({ record: { target }, taggable, pending }: Runtime
 export const canTurnOff = ({ target, product, applied, removing, move, restore }: DeploymentRecord): boolean =>
   target !== "server" && applied && !removing && move === null && restore === null && !(product === DEPLOYER.id && target === "digitalocean");
 
-/** Not for a Deployer: its data holds the keys to everything it manages. */
-export const canBackUp = ({ product, applied, ready, removing, move, off, restore }: DeploymentRecord): boolean =>
-  product !== DEPLOYER.id && applied && ready && !removing && move === null && off === null && restore === null;
+/** Not for a Deployer: its data holds the keys to everything it manages. Nor with DynamoDB, whose tables would be missing from the backup, and be deleted after it. */
+export const canBackUp = ({ product, applied, ready, removing, move, off, restore, settings }: DeploymentRecord): boolean =>
+  product !== DEPLOYER.id && settings.database?.kind !== "dynamodb" && applied && ready && !removing && move === null && off === null && restore === null;
 
 /** It is off, and turning it on makes a new server. */
 export const rebuilds = ({ off, target }: DeploymentRecord): boolean => off === "off" && target === "digitalocean";

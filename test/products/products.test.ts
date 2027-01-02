@@ -78,6 +78,25 @@ describe("data that is not on the server", () => {
     expect(envOf({})).toEqual({});
   });
 
+  it("describes DynamoDB tables, also for a product that knows no other database", () => {
+    const pk = { name: "pk", type: "S" };
+    const dynamodb = (tables: unknown, env: unknown = { T: "{prefix}" }) => parseProduct({ ...TRACKER, database: { dynamodb: { tables, env } } }).database;
+    expect(dynamodb([{ name: "items", key: pk }])).toEqual({ engines: [], env: {}, dynamodb: { tables: [{ name: "items", key: pk, indexes: [] }], env: { T: "{prefix}" } } });
+    expect(infoOf(parseProduct({ ...TRACKER, database: { dynamodb: { tables: [{ name: "items", key: pk }], env: { T: "{prefix}" } } } })).database).toEqual({ engines: [], dynamodb: true });
+    expect(() => parseProduct({ ...TRACKER, database: { env: { A: "{host}" } } })).toThrow("at least one database");
+    const index = { name: "by-x", key: { name: "x", type: "S" } };
+    for (const [tables, message] of [
+      [[], "at least one table"], [[{ name: "items", key: pk }, { name: "items", key: pk }], "only once"], [[{ name: "a/b", key: pk }], "3 to 100"], [[{ name: "items", key: { name: "pk", type: "text" } }], "S, N or B"],
+      [[{ name: "items", key: pk, sort: pk }], "both parts"], [[{ name: "items", key: pk, indexes: [{ name: "by-pk", key: { name: "pk", type: "N" } }] }], "two types"], [[{ name: "items", key: pk, indexes: [index, index] }], "same name"],
+    ] as const) expect(() => dynamodb(tables)).toThrow(message);
+    expect(() => dynamodb([{ name: "items", key: pk }], {})).toThrow("database.dynamodb.env");
+    expect(() => dynamodb([{ name: "items", key: pk }], { T: "{host}" })).toThrow("{host}");
+    expect(() => dynamodb([{ name: "items", key: pk }], { OWNER_EMAIL: "{prefix}" })).toThrow("two places");
+    // Only one of them is set at a time.
+    const both = { engines: ["postgres"], env: { DB: "{url}" }, dynamodb: { tables: [{ name: "items", key: pk }], env: { DB: "{prefix}" } } };
+    expect(parseProduct({ ...TRACKER, database: both }).database?.dynamodb?.env).toEqual({ DB: "{prefix}" });
+  });
+
   it("puts the bucket in the path, except at Amazon", () => {
     expect(storageValues(storage, "s").pathStyle).toBe("true");
     expect(storageValues({ ...storage, endpoint: "https://s3.eu-west-1.amazonaws.com" }, "s").pathStyle).toBe("false");

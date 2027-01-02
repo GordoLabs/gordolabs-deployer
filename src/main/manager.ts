@@ -1350,6 +1350,7 @@ export function createManager(deps: ManagerDeps): Manager {
   function lostData({ record }: Entry, product: Product): FieldErrors {
     if (!record.everApplied) return {};
     const lost = ([["database", "a database outside its server"], ["storage", "file storage outside its server"]] as const).filter(([key]) => record.settings[key] !== null && !product[key]);
+    if (record.settings.database?.kind === "dynamodb" && product.database && !product.database.dynamodb) return { database: `This version of ${product.name} can't use DynamoDB, and this deployment has its data there.` };
     return Object.fromEntries(lost.map(([key, what]) => [key, `This version of ${product.name} can't use ${what}, and this deployment has its data there.`]));
   }
 
@@ -2402,6 +2403,7 @@ export function createManager(deps: ManagerDeps): Manager {
     backUp: (id, deleteDomain) => start(id, async (rt) => {
       mayChange(rt);
       if (rt.record.product === DEPLOYER.id) throw refuse("A Deployer can't be backed up from here.", "A copy of it would hold the keys to everything it manages.");
+      if (rt.record.settings.database?.kind === "dynamodb") throw refuse("A deployment with DynamoDB can't be backed up from here.", "The app can't copy its tables, so they would be missing from the backup. Make a backup of them in the DynamoDB console instead.");
       if (!canBackUp(rt.record) || !(rt.stage === "ready" || (rt.stage === "failed" && isSound(rt)))) throw refuse("This deployment can't be backed up right now.", "Its site has to be up. Finish or leave what is going on first, then try again.");
       if (deleteDomain !== undefined) mayDestroy(rt, deleteDomain);
       await needCredentials(rt);

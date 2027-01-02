@@ -821,6 +821,17 @@ describe("after the deployment", () => {
     expect(called(api, "turnOn")).toEqual([["d1"]]);
   });
 
+  it("says that DynamoDB tables still cost money while a deployment is off", async () => {
+    const view = preview("ready");
+    await openView({ ...view, target: "aws", canBackUp: false, settings: { ...view.settings, database: { kind: "dynamodb" } } });
+    await press("Turn off…");
+    const dialog = await screen.findByRole("dialog", { name: "Turn off docs.example.com?" });
+    expect(dialog.textContent).toContain("What is stored in the DynamoDB tables, and their backups");
+    // A backup would lack the tables, and the deletion after it would take them.
+    expect(screen.queryByRole("button", { name: /^Back up/ })).toBeNull();
+    expect(document.body.textContent).toContain("it can't copy tables from DynamoDB");
+  });
+
   it("offers both directions half-way, and only the connect step where the server is just stopped", async () => {
     const api = await openView(preview("off-partly"));
     await heading("This is only partly turned off");
@@ -1666,6 +1677,34 @@ describe("another product", () => {
     await press("Save");
     await heading("Review your choices");
     expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
+  });
+
+  it("offers DynamoDB at AWS only", async () => {
+    const api = await openView(library({ target: "aws" }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    await user.click(screen.getByRole("radio", { name: "Amazon DynamoDB" }));
+    expect(screen.getByText("Your AWS user needs more permissions").parentElement!.textContent).toContain("AmazonDynamoDBFullAccess and IAMFullAccess");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect((called(api, "saveSettings").at(-1)![1] as SettingsInput).database).toEqual({ kind: "dynamodb" });
+    cleanup();
+    await openView(library());
+    await heading("Review your choices");
+    await press("Edit database");
+    expect(screen.queryByRole("radio", { name: "Amazon DynamoDB" })).toBeNull();
+  });
+
+  it("offers only what a product for DynamoDB can use", async () => {
+    await openView(library({ target: "aws", about: { ...infoOf(LIBRARY), database: { engines: [], dynamodb: true } } }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect(screen.queryByRole("radio", { name: "A database of your own" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "On a data server of its own" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Amazon DynamoDB" })).toBeTruthy();
   });
 
   it("puts the database on a server of its own", async () => {

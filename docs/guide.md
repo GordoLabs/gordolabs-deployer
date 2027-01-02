@@ -147,6 +147,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 | **On the data server of another product** | A database of its own there, next to the one of that product | Not offered |
 | **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
 | **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
+| **Amazon DynamoDB, for a server at AWS** | Tables that the app makes, for products that work with them. None in the list does yet | Not offered |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
 
 - **Choose before you deploy.** The app does not move data, so the place can't be changed afterwards. To move, set up a new deployment and
@@ -164,7 +165,9 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
   nothing else. The app makes up the passwords. They are in its records and on the server.
 - **Backups.** DigitalOcean and Amazon RDS back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
   deployment's page in the [documentation](#documentation-for-your-team) says where each part is and how to back it up.
-- **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, and `AmazonS3FullAccess`
+- **DynamoDB has no size to choose.** You pay for each read and write, for what is stored and for its backups. AWS can bring back any second of
+  the last 35 days, into a new table. Deleting the deployment deletes the tables.
+- **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, `AmazonDynamoDBFullAccess` and `IAMFullAccess` for DynamoDB, and `AmazonS3FullAccess`
   and `IAMFullAccess` for the bucket, to the user the app connects with. The free plan of an AWS account does not allow a database with these backups.
 - **A database of your own** has to let the server in. Create an empty database, and a user that may create tables in it. The server's address is
   only known once it exists, so the first installation may fail until you let it in: then choose **Try again**. A server at DigitalOcean connects from
@@ -286,6 +289,7 @@ copy of the data is still the one on the disk. To pay nothing at all, [back it u
   backups cost money. AWS starts such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
   account. Turning it on can take 15 minutes or more. DigitalOcean can't pause a managed database, so that one **keeps its full price**.
 - **A data server that other products use** keeps its deployment on: you can't turn that one off while they have their databases there. A product that only uses it can be turned off.
+- **DynamoDB tables** and the key to them stay as they are. What is stored and its backups still cost money. Reads and writes stop with the server.
 - **Files in a bucket** stay there and cost what they did. A database or storage of your own is not touched.
 - **Small servers at DigitalOcean** save little, because the disk and the address cost at least $6 a month. The app shows the sum before you confirm.
 - **While it is off**, you can't update it, move it or change who can connect. At DigitalOcean you can change its settings, such as the size: you then see the plan before the new server is made.
@@ -326,6 +330,7 @@ data on it. Everyone signs in as before. On another computer, or in a Deployer s
 - **Your own server.** Deleting the deployment leaves the data on the server, as always.
 - **If putting the data back fails,** the backup is unchanged: choose **Try again**. Until the data is there, you can't delete that backup.
 - **No backup is made by itself,** and old ones stay until you delete them. For regular ones, use snapshots at your provider.
+- **Not offered with DynamoDB.** The app can't copy tables from there, so they would be missing from the backup. Use the [backups of AWS](#keeping-the-data-somewhere-else) for them.
 - **Not offered** for a deployment that is off (turn it on first), and for a Deployer server, whose data opens every server it manages. See [Protect it](#protect-it) for that one.
 
 ### Where it keeps its records

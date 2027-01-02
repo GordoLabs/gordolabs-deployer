@@ -174,7 +174,8 @@ export const TRACKER = parseProduct({
 export const LIBRARY = parseProduct({
   format: 1, id: "library", name: "Example Library", summary: "Keeps what people upload.", data: "Your uploads", exampleDomain: "library.example.com", health: "/healthz",
   install: { compose: "compose.yaml", service: "web", port: 8080 },
-  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" } },
+  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" },
+    dynamodb: { tables: [{ name: "items", key: { name: "id", type: "S" }, sort: { name: "at", type: "N" }, expires: "until", indexes: [{ name: "by-owner", key: { name: "owner", type: "S" } }] }], env: { DYNAMODB_PREFIX: "{prefix}", DYNAMODB_KEY: "{accessKeyId}", DYNAMODB_SECRET: "{secretAccessKey}" } } },
   storage: { purpose: "Pictures and attachments that people upload.", env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
 });
 const INFO = new Map([DRAFTMESH, DEPLOYER, TRACKER, LIBRARY].map((product) => [product.id, infoOf(product)]));
@@ -193,7 +194,7 @@ const BLANK: DeploymentSettings = {
 export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
   return {
     id: "d1", environment: null, usage: null, product: "draftmesh", about: INFO.get(change.product ?? "draftmesh")!, answered: [], target: "digitalocean", stage: "draft", createdAt: "2026-01-15T10:00:00.000Z",
-    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
+    settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer" && change.settings?.database?.kind !== "dynamodb", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
     canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",

@@ -52,6 +52,11 @@ it.each([["as it is in the app", null], ["encrypted on a server", box()]] as con
   expect(() => again.open(made.id)).toThrow("not here any more");
 });
 
+it("takes no backup without the tables that its deployment had in DynamoDB", async () => {
+  const backups = createBackups({ dir: join(dir, "kept"), box: null });
+  await expect(add(backups, archive(contents({ target: "aws", settings: input({ database: { kind: "dynamodb" } }) })))).rejects.toThrow("not a whole backup");
+});
+
 it("notices when an encrypted backup was changed", async () => {
   const place = join(dir, "kept");
   const backups = createBackups({ dir: place, box: box() });

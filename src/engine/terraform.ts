@@ -411,7 +411,7 @@ export function createTerraform(opts: {
         const changes: PlannedChange[] = [];
         for (const { address, type, change } of await readPlan(run)) {
           const action = plannedAction(change.actions);
-          if (run.inUse && DATA_SERVICES.has(address) && change.actions.includes("delete")) {
+          if (run.inUse && (DATA_SERVICES.has(address) || address.startsWith("aws_dynamodb_table.this[")) && change.actions.includes("delete")) {
             throw new DeployError({
               title: `This change would delete the ${type.includes("s3") ? "storage that holds your files" : "database that holds your data"}, so it was stopped.`,
               hint: "Nothing was changed. Put the settings back as they were, and plan again. To keep the data somewhere else, set up a new deployment.",

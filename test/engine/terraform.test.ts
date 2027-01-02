@@ -131,7 +131,7 @@ describe.skipIf(!unix)("running terraform", () => {
     expect(calls().some((c) => c.args[0] === "apply")).toBe(false);
   });
 
-  it.each(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]", "aws_ebs_volume.data_server[0]"])("refuses a plan that removes %s once it is in use", async (address) => {
+  it.each(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]", "aws_ebs_volume.data_server[0]", 'aws_dynamodb_table.this["items"]'])("refuses a plan that removes %s once it is in use", async (address) => {
     const t = setup({ show: shown([address, ["delete", "create"]]) });
     expect(await t.terraform.plan(t.run, t.onEvent)).toHaveLength(1);
     expect((await failure(t.terraform.plan({ ...t.run, inUse: true }, t.onEvent))).user.title).toMatch(/would delete the (storage that holds your files|database that holds your data)/);

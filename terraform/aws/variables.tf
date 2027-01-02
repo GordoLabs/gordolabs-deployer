@@ -65,6 +65,25 @@ variable "storage" {
   default = null
 }
 
+variable "dynamodb" {
+  description = "DynamoDB tables to make for the product: what they are like, and the product's settings for them, with placeholders such as {prefix}. Types of keys are S, N or B, as at AWS. Null makes none."
+  type = object({
+    env = map(string)
+    tables = list(object({
+      name    = string
+      key     = object({ name = string, type = string })
+      sort    = optional(object({ name = string, type = string }))
+      expires = optional(string)
+      indexes = optional(list(object({
+        name = string
+        key  = object({ name = string, type = string })
+        sort = optional(object({ name = string, type = string }))
+      })), [])
+    }))
+  })
+  default = null
+}
+
 variable "data_server" {
   description = "A second server to make for the product's database, which only the product's server reaches: postgres, mysql or mongodb, the size of the machine and of its data disk in GB, and the product's settings for it, with placeholders such as {host}. Null makes none."
   type = object({

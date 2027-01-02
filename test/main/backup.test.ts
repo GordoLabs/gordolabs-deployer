@@ -119,7 +119,7 @@ it("starts the product again when the deletion can't begin", async () => {
 });
 
 it.each<[string, Partial<DeploymentRecord>]>([
-  ["a Deployer", { product: "deployer" }], ["one that is off", { off: "off", ready: false }], ["one that is not finished", { ready: false }], ["one that was never deployed", { hasResources: false, applied: false, ready: false }],
+  ["a Deployer", { product: "deployer" }], ["one that is off", { off: "off", ready: false }], ["one whose tables it can't copy", { target: "aws", settings: input({ database: { kind: "dynamodb" } }) }], ["one that is not finished", { ready: false }], ["one that was never deployed", { hasResources: false, applied: false, ready: false }],
 ])("does not back up %s", async (_what, over) => {
   const t = setup([record(over)]);
   await t.manager.list();

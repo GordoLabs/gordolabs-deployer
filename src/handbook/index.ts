@@ -88,6 +88,9 @@ function elsewhere({ target, settings: { name, database, storage }, share, share
     ...(database?.kind === "managed" ? [{
       what: "database" as const, name: MANAGED_DATABASE[target] ?? "", where: `${MANAGED_DATABASE[target]}, size ${code(database.size)}`,
       backup: `**The database** is backed up by the provider every day, and the backups are kept for 7 days. To keep one for longer, take a snapshot or export it. A restore makes a new database, while the Deployer goes on using the one it made. So copy the data over from there, with \`pg_dump\` and \`pg_restore\`. [The provider's own steps](${link}).`,
+    }] : database?.kind === "dynamodb" ? [{
+      what: "database" as const, name: "Amazon DynamoDB", where: `Amazon DynamoDB, in tables whose names start with ${code(`${name}-`)}`,
+      backup: "**The tables** can be brought back as they were at any second of the last 35 days. That makes new tables, while the Deployer goes on using the ones it made, so copy the data over from there. To keep a copy for longer, make a backup in the DynamoDB console. [The provider's own steps](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Point-in-time-recovery.html).",
     }] : database?.kind === "machine" ? [{
       what: "database" as const, name: `${ENGINES[database.engine].name}, server ${name}-db`,
       where: `${ENGINES[database.engine].name} on a server of its own, ${code(`${name}-db`)}, size ${code(database.size)}, with a data disk of ${database.diskGb} GB. ${others.length > 0 ? `It also holds the databases of ${others.join(", ")}. Only the servers of these products can connect to it` : "Only the product's server can connect to it"}`,

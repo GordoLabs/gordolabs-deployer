@@ -608,6 +608,7 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
           <div>
             <h2>Backups</h2>
             {view.canBackUp && <p>{last ? `The last backup is from ${when(last.createdAt)}.` : "You can copy all of its data into one file now."} You can also delete the deployment after that, to pay nothing for it, and deploy it again from the backup later.</p>}
+            {view.settings.database?.kind === "dynamodb" && <p>The app can't make a backup of this deployment, because it can't copy tables from DynamoDB. AWS can bring the tables back as they were at any second of the last 35 days.</p>}
             <p>{view.canBackUp && "No backup is made by itself. "}{view.target === "server" ? `${view.canBackUp ? "For regular ones, include" : "Nothing is backed up until you arrange it. Include"} the folder ${view.about.dataFolder} in your server's backups.` : view.canBackUp ? REGULARLY[view.target] : BACKUPS[view.target]}</p>
           </div>
           {view.canBackUp && (
@@ -662,6 +663,7 @@ function StillCosts({ view }: { view: DeploymentView }) {
         : target === "gcp" ? "The address, which costs more while the server is off" : "The address"}</li>
       {database?.kind === "managed" && target === "digitalocean" && <li><b>The managed database, at its full price.</b> DigitalOcean has no way to pause it.</li>}
       {database?.kind === "managed" && target === "aws" && <li>The database's storage and backups, but not the database itself</li>}
+      {database?.kind === "dynamodb" && <li>What is stored in the DynamoDB tables, and their backups</li>}
       {database?.kind === "shared" && <li>The data server of {view.dataServer}, which holds its database and stays on</li>}
       {storage?.kind === "managed" && <li>The files in the storage</li>}
       {total !== null && <li>Together this is about <b>{usd(total)} a month</b>, at the prices {name} had in January 2027</li>}
@@ -756,7 +758,7 @@ export function Off({ runner, view, onTurnOn, onTurnOff, onChange, onConnect, on
 export function DeleteDialog({ api, runner, view, onBackUp, onClose }: Props & { onBackUp: () => void; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const { domain, dnsZone, database, storage } = view.settings;
-  const made = [database?.kind === "managed" && "database", database?.kind === "machine" && "data server", storage?.kind === "managed" && "files"].filter(Boolean).join(" and the ");
+  const made = [database?.kind === "managed" && "database", database?.kind === "machine" && "data server", database?.kind === "dynamodb" && "tables", storage?.kind === "managed" && "files"].filter(Boolean).join(" and the ");
   const kept = database?.kind === "managed" || database?.kind === "machine";
   const own = [database?.kind === "own" && "database", storage?.kind === "own" && "files"].filter(Boolean).join(" and the ");
   const [here, away] = [true, false].map((at) => view.sharesData.filter((u) => u.here === at).map((u) => u.name)) as [string[], string[]];
@@ -776,7 +778,7 @@ export function DeleteDialog({ api, runner, view, onBackUp, onClose }: Props & {
           <p><b>The server and {view.product === "draftmesh" ? "every document" : "everything"} on it are lost for good.</b> This can't be undone. Export or back up anything you want to keep first.</p>
         )}
         {view.canBackUp && here.length === 0 && <p><Button kind="link" onClick={onBackUp} disabled={runner.busy !== null}>Back up first, then delete…</Button></p>}
-        {made && <p>The app also deletes the <b>{made}</b> that it made in your account, with everything in {storage?.kind === "managed" ? "them" : "it"}.</p>}
+        {made && <p>The app also deletes the <b>{made}</b> that it made in your account, with everything in {storage?.kind === "managed" || database?.kind === "dynamodb" ? "them" : "it"}.</p>}
         {own && <p>The {own} at the place of your own stay{storage?.kind === "own" ? "" : "s"} there, and the app does not touch {storage?.kind === "own" ? "them" : "it"}.</p>}
         {database?.kind === "shared" && <p><b>Its database stays on the data server of {view.dataServer}</b>, until you delete that one. The app doesn't use it again.</p>}
         {here.length > 0 && <Panel tone="note" title="Other products use this data server"><p>{here.join(", ")} {here.length > 1 ? "have their databases" : "has its database"} there. Delete {here.length > 1 ? "them" : "it"} first.</p></Panel>}

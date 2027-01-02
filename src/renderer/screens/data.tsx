@@ -11,7 +11,7 @@ import type { SettingsProps } from "./settings";
 type OwnDatabase = Extract<DatabaseSettings, { kind: "own" }>;
 type OwnStorage = Extract<StorageSettings, { kind: "own" }>;
 type Machine = Extract<DatabaseSettings, { kind: "machine" }>;
-type Place = "here" | "machine" | "shared" | "managed" | "own";
+type Place = "here" | "dynamodb" | "machine" | "shared" | "managed" | "own";
 
 const trimDatabase = (database: DatabaseSettings | null): DatabaseSettings | null =>
   database?.kind === "own" ? { ...database, host: database.host.trim(), name: database.name.trim(), username: database.username.trim() } : database;
@@ -34,7 +34,7 @@ const ownText = (view: DeploymentView, what: string) => `You already have ${what
 function DatabaseChoice(props: SettingsProps) {
   const { api, runner, view, form, edit, options, errors } = props;
   const { database } = form;
-  const { engines } = view.about.database!;
+  const { engines, dynamodb } = view.about.database!;
   const { name, Name } = whatOf(view);
   const managed = engines.includes("postgres") ? MANAGED_DATABASE[view.target] : null;
   const sizes = options.value?.databases ?? [];
@@ -45,12 +45,12 @@ function DatabaseChoice(props: SettingsProps) {
   const saved = view.settings.database;
   const [own, setOwn] = useState<OwnDatabase>(
     database?.kind === "own" ? database : saved?.kind === "own" ? saved
-      : { kind: "own", engine: engines[0]!, host: "", port: ENGINES[engines[0]!].port, name: "", username: "", tls: true },
+      : { kind: "own", engine: engines[0] ?? "postgres", host: "", port: ENGINES[engines[0] ?? "postgres"].port, name: "", username: "", tls: true },
   );
   const machineSizes = usableSizes(options.value?.sizes ?? [], { kind: "release" }, 2);
   const [machine, setMachine] = useState<Machine>(
     database?.kind === "machine" ? database : saved?.kind === "machine" ? saved
-      : { kind: "machine", engine: engines[0]!, size: options.value?.defaults.size ?? "", diskGb: DATA_SERVER_DISK_GB },
+      : { kind: "machine", engine: engines[0] ?? "postgres", size: options.value?.defaults.size ?? "", diskGb: DATA_SERVER_DISK_GB },
   );
   const changeMachine = (part: Partial<Machine>) => {
     const next = { ...machine, ...part };
@@ -67,13 +67,16 @@ function DatabaseChoice(props: SettingsProps) {
   };
   const choices: { value: Place; title: string; text: string; badge?: string }[] = [
     { value: "here", title: "On the server", badge: mark("here"), text: `${Name} runs its own database there. Nothing else to set up or pay for.` },
-    ...(hasDataServer(view.target)
+    ...(hasDataServer(view.target) && engines.length > 0
       ? [{ value: "machine" as const, title: "On a data server of its own", badge: mark("machine"), text: `The app creates a second server in your ${TARGETS[view.target].account}, for this database. Other products can use it later. Costs extra every month.` }] : []),
     ...(others.length > 0 || database?.kind === "shared"
       ? [{ value: "shared" as const, title: others.length > 1 ? "On the data server of another product" : `On the data server of ${others[0]?.name ?? view.dataServer}`, text: `${Name} gets a database of its own there, next to the one of the other product. Costs nothing extra.` }] : []),
     ...(managed && (sizes.length > 0 || database?.kind === "managed")
       ? [{ value: "managed" as const, title: managed, badge: mark("managed"), text: `The app creates it in your ${TARGETS[view.target].account}. ${TARGETS[view.target].name} keeps it up to date and makes backups. Costs extra every month.` }] : []),
-    { value: "own", title: "A database of your own", text: ownText(view, engines.length === 1 ? `a ${ENGINES[engines[0]!].name} server` : "a database server") },
+    ...(dynamodb && view.target === "aws"
+      ? [{ value: "dynamodb" as const, title: "Amazon DynamoDB", text: "The app creates the tables in your AWS account. They grow by themselves, and you pay for what is used." }] : []),
+    ...(engines.length > 0
+      ? [{ value: "own" as const, title: "A database of your own", text: ownText(view, engines.length === 1 ? `a ${ENGINES[engines[0]!].name} server` : "a database server") }] : []),
   ];
   return (
     <>
@@ -83,15 +86,16 @@ function DatabaseChoice(props: SettingsProps) {
         onChange={(place) => {
           // A password typed for one place is never sent to another.
           password.set("");
-          edit({ database: place === "here" ? null : place === "own" ? own : place === "shared" ? shared(others[0]!.id) : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: pickSize(sizes, { memoryGb: suggested?.databaseMemoryGb ?? 0 }) ?? "" } });
+          edit({ database: place === "here" ? null : place === "own" ? own : place === "dynamodb" ? { kind: "dynamodb" } : place === "shared" ? shared(others[0]!.id) : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: pickSize(sizes, { memoryGb: suggested?.databaseMemoryGb ?? 0 }) ?? "" } });
         }}
       />
       <Help question="Where should the database be?">
         <p><b>On the server</b> is enough for most teams. The database is on the data disk, and the backup of that disk covers it. Somebody has to make those backups.</p>
-        {hasDataServer(view.target) && <p><b>On a data server of its own:</b> Choose it if the database needs more room or memory than the server of {name} has, or if you want the two kept apart. You run it yourself: somebody has to back up its disk as well.</p>}
-        {hasDataServer(view.target) && <p><b>On the data server of another product:</b> Choose it if you want one place for all databases, to look after and to pay for. No product can read the database of another, but they share the memory and the disk, and are all away when the server is. {others.length === 0 && "You have none that fits yet: give the first product a data server of its own. Then products that you set up later in the same account and region can use it too."}</p>}
+        {hasDataServer(view.target) && engines.length > 0 && <p><b>On a data server of its own:</b> Choose it if the database needs more room or memory than the server of {name} has, or if you want the two kept apart. You run it yourself: somebody has to back up its disk as well.</p>}
+        {hasDataServer(view.target) && engines.length > 0 && <p><b>On the data server of another product:</b> Choose it if you want one place for all databases, to look after and to pay for. No product can read the database of another, but they share the memory and the disk, and are all away when the server is. {others.length === 0 && "You have none that fits yet: give the first product a data server of its own. Then products that you set up later in the same account and region can use it too."}</p>}
         {managed && <p><b>{managed}:</b> Choose it if losing a day of work would hurt. It has daily backups of its own, and goes on working when the server is replaced. It is a second thing on the bill.</p>}
-        <p><b>A database of your own:</b> Choose it if your organization has a database server that somebody looks after. Ask them for an empty database and a user that owns it.</p>
+        {dynamodb && view.target === "aws" && <p><b>Amazon DynamoDB:</b> Choose it if the use goes up and down a lot, or if you want no database server at all. There is no size to choose. AWS can bring back any second of the last 35 days.</p>}
+        {engines.length > 0 && <p><b>A database of your own:</b> Choose it if your organization has a database server that somebody looks after. Ask them for an empty database and a user that owns it.</p>}
         <p><b>This can't be changed after the deployment,</b> because the app does not move the data.</p>
       </Help>
       {database?.kind === "machine" && (
@@ -125,6 +129,12 @@ function DatabaseChoice(props: SettingsProps) {
           )}
           <p>{Name} gets an empty {ENGINES[database.engine].name} database and a password that opens nothing else. The server of {name} joins the private network of the data server.</p>
           <p>The data server belongs to the other product. That one can't be deleted while {name} uses it.</p>
+        </Panel>
+      )}
+      {database?.kind === "dynamodb" && (
+        <Panel title="Amazon DynamoDB">
+          <p>The server gets a key that opens these tables and nothing else. You pay for each read and write, for what is stored, and for the backups.</p>
+          <LinkButton api={api} link="aws-dynamodb-pricing" runner={runner}>See the prices</LinkButton>
         </Panel>
       )}
       {database?.kind === "managed" && (
@@ -235,13 +245,17 @@ function StorageChoice(props: SettingsProps) {
 }
 
 /** What the connect step asks for is enough for the server alone. */
-const AWS_POLICIES = { database: "AmazonRDSFullAccess", storage: "AmazonS3FullAccess and IAMFullAccess" };
+const AWS_POLICIES = { database: ["AmazonRDSFullAccess"], dynamodb: ["AmazonDynamoDBFullAccess", "IAMFullAccess"], storage: ["AmazonS3FullAccess", "IAMFullAccess"] };
 
 export function Data(props: SettingsProps) {
   const { runner, view, form, options, saveLabel, back, onSave } = props;
   const { database, storage } = view.about;
   const waits = view.target !== "server" && !options.value;
-  const needs = [form.database?.kind === "managed" && AWS_POLICIES.database, form.storage?.kind === "managed" && AWS_POLICIES.storage].filter(Boolean).join(", ");
+  const policies = [
+    ...(form.database?.kind === "managed" ? AWS_POLICIES.database : form.database?.kind === "dynamodb" ? AWS_POLICIES.dynamodb : []), ...(form.storage?.kind === "managed" ? AWS_POLICIES.storage : []),
+  ];
+  // The one that both need comes last, and once.
+  const needs = policies.filter((p, i) => policies.lastIndexOf(p) === i).join(", ").replace(/, ([^,]+)$/, " and $1");
   return (
     <Page
       title={`Choose where the ${[database && "database", storage && "files"].filter(Boolean).join(" and the ")} ${storage ? "are" : "is"}`} back={back}
