@@ -25,6 +25,7 @@ import type { ServerKey } from "./key";
 import { answerMcp } from "./mcp";
 import type { Moves } from "./moves";
 import { mayDeploy, type People } from "./people";
+import { CI, type Pipelines } from "./pipelines";
 import { unattended } from "./session-limits";
 import type { Updater } from "./updates";
 import type { Uploads } from "./uploads";
@@ -45,7 +46,7 @@ const LINK_MS = 60_000;
 const NOT_HERE: ReadonlySet<CallName> = new Set(["copyText", "openLink", "pickFile", "revealFolder", "moveTo", "checkMove", "takeBack", "saveBackup", "addBackup"]);
 /** These only look. The rest goes to the activity log. */
 const LOOKS: ReadonlySet<string> = new Set([
-  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "backups", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals", "aiTools",
+  "appInfo", "list", "products", "listedProducts", "source", "checkSource", "awsProfiles", "options", "detectDns", "dnsZones", "savedKeys", "backups", "openSite", "me", "people", "activity", "security", "updates", "checkUpdates", "arrivals", "aiTools", "autoUpdates",
   // The sign-in is written down once it worked.
   "draftmesh", "draftmeshWorkspaces", "openDraftmesh", "connectDraftmesh",
 ]);
@@ -74,6 +75,7 @@ export interface FrontOptions {
   updater: Updater;
   moves: Moves;
   apps: Apps;
+  pipelines: Pipelines;
   key: Pick<ServerKey, "apart" | "copied" | "copy" | "confirm">;
   activity: ActivityLog;
   assetsDir: string;
@@ -115,7 +117,7 @@ export const fromUnknownProxy = (req: Pick<IncomingMessage, "socket" | "headers"
 };
 
 export function createFront(opts: FrontOptions): Front {
-  const { calls, backups, provider, people, uploads, updater, moves, apps, key, activity, log, now } = opts;
+  const { calls, backups, provider, people, uploads, updater, moves, apps, pipelines, key, activity, log, now } = opts;
   const inNetwork = opts.allowedNetworks.length > 0 ? networkCheck(opts.allowedNetworks) : () => true;
   const listeners = new Set<{ res: ServerResponse; who: AuthenticatedMember; timer: NodeJS.Timeout }>();
   const links = new Map<string, { url: string; memberId: string; until: number }>();
@@ -187,7 +189,9 @@ export function createFront(opts: FrontOptions): Front {
       return sendJson(req, res, 404, { error: "not_found" });
     }
     // Everyone signed in may ask who they are, to be told that they have to wait.
-    const who = kind === "admin" && name === "me" ? await unattended(() => provider.authenticate(req)) : await deployer(req, res);
+    const who = kind === "admin" && name === "me" ? await unattended(() => provider.authenticate(req))
+      // An open page asks this again and again, with nobody at work.
+      : kind === "admin" && name === "autoUpdates" ? await unattended(() => deployer(req, res)) : await deployer(req, res);
     if (!who) {
       req.resume();
       if (!res.headersSent) sendJson(req, res, 401, { error: "signed_out" });
@@ -256,6 +260,9 @@ export function createFront(opts: FrontOptions): Front {
         if (app) activity.add({ who: who.member.email ?? who.member.displayName, action: name, about: `${app.name} (${app.person})`, ok: true });
         return { value: app ? { ok: true, value: null } : { ok: false, error: { title: "This tool is not connected any more.", hint: "Reload the page." } } };
       }
+      case "autoUpdates": return { value: await pipelines.view(id) };
+      case "makeCiKey": return run(names.get(id) ?? null, () => pipelines.make(id, who.member.email ?? who.member.displayName));
+      case "removeCiKey": return run(names.get(id) ?? null, async () => pipelines.remove(id));
       case "people": return run(null, () => people.view());
       case "security": return run(null, async () => ({
         ok: true, value: { ...opts.security, keyApart: key.apart, keyCopied: key.copied(), address: clientAddress(req, opts.trustedProxy), proxyUnknown: fromUnknownProxy(req, opts.trustedProxy) } satisfies Security,
@@ -412,6 +419,19 @@ export function createFront(opts: FrontOptions): Front {
     });
   }
 
+  /** A CI server says that the tests of a new version passed. Its key is good for that alone, and nothing it sends beside the key is read. */
+  function ci(req: IncomingMessage, res: ServerResponse): void {
+    req.resume();
+    if (req.method !== "POST") {
+      res.setHeader("allow", "POST");
+      return sendJson(req, res, 405, { error: "Only POST works here." });
+    }
+    if (pipelines.ask(req.headers.authorization)) return sendJson(req, res, 202, { accepted: true });
+    activity.report({ who: "unknown", action: "askUpdate", about: null, ok: false });
+    res.setHeader("www-authenticate", "Bearer");
+    sendJson(req, res, 401, { error: "This key is not right. An owner can make a new one on the deployment's page." });
+  }
+
   let warned = false;
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = opts.publicOrigin();
@@ -446,6 +466,7 @@ export function createFront(opts: FrontOptions): Front {
       req.resume();
       return plain(res, 403, "Refused");
     }
+    if (pathname === CI && named) return ci(req, res);
     if (apps.owns(method, pathname) && (looks || pathname !== "/oauth/authorize") && named) return oauth(req, res, pathname);
     if (!looks && (method !== "POST" || !originAllowedForPost(req.headers.origin, origin))) {
       req.resume();

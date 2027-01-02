@@ -198,7 +198,8 @@ identity pool in your project, and let the pool use the service account. The ste
 ### Dev, staging and production
 
 Set up the same product once for each server you want, and label each one **Dev**, **Staging** or **Production**. A label
-changes nothing on a server. You can change it on the server's page at any time, and the list shows it.
+changes nothing on a server. You can change it on the server's page at any time, and the list shows it. On a Deployer server, it also decides whether a deployment may
+[update by itself after the tests pass](#update-after-the-tests-pass).
 
 A production server can be updated to exactly what a staging server of the same product runs, with
 **Update to what staging runs** on its page:
@@ -577,6 +578,54 @@ Running the last checks again needs no click: it finishes a deployment that a pe
   [published by Anthropic](https://platform.claude.com/docs/en/api/ip-addresses). Everyone who uses Claude connects from the same ones, so sign-in is then the lock.
 - **An access proxy** that signs people in before they reach the Deployer stops tools as well.
 
+### Update after the tests pass
+
+The server edition can update a deployment as soon as the tests of a new version have passed, without anybody watching for it. Your CI server asks, and
+the Deployer checks for itself. Any CI server works that can send a web request and reports its results to GitHub, such as
+[Woodpecker](#deploying-other-products) or GitHub Actions. The repository has to be on GitHub or GitHub Enterprise.
+
+1. Label the deployment **Dev** or **Staging** if it should update by itself.
+2. On its page, under **Updates after the tests pass**, an owner chooses **Turn on** and then **Make the key**.
+3. Save the key as a secret in the CI server, and let the CI server send it after the tests. Don't offer the secret to pull requests.
+
+For Woodpecker, save the key as the secret `deployer_key`, and add this beside the workflow with your tests, here `test.yaml`:
+
+```yaml
+# .woodpecker/deploy.yaml
+when:
+  - event: push
+    branch: main
+depends_on: [test]
+skip_clone: true
+steps:
+  - name: ask-for-update
+    image: alpine:3
+    environment:
+      DEPLOYER_KEY:
+        from_secret: deployer_key
+    commands:
+      - wget -q -O - --header "Authorization:Bearer $DEPLOYER_KEY" --post-data "" https://deploy.example.com/ci/deploy
+```
+
+What happens then depends on the label:
+
+| Label | After the checks pass |
+|---|---|
+| Dev or Staging | The update is deployed |
+| Production, or none | The plan waits on the deployment's page until somebody chooses **Deploy** |
+
+- **The key can only ask.** The Deployer reads the newest commit of the deployment's branch and its checks from GitHub. It goes on only when at least one check passed, and none
+  failed or is still running. It waits for them for half an hour. So whoever gets the key can't deploy anything that your repository does not already hold.
+- **The branch decides what runs.** Protect it, and require the checks there. Otherwise whoever can push to it can change your dev and staging servers.
+- **Some plans always wait for a person,** also for Dev and Staging: when the update changes or deletes anything but the product's own server, such as a database, a disk or an address
+  record, when it comes from another repository or branch than before, and when it lacks something that the server runs now. The data stays on its disk, as with every update.
+- **It stays out of your way.** Nothing happens while somebody's plan waits, while there are changed settings that nobody has deployed, or while the deployment is turned off.
+- **A label changed later does not count.** A deployment that was Production when the key was made keeps waiting for a person until an owner makes a new key.
+- **A private repository** needs an access token that may read its contents and commit statuses. With a fine-grained token, also allow reading **Actions**. GitHub shows
+  such a token no checks of other GitHub Apps, so the Deployer can't wait for those.
+- **The activity** shows who made a key, each request, and what it led to. **Turn off** ends the key right away, and so does a new one.
+- **Allowed networks count here too:** the CI server has to connect from one of them.
+
 ### Update it
 
 An owner updates a server that the app made in the browser. When a newer version is out, **Update this Deployer** appears on the left. It leads to
@@ -725,7 +774,7 @@ ones that the Deployer can check itself.
 5. **Give it narrow cloud keys.** Use a separate cloud account or project for what it manages, and a key that can do only what the Deployer needs. Then a
    break-in ends there. Replace the keys regularly, and set a budget alert at the provider.
 6. **Watch it from outside.** Send the container's output to your log system. Alert on `"action":"signIn","ok":false` in numbers, on any
-   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `saveBackup`, `setAiTools`, `connectApp`, `disconnectApp`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
+   `"action":"enterCode","ok":false` (somebody has the right password), and on `signInRecovery`, `resetSignIn`, `setAccess`, `invite`, `copyKey`, `saveBackup`, `setAiTools`, `connectApp`, `disconnectApp`, `makeCiKey`, `autoStop`, `makeMoveCode`, `acceptMove` and `destroy`. Turn on your
    cloud provider's own audit log too: whoever takes over this server can change its log, but not that one.
 7. **Protect the machine.** Nothing else should run on it. Limit who can sign in to it, encrypt its disk, and install updates of the system, the container
    and the Deployer soon after they appear.

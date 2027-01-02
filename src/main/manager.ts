@@ -26,7 +26,7 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  AppInfo, BackupView, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
+  AppInfo, BackupView, ConnectOutcome, Credentials, DeploymentSettings, DeploymentView, DnsCredentials, DnsHost, DnsProviderId, DnsZone, Documentation, EmailSettings, Environment, FieldErrors, Finishing, LogLine, PlanReview, ProductId,
   Result, SavedKeys, SettingsInput, SourceInput, SourceView, TargetId, UserError,
 } from "../shared/contract";
 import { ANSWER_FIELD, answerField, DATABASE_PASSWORD, DNS_NAMES, EMAIL_PASSWORD, OLDER_FIELD, STORAGE_SECRET } from "../shared/contract";
@@ -47,7 +47,7 @@ import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
 import { readCode, sealFor, talkKey, type MoveAnswer } from "../move/seal";
 import {
   DeployError, NothingFoundError,
-  type Backup, type BackupContents, type Backups, type Copier, type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type Power, type PowerContext, type ServerOnboarding, type SharedData, type Site,
+  type Backup, type BackupContents, type Backups, type Checks, type Copier, type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type Power, type PowerContext, type ServerOnboarding, type SharedData, type Site,
   type Release, type Shelf, type Source, type SourceStart, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformEvent, type TerraformRun, type WorkosSetup,
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
@@ -59,7 +59,7 @@ import type { Picker } from "./picker";
 import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
-  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
+  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, hasEdits, isBehindProxy, isFirewallOnly, isLimited, isMachine, isPlainUpdate, labeller, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
   type Pending, type Runtime,
 } from "./view";
 
@@ -130,6 +130,14 @@ export interface Manager extends Calls {
   takeBackup(file: Readable): Promise<Result<BackupView>>;
   /** Comes back from a sign-in to DraftMesh, on a server. */
   finishDraftmesh: Draftmesh["finish"];
+  /** Looks for a newer version of this deployment, and whether its checks passed. "current": there is none. */
+  lookForUpdate(id: string): Promise<Result<{ checks: Checks | "current"; commit: string | null }>>;
+  /**
+   * Brings the deployment to this version, whose checks passed, if it is still the newest. Deploys by itself only while the
+   * deployment is labeled `alone`, and only what changes nothing but the product's own server. Otherwise the plan waits for a person.
+   * "later": something else is going on. Answers once the plan is made, or right away when there is none to make.
+   */
+  updateAfterChecks(id: string, commit: string, alone: Environment | null): Promise<Result<{ state: "later" | "current" | "deploying" | "waits"; why: string | null }>>;
   /** Somebody may not use this Deployer any more. */
   revoked(person: string): void;
   /** Resolves when nothing runs for this deployment any more (for tests). */
@@ -2369,6 +2377,83 @@ export function createManager(deps: ManagerDeps): Manager {
       if (!canUpgrade(rt.record, source.latest().commit)) throw refuse("There is no newer release to install.", "This deployment already runs the newest one the app knows.");
       await moveTo(rt, source.release());
     }, planJob),
+
+    async lookForUpdate(id) {
+      let rt: Entry | null = null;
+      try {
+        await loaded;
+        rt = entries.get(id) ?? null;
+        if (!rt) throw refuse("This deployment is no longer in the list.", "Go back to the list and choose another one.");
+        mayChange(rt);
+        const source = await sourceFor(rt);
+        const before = source.latest().commit;
+        await source.check();
+        if (source.latest().commit !== before) for (const other of entries.values()) emit(other);
+        const { commit } = source.latest();
+        if (source.view().problem) return { ok: true, value: { checks: "unreadable", commit } };
+        if (!canUpgrade(rt.record, commit)) return { ok: true, value: { checks: "current", commit } };
+        return { ok: true, value: { checks: await source.checks(source.release()), commit } };
+      } catch (error) {
+        return failed(rt, error);
+      }
+    },
+
+    async updateAfterChecks(id, commit, alone) {
+      await loaded;
+      const found = entries.get(id);
+      const waits = (why: string | null): Result<{ state: "waits"; why: string | null }> => ({ ok: true, value: { state: "waits", why } });
+      if (found && (found.busy || ["planning", "applying", "finishing", "removing"].includes(found.stage))) return { ok: true, value: { state: "later", why: null } };
+      if (found?.stage === "review" && found.planned?.automatic && found.planned.release.commit === commit) return waits(null);
+      let why: string | null = null;
+      let decide: (state: "current" | "deploying" | "waits" | "failed") => void = () => undefined;
+      const decided = new Promise<"current" | "deploying" | "waits" | "failed">((resolve) => { decide = resolve; });
+      const started = await start(id, async (rt) => {
+        mayChange(rt);
+        const { record, pending } = rt;
+        if (rt.stage === "review" && !rt.planned?.automatic) throw refuse("Another plan waits for a person.", "Deploy it or leave it. Then the next version can follow by itself.");
+        // Whoever made them has not decided yet to deploy them.
+        if (pending?.from !== undefined || pending?.older || hasEdits({ ...rt, pending: pending && { ...pending, release: undefined } })) {
+          throw refuse("There are changes that nobody has deployed yet.", "Deploy them or leave them. Then the next version can follow by itself.");
+        }
+        // A new version can be what repairs a site that is down, but not a deployment that stopped half-way.
+        if (!record.applied || record.restore || !["ready", "review", "failed"].includes(rt.stage)) throw refuse("This deployment is not finished.", "Finish it first. Then the next version can follow by itself.");
+        const source = await sourceFor(rt);
+        if (!canUpgrade(record, source.latest().commit)) throw refuse("There is no newer release to install.", "This deployment already runs the newest one the app knows.");
+        const release = source.release();
+        if (release.commit !== commit) throw refuse("There is a newer version by now.", "It follows once its own checks have passed.");
+        if (alone !== null && record.environment === alone) {
+          // What this server stored may not fit an older version, and there is no way back from that.
+          if (await source.isAhead(release, record.releaseCommit) !== true) why = "The new version may lack something that the server runs now.";
+          notTaken(rt, record.server);
+          await verifyAccount(rt);
+        } else why = "";
+        await moveTo(rt, release);
+      }, async (rt, signal) => {
+        try {
+          await planJob(rt, signal);
+        } catch (error) {
+          decide("failed");
+          throw error;
+        }
+        // The plan was empty.
+        if (!rt.planned || !rt.review) return decide("current");
+        rt.planned.automatic = true;
+        const { dns, workos, project, source } = rt.review;
+        if (why === null && source) why = "The new version comes from another repository or branch.";
+        if (why === null && (dns || workos || project)) why = "The update also changes something outside the server.";
+        if (why === null && !rt.planned.changes.every(isPlainUpdate)) why = "The update changes more than the product's own server.";
+        if (why !== null) return decide("waits");
+        decide("deploying");
+        await applyJob(rt, signal);
+      });
+      if (!started.ok) return started;
+      const state = await decided;
+      if (state === "waits") return waits(why || null);
+      if (state !== "failed") return { ok: true, value: { state, why: null } };
+      const rt = entries.get(id);
+      await rt?.job;
+      return { ok: false, error: rt?.error ?? { title: "The plan could not be made.", hint: "Open the deployment and check the plan there." } };
+    },
 
     promote: (id, from) => start(id, async (rt) => {
       mayChange(rt);

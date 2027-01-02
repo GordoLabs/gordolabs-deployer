@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { SourceInput, SourceView, UserError } from "../shared/contract";
 import { InvalidProduct, MANIFEST, readManifest, type Product } from "../products";
-import { DeployError, type Release, type SecretBox, type Source } from "../shared/internal";
+import { DeployError, type Checks, type Release, type SecretBox, type Source } from "../shared/internal";
 import { writeAtomic } from "./files";
 
 /** SHA-1, or SHA-256 in the newer kind of repository. */
@@ -25,6 +25,10 @@ export class InvalidSource extends DeployError {
     super(user);
   }
 }
+
+/** As many checks as one answer holds, and how many answers are read. */
+const PAGE = 100;
+const PAGES = 5;
 
 const refuse = (title: string, hint: string): DeployError => new DeployError({ title, hint });
 
@@ -174,6 +178,23 @@ export function createSource(opts: SourceOptions): Source {
     return { definition };
   }
 
+  /** Every entry of a list that GitHub gives in pages. "closed": this token may not read it. null: it can't be had, or not all of it. */
+  async function listed({ repository, token: withToken }: Release, rest: string, key: string): Promise<Record<string, unknown>[] | "closed" | null> {
+    const all: Record<string, unknown>[] = [];
+    for (let page = 1; page <= PAGES; page++) {
+      const reply = await request(repository, `${rest}${rest.includes("?") ? "&" : "?"}per_page=${PAGE}&page=${page}`, "application/vnd.github+json", withToken);
+      // Too many requests are a 403 too, and say nothing about the token.
+      if ((reply.status === 403 && reply.headers.get("x-ratelimit-remaining") !== "0" && !reply.headers.has("retry-after")) || reply.status === 404) return "closed";
+      const body = await reply.json() as Record<string, unknown>;
+      const found = body[key];
+      if (reply.status !== 200 || !Array.isArray(found) || typeof body.total_count !== "number") return null;
+      all.push(...found as Record<string, unknown>[]);
+      if (all.length >= body.total_count) return all;
+      if (found.length === 0) return null;
+    }
+    return null;
+  }
+
   const tokenState = (): SourceView["token"] => (!saved.needsToken ? "none" : token ? "saved" : "missing");
   const askAgain = (): DeployError => refuse("The access token for the repository is not here any more.", `Open ${opts.settings ?? `the ${what()} source settings`} and enter it again.`);
 
@@ -251,6 +272,25 @@ export function createSource(opts: SourceOptions): Source {
         return reply.status === 200 && typeof status === "string" ? status === "ahead" : null;
       } catch {
         return null;
+      }
+    },
+
+    async checks(release) {
+      try {
+        const statuses = await listed(release, `commits/${release.commit}/status`, "statuses");
+        if (!Array.isArray(statuses)) return "unreadable";
+        // GitHub lets no fine-grained token read the checks of a private repository, but the runs of GitHub Actions.
+        let runs = await listed(release, `commits/${release.commit}/check-runs?filter=latest`, "check_runs");
+        if (runs === "closed") runs = await listed(release, `actions/runs?head_sha=${release.commit}`, "workflow_runs");
+        if (!Array.isArray(runs)) return "unreadable";
+        const states = [
+          ...statuses.map(({ state }): Checks => (state === "success" ? "passed" : state === "pending" ? "running" : "failed")),
+          ...runs.map(({ status, conclusion }): Checks =>
+            (status !== "completed" ? "running" : conclusion === "success" ? "passed" : conclusion === "skipped" || conclusion === "neutral" ? "none" : "failed")),
+        ];
+        return (["failed", "running", "passed"] as const).find((state) => states.includes(state)) ?? "none";
+      } catch {
+        return "unreadable";
       }
     },
   };

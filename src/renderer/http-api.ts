@@ -126,6 +126,7 @@ export function createHttpApi(): ServerApi {
       updates: admin("updates"), checkUpdates: admin("checkUpdates"), updateDeployer: admin("updateDeployer"),
       arrivals: admin("arrivals"), makeMoveCode: admin("makeMoveCode"), acceptMove: admin("acceptMove"), refuseMove: admin("refuseMove"),
       aiTools: admin("aiTools"), setAiTools: admin("setAiTools"), disconnectApp: admin("disconnectApp"),
+      autoUpdates: admin("autoUpdates"), makeCiKey: admin("makeCiKey"), removeCiKey: admin("removeCiKey"),
     } as AdminApi,
     signOut,
   };
