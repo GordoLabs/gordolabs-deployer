@@ -12,7 +12,7 @@ import type { Choice } from "../shared/contract";
 import { DeployError, type PowerContext, type StoredCredentials, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, machinesOf, mustCheckRecord, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
+  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, machinesOf, mustCheckRecord, noDnsList, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
   zoneMismatch,
 } from "./common";
 import { addressesOf, reach, vanished } from "./power";
@@ -267,12 +267,12 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
 
     async options(credentials, region) {
       const c = credentialsFor(credentials, "aws");
-      const notices: string[] = [];
+      let dnsNotice: string | null = null;
       const [described, dnsZones] = await Promise.all([
         // Without AllRegions, AWS lists only the regions this account has turned on.
         run(c, () => clients.ec2(c, DEFAULT_REGION).send(new DescribeRegionsCommand({}))),
         publicZones(c).catch((): Choice[] => {
-          notices.push("Could not list the DNS zones in your AWS account, so you will need to add the DNS record yourself.");
+          dnsNotice = noDnsList("the DNS zones in your AWS account", "AWS");
           return [];
         }),
       ]);
@@ -291,7 +291,7 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
         databases: DATABASE_SIZES,
         dnsZones,
         defaults: { region: picked.value, zone: "", size: DEFAULT_SIZE },
-        notices,
+        dnsNotice, notices: [],
       };
     },
 

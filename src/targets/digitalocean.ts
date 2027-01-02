@@ -3,7 +3,7 @@ import type { Choice, DeploymentSettings, ProjectSettings, UserError } from "../
 import { DeployError, type PowerContext, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, machinesOf, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken,
+  ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, machinesOf, mustCheckRecord, nameTaken, noDnsList, noSuitableRegion, recordTaken,
   requestJson, sshAt, unnamedAccount, type Reply,
 } from "./common";
 import { addressesOf, reach } from "./power";
@@ -194,13 +194,13 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     async options(credentials, region) {
       const client = api(credentials);
       const { all } = client;
-      const notices: string[] = [];
+      let dnsNotice: string | null = null;
       let projectsProblem: UserError | undefined;
       const [allRegions, allSizes, domains, projects, offer] = await Promise.all([
         all<Region>("/regions", "regions"),
         all<Size>("/sizes", "sizes"),
         all<{ name: string }>("/domains", "domains").catch(() => {
-          notices.push("Could not list the domains in your DigitalOcean account, so you will need to add the DNS record yourself.");
+          dnsNotice = noDnsList("the domains in your DigitalOcean account", "DigitalOcean");
           return [];
         }),
         all<Project>("/projects", "projects").catch((error: unknown) => {
@@ -246,7 +246,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
           choices: projects.map(choiceOf).sort((a, b) => a.label.localeCompare(b.label)), usual: usual ? choiceOf(usual) : null,
           ...(projectsProblem ? { problem: projectsProblem } : {}),
         },
-        notices,
+        dnsNotice, notices: [],
       };
     },
 

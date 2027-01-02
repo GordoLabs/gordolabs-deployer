@@ -108,13 +108,46 @@ describe("options", () => {
       .toEqual(["Standard_B2als_v2", "Standard_B2als_v2", "Standard_B2als_v2", "Standard_B4as_v2", "Standard_D4as_v5", "Standard_D8as_v5"]);
   });
 
-  it("leaves out a size that the subscription may not use, and says when none is left", async () => {
+  it("leaves out a size that the subscription may not use", async () => {
     const without = await adapter({ ...ready, [SKUS]: { body: { value: [sku("Standard_B2als_v2", 2, "f", "Location"), ALL_SKUS[1]] } } }).azure.options(credentials, "eastus2");
     expect(without.sizes.map((s) => s.value)).toEqual(["Standard_B2as_v2"]);
     expect(without.defaults.size).toBe("Standard_B2as_v2");
-    const none = await adapter({ ...ready, [SKUS]: { body: { value: [] } } }).azure.options(credentials, "eastus2");
-    expect(none.defaults.size).toBe("");
-    expect(none.notices.join()).toMatch(/Choose another region/);
+  });
+
+  it("offers a size like it where the first choice is closed, unless its disks are attached another way", async () => {
+    const controller = (name: string, ways: string) => ({ ...sku(name, 2, "f"), capabilities: [{ name: "DiskControllerTypes", value: ways }] });
+    const sizes = async (...value: object[]) => (await adapter({ ...ready, [SKUS]: { body: { value } } }).azure.options(credentials, "eastus2")).sizes.map((s) => s.label);
+    expect(await sizes(sku("Standard_B2ls_v2", 2, "f"), controller("Standard_D2as_v6", "SCSI, NVMe"), controller("Standard_D4as_v6", "NVMe"), sku("Standard_D8as_v7", 8, "f")))
+      .toEqual(["Small (B2ls v2)", "Steady (D2as v6)"]);
+  });
+
+  describe("in a region that is closed to the subscription", () => {
+    const closed = ALL_SKUS.map((s) => ({ ...s, restrictions: [{ type: "Location", reasonCode: "NotAvailableForSubscription" }] }));
+    const openIn = (...open: string[]) => adapter({
+      ...ready, [SKUS]: (url) => ({ body: { value: open.some((r) => url.searchParams.get("$filter")!.includes(`'${r}'`)) ? ALL_SKUS : closed } }),
+    });
+
+    it("says which ones work", async () => {
+      const o = await openIn("westeurope").azure.options(credentials, "eastus2");
+      expect([o.sizes, o.defaults]).toEqual([[], { region: "eastus2", zone: "", size: "" }]);
+      expect(o.notices).toEqual([expect.stringMatching(/in East US 2\. These work: West Europe\.$/)]);
+    });
+
+    it("starts with one that works when nobody has chosen yet", async () => {
+      const o = await openIn("westeurope").azure.options(credentials, undefined);
+      expect([o.sizes.length, o.defaults.region, o.notices]).toEqual([7, "westeurope", []]);
+    });
+
+    it("says what to do when none works", async () => {
+      expect((await openIn().azure.options(credentials, undefined)).notices).toEqual([expect.stringContaining("support request")]);
+      const trial = adapter({ ...ready, [SKUS]: { body: { value: closed } }, [SUB]: { body: { subscriptionPolicies: { quotaId: "FreeTrial_2014-09-01" } } } });
+      expect((await trial.azure.options(credentials, undefined)).notices).toEqual([expect.stringMatching(/free trial.*Upgrade subscription/)]);
+    });
+  });
+
+  it("does not take an empty list for an answer while the service is turned off", async () => {
+    const o = await adapter({ ...ready, [SKUS]: { body: { value: [] } }, [`${SUB}/providers/Microsoft.Compute`]: { body: { registrationState: "NotRegistered" } } }).azure.options(credentials, "eastus2");
+    expect([o.sizes.length, o.notices]).toEqual([7, []]);
   });
 
   it("offers everything to a new subscription, where the services are still turned off", async () => {
@@ -123,9 +156,17 @@ describe("options", () => {
     expect([o.sizes.length, o.databases.length, o.dnsZones, o.notices]).toEqual([7, 4, [], []]);
   });
 
+  it("knows a service that is turned off by asking for it, because Azure DNS says that the subscription does not exist", async () => {
+    const missing: Route = { status: 400, body: { code: "BadRequest", message: `The specified subscription ${SUBSCRIPTION} does not exist` } };
+    const network = (registrationState: string) => ({ ...ready, [ZONES]: missing, [`${SUB}/providers/Microsoft.Network`]: { body: { registrationState } } });
+    expect(await adapter(network("NotRegistered")).azure.options(credentials, undefined)).toMatchObject({ dnsZones: [], dnsNotice: null });
+    expect((await adapter(network("Registered")).azure.options(credentials, undefined)).dnsNotice).not.toBeNull();
+  });
+
   it("goes on without DNS zones and databases when it can't list them", async () => {
     const o = await adapter({ ...ready, [ZONES]: refused("AuthorizationFailed"), [DATABASES]: refused("AuthorizationFailed") }).azure.options(credentials, undefined);
-    expect([o.dnsZones, o.databases, o.notices.length]).toEqual([[], [], 1]);
+    expect([o.dnsZones, o.databases, o.notices]).toEqual([[], [], []]);
+    expect(o.dnsNotice).toContain("only if your domain is managed at Azure");
   });
 
   it("follows the next page, but takes the token to no other address", async () => {

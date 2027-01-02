@@ -241,7 +241,7 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     ...(id === "azure" ? { stopToReplace: async (_ctx, addresses) => void log.push(`stop to replace ${addresses.join(" ")}`) } : {}),
     verify: async () => state.account,
     options: async () => ({
-      regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], notices: [],
+      regions: [], zones: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], dnsNotice: null, notices: [],
       sizes: [{ value: "s-2vcpu-4gb", label: "Basic", monthlyUsd: 24 }],
     }),
     validate: () => ({}),

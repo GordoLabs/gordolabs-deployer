@@ -187,7 +187,9 @@ export interface TargetOptions {
   projects: { choices: Choice[]; usual: Choice | null; problem?: UserError } | null;
   /** The sizes of a managed database in the region. Empty where the app can't make one. */
   databases: Choice[];
-  /** Problems worth showing that do not stop the user (such as "could not list DNS zones"). */
+  /** Why `dnsZones` may be incomplete. It matters only to somebody whose domain is managed in this account. */
+  dnsNotice: string | null;
+  /** Other problems worth showing that do not stop the user. */
   notices: string[];
 }
 

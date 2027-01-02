@@ -238,8 +238,8 @@ const TOOLS: Record<string, Tool> = {
     title: "List regions and sizes", description: "The regions, sizes with prices, projects and DNS zones a deployment can use, from its connected account.", access: "look",
     properties: { ...DEPLOYMENT, region: text("List the sizes for this region.") }, required: ["deployment"],
     async run({ deployment, region }, context) {
-      const { regions, zones, sizes, dnsZones, defaults, projects, notices } = await use<TargetOptions>(context.call("options", [(await find(deployment, context)).id, region]));
-      return { regions, zones, sizes, dns_zones: dnsZones, projects: projects?.choices.map(({ label }) => label) ?? [], defaults, notices: notices.map(say) };
+      const { regions, zones, sizes, dnsZones, defaults, projects, dnsNotice, notices } = await use<TargetOptions>(context.call("options", [(await find(deployment, context)).id, region]));
+      return { regions, zones, sizes, dns_zones: dnsZones, projects: projects?.choices.map(({ label }) => label) ?? [], defaults, notices: [...(dnsNotice ? [dnsNotice] : []), ...notices].map(say) };
     },
   },
   list_saved_accounts: {

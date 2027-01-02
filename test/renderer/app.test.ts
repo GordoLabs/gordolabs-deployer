@@ -1307,6 +1307,29 @@ describe("the address record at a DNS provider", () => {
     expect(wording()).not.toMatch(BANNED);
   });
 
+  it("speaks of domains it could not look up only while that can matter", async () => {
+    const api = createFakeApi({ tick: 5, zones: [], deployments: [dnsDraft()] });
+    const { options } = api;
+    const dnsNotice = "The app could not look up the domains.";
+    api.options = async (...args) => {
+      const result = await options(...args);
+      return result.ok ? { ok: true, value: { ...result.value, dnsNotice, sizes: [], notices: ["Something about servers."] } } : result;
+    };
+    render(createElement(App, { api }));
+    await press(/^Open /);
+    await press("Edit address");
+    expect(await screen.findByText(dnsNotice)).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Let the app write it" }));
+    expect(screen.queryByText(dnsNotice)).toBeNull();
+    await press("Cancel");
+    await press("Edit server");
+    expect(await screen.findByText("Something about servers.")).toBeTruthy();
+    expect(screen.queryByText(dnsNotice)).toBeNull();
+    // Nothing to choose from, so nothing to go on with.
+    expect(screen.getByText(/There is no size to choose in this region/)).toBeTruthy();
+    expect((button("Save") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("connects a saved key with the same press", async () => {
     const api = await toAddress(dnsDraft(), { detected: "cloudflare", savedKeys: { offers: [{ from: "d2", account: null, usedBy: ["wiki.example.com"] }], sharedWith: [] } });
     expect(await screen.findByText("Works with Cloudflare")).toBeTruthy();

@@ -2,7 +2,7 @@ import type { Choice } from "../shared/contract";
 import { DeployError, type DeploymentRecord, type PowerContext, type StoredCredentials, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, isFresh, machinesOf, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken, requestJson,
+  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, isFresh, machinesOf, mustCheckRecord, nameTaken, noDnsList, noSuitableRegion, recordTaken, requestJson,
   sshAt, type Reply,
 } from "./common";
 import { addressesOf, reach, vanished } from "./power";
@@ -15,22 +15,29 @@ const DEFAULT_SIZE = "Standard_B2als_v2";
 
 /** What each part of Azure's interface wants to be asked with. */
 const VERSION = {
-  subscriptions: "2022-12-01", groups: "2024-03-01", skus: "2021-07-01", machines: "2024-07-01", dns: "2018-05-01", postgres: "2024-08-01",
+  subscriptions: "2022-12-01", groups: "2024-03-01", providers: "2021-04-01", skus: "2021-07-01", machines: "2024-07-01", dns: "2018-05-01", postgres: "2024-08-01",
 };
 
 /**
- * x86-64, with premium disks, all over SCSI: Azure refuses to change a server to a size that attaches its disks another way, as the
- * v6 sizes do. The older B and v3 sizes are closed to new subscriptions since July 2026.
+ * x86-64, with premium disks. Azure opens only some kinds of processor to a subscription, above all to a new one, and not the same ones in
+ * each region. So each size has others like it, from first choice to last. The older B and v3 sizes are closed to new subscriptions since July 2026.
  */
-const SIZES: Choice[] = [
-  { value: "Standard_B2als_v2", label: "Small (B2als v2)", detail: "2 shared vCPU, 4 GB memory", memoryMb: 4096, vcpus: 2 },
-  { value: "Standard_B2as_v2", label: "Medium (B2as v2)", detail: "2 shared vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2 },
-  { value: "Standard_D2as_v5", label: "Steady (D2as v5)", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2, steady: true },
-  { value: "Standard_B4as_v2", label: "Large (B4as v2)", detail: "4 shared vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4 },
-  { value: "Standard_D4as_v5", label: "Steady, large (D4as v5)", detail: "4 vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4, steady: true },
-  { value: "Standard_B8as_v2", label: "Largest (B8as v2)", detail: "8 shared vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8 },
-  { value: "Standard_D8as_v5", label: "Steady, largest (D8as v5)", detail: "8 vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8, steady: true },
+const LIKE: [Omit<Choice, "value" | "label"> & { name: string }, sizes: string[]][] = [
+  [{ name: "Small", detail: "2 shared vCPU, 4 GB memory", memoryMb: 4096, vcpus: 2 }, ["B2als_v2", "B2ls_v2"]],
+  [{ name: "Medium", detail: "2 shared vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2 }, ["B2as_v2", "B2s_v2"]],
+  [{ name: "Steady", detail: "2 vCPU, 8 GB memory", memoryMb: 8192, vcpus: 2, steady: true }, ["D2as_v5", "D2s_v5", "D2as_v6", "D2as_v7"]],
+  [{ name: "Large", detail: "4 shared vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4 }, ["B4as_v2", "B4s_v2"]],
+  [{ name: "Steady, large", detail: "4 vCPU, 16 GB memory", memoryMb: 16384, vcpus: 4, steady: true }, ["D4as_v5", "D4s_v5", "D4as_v6", "D4as_v7"]],
+  [{ name: "Largest", detail: "8 shared vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8 }, ["B8as_v2", "B8s_v2"]],
+  [{ name: "Steady, largest", detail: "8 vCPU, 32 GB memory", memoryMb: 32768, vcpus: 8, steady: true }, ["D8as_v5", "D8s_v5", "D8as_v6", "D8as_v7"]],
 ];
+/** null: not known yet, so the first of each. */
+const sizesFrom = (skus: Sku[] | null): Choice[] => LIKE.flatMap(([{ name, ...rest }, sizes]) => {
+  const size = skus === null ? sizes[0] : sizes.find((s) => skus.some((sku) => sku.name === `Standard_${s}`));
+  return size ? [{ value: `Standard_${size}`, label: `${name} (${size.replace("_", " ")})`, ...rest }] : [];
+});
+/** Large regions, asked when the chosen one has nothing for the subscription. */
+const OTHER_REGIONS = ["eastus2", "centralus", "westus3", "westus2", "canadacentral", "northeurope", "swedencentral", "westeurope", "uksouth", "australiaeast"];
 
 /** PostgreSQL on one server. Terraform's names: the tier comes first. */
 const DATABASE_SIZES: Choice[] = [
@@ -84,11 +91,11 @@ function errorFor(reply: Reply): DeployError {
     return fail("Azure does not allow this at the moment.", "Your subscription may have reached a limit. Look under Quotas in the Azure portal, then try again.", code);
   }
   if (/^(ReadOnlyDisabledSubscription|SubscriptionDisabled|DisabledSubscription)$/.test(code)) return turnedOffSubscription();
-  if (code === "RequestDisallowedByPolicy") return fail("A policy of your organization does not allow this.", "Ask the administrator of your Azure subscription which regions and sizes you may use.");
+  if (code === "RequestDisallowedByPolicy") return fail("A policy of your Azure subscription does not allow this.", "A free trial allows only some regions: try another one. In a company, ask the administrator of your Azure subscription which regions and sizes you may use.");
   if (status === 403 || code === "SubscriptionNotFound") {
     return fail(
       "This app registration is not allowed to do what a deployment needs.",
-      "In the Azure portal, open the subscription, then Access control (IAM), and give the app registration the role Contributor. Check the subscription ID too. A new role can take a few minutes to work.",
+      "In the Azure portal, open the subscription, then Access control (IAM), and give the app registration the role Contributor. Azure lists it among the members only when you search for its name. Check the subscription ID too. A new role can take a few minutes to work.",
     );
   }
   if (status === 404) return fail("Azure could not find something this deployment needs.", "Check the subscription and the region, then try again.");
@@ -107,15 +114,26 @@ async function connect(fetchFn: typeof fetch, credentials: StoredCredentials) {
   const subscription = `/subscriptions/${account.subscriptionId}`;
   const call = (path: string, version: string, method = "GET"): Promise<Reply> =>
     requestJson(fetchFn, VENDOR, `${API}${path}${path.includes("?") ? "&" : "?"}api-version=${version}`, { method, headers: { authorization } });
+  /**
+   * A new subscription has most services turned off, and not every service says so: Azure DNS answers that the subscription does not
+   * exist. So this asks for the service itself.
+   */
+  const isOff = async (path: string): Promise<boolean> => {
+    const service = /^\/subscriptions\/[^/]+\/(?:resourceGroups\/[^/]+\/)?providers\/(Microsoft\.\w+)\//.exec(path)?.[1];
+    if (!service) return false;
+    const { status, body } = await call(`${subscription}/providers/${service}`, VERSION.providers);
+    return status === 200 && typeof body?.registrationState === "string" && body.registrationState !== "Registered";
+  };
   /** null when it is not there, or the service is turned off and so has nothing. */
   const find = async (path: string, version: string) => {
     const reply = await call(path, version);
     if (isTurnedOff(reply) || (reply.status === 404 && codeOf(reply) !== "SubscriptionNotFound")) return null;
+    if (reply.status >= 400 && reply.status < 500 && reply.status !== 401 && reply.status !== 429 && (await isOff(path))) return null;
     if (reply.status >= 300) throw errorFor(reply);
     return reply.body;
   };
   return {
-    subscription, find,
+    subscription, find, isOff,
     async post(path: string, version: string): Promise<void> {
       const reply = await call(path, version, "POST");
       if (reply.status >= 300) throw errorFor(reply);
@@ -144,10 +162,19 @@ interface Capability { restricted?: string; supportedServerEditions?: { supporte
 interface Limit { name: { value: string; localizedValue?: string }; currentValue: number; limit: number }
 interface Zone { id: string; name: string; properties?: { zoneType?: string } }
 
+/** Azure refuses to change a server to a size that attaches its disks another way, so only those that can do it the usual way. */
+const takesDisks = ({ name, capabilities }: Sku): boolean => {
+  const ways = capabilities?.find((c) => c.name === "DiskControllerTypes")?.value;
+  return ways === undefined ? !/_v[67]$/.test(name) : /\bSCSI\b/i.test(ways);
+};
+
 /** The sizes this subscription may use in the region. null: not known yet. */
-async function skusIn({ all, subscription }: Api, region: string): Promise<Sku[] | null> {
+async function skusIn({ all, isOff, subscription }: Api, region: string): Promise<Sku[] | null> {
   const skus = await all<Sku>(`${subscription}/providers/Microsoft.Compute/skus?$filter=${encodeURIComponent(`location eq '${region}'`)}`, VERSION.skus);
-  return skus && skus.filter((s) => s.resourceType === "virtualMachines" && !s.restrictions?.some((r) => r.type === "Location"));
+  const machines = (skus ?? []).filter((s) => s.resourceType === "virtualMachines");
+  // An empty list says nothing while the service is turned off.
+  if (skus === null || (machines.length === 0 && (await isOff(`${subscription}/providers/Microsoft.Compute/skus`)))) return null;
+  return machines.filter((s) => takesDisks(s) && !s.restrictions?.some((r) => r.type === "Location"));
 }
 
 async function databasesIn({ all, subscription }: Api, region: string): Promise<Choice[]> {
@@ -281,12 +308,13 @@ export function azureTarget(fetchFn: typeof fetch): TargetAdapter {
 
     async options(credentials, region) {
       const api = await connect(fetchFn, credentials);
-      const { all, subscription } = api;
+      const { all, find, subscription } = api;
       const notices: string[] = [];
+      let dnsNotice: string | null = null;
       const [locations, zones] = await Promise.all([
         all<Location>(`${subscription}/locations`, VERSION.subscriptions),
         all<Zone>(`${subscription}/providers/Microsoft.Network/dnsZones`, VERSION.dns).catch((): Zone[] => {
-          notices.push("Could not list the DNS zones in your Azure subscription, so you will need to add the DNS record yourself.");
+          dnsNotice = noDnsList("the DNS zones in your Azure subscription", VENDOR);
           return [];
         }),
       ]);
@@ -294,17 +322,31 @@ export function azureTarget(fetchFn: typeof fetch): TargetAdapter {
         .filter((l) => l.metadata?.regionType === "Physical")
         .map((l): Choice => ({ value: l.name, label: l.displayName, detail: l.name }))
         .sort((a, b) => a.label.localeCompare(b.label));
-      const picked = (regions.find((r) => r.value === region) ?? regions.find((r) => r.value === DEFAULT_REGION) ?? regions[0])?.value;
-      if (!picked) throw noSuitableRegion(VENDOR);
-      const [skus, databases] = await Promise.all([
-        skusIn(api, picked),
-        // A subscription may not allow databases, and most products need none.
-        databasesIn(api, picked).catch((): Choice[] => []),
-      ]);
-      const sizes = skus === null ? SIZES : SIZES.filter((s) => skus.some((sku) => sku.name === s.value));
-      if (sizes.length === 0) notices.push("Your Azure subscription can't make servers of the usual sizes in this region. Choose another region.");
+      const asked = regions.find((r) => r.value === region);
+      let chosen = asked ?? regions.find((r) => r.value === DEFAULT_REGION) ?? regions[0];
+      if (!chosen) throw noSuitableRegion(VENDOR);
+      let sizes = sizesFrom(await skusIn(api, chosen.value));
+      if (sizes.length === 0) {
+        const others = (await Promise.all(OTHER_REGIONS.flatMap((value) => regions.filter((r) => r.value === value && r !== chosen)).map(async (r) => ({
+          region: r, sizes: sizesFrom(await skusIn(api, r.value).catch((): Sku[] => [])),
+        })))).filter((o) => o.sizes.length > 0);
+        const closed = `Azure does not let your subscription make servers of a suitable size in ${chosen.label}.`;
+        if (others.length === 0) {
+          const policies = await find(subscription, VERSION.subscriptions).then((s) => s?.subscriptionPolicies, () => null);
+          notices.push(`${closed} The app found no other large region that works either. ${/^FreeTrial/i.test(String(policies?.quotaId ?? ""))
+            ? "Your subscription is a free trial, and Azure often closes these sizes to those. To go on, open the subscription in the Azure portal and choose Upgrade subscription, which makes it pay-as-you-go. You keep what is left of the free credit until 30 days after you signed up. Then choose the region here again."
+            : "Open a support request in the Azure portal, and ask for access to a region and to the B v2 or D v5 sizes."}`);
+        } else if (asked) {
+          notices.push(`${closed} These work: ${others.map((o) => o.region.label).join(", ")}.`);
+        } else {
+          ({ region: chosen, sizes } = others[0]!);
+        }
+      }
+      const picked = chosen.value;
+      // A subscription may not allow databases, and most products need none.
+      const databases = await databasesIn(api, picked).catch((): Choice[] => []);
       return {
-        regions, zones: [], sizes, databases, projects: null, notices,
+        regions, zones: [], sizes, databases, projects: null, dnsNotice, notices,
         dnsZones: (zones ?? [])
           .filter((z) => z.properties?.zoneType !== "Private")
           .map((z): Choice => ({ value: zoneValue(z), label: z.name, detail: splitZone(zoneValue(z)).group }))

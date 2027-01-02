@@ -89,7 +89,7 @@ export function Address({ api, runner, view, info, form, edit, options, errors, 
         <p><b>No domain yet?</b> Buy one first from any company that sells domains. The server needs one for its secure connection, so an IP address is not enough.</p>
       </Help>
       {errors.dnsZone && <p className="field-error" role="alert">{errors.dnsZone}</p>}
-      <Notices options={options} />
+      {!dns.byApp && options.value?.dnsNotice && <Panel tone="note"><p>{options.value.dnsNotice}</p></Panel>}
       {options.loading ? (
         <p className="muted" role="status">Looking for domains in your account…</p>
       ) : zone ? (
@@ -181,6 +181,8 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
   const { value, loading } = options;
   const fixed = view.hasResources;
   const sizes = value ? usableSizes(value.sizes, form.image, view.about.memoryGb) : [];
+  // A server that is there keeps its size, whatever the provider offers now.
+  const none = value !== null && sizes.length === 0 && !fixed;
   const suggested = suggestionFor(view);
   const fitting = suggested && pickSize(sizes, suggested);
   return (
@@ -189,7 +191,7 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
       lead="If you are not sure, keep the suggested choices. You can change the size later."
       error={runner.error ?? options.error}
       errorAction={!runner.error && options.error ? { label: "Try again", onClick: options.retry } : undefined}
-      primary={{ label: saveLabel, onClick: () => onSave(form.project ? { project: { ...form.project, name: form.project.name.trim() } } : undefined), disabled: runner.busy !== null || !options.current }}
+      primary={{ label: saveLabel, onClick: () => onSave(form.project ? { project: { ...form.project, name: form.project.name.trim() } } : undefined), disabled: runner.busy !== null || !options.current || none }}
     >
       <Notices options={options} />
       {!value && loading && <p className="muted" role="status">Loading the choices from your account…</p>}
@@ -209,7 +211,9 @@ export function Server({ runner, view, form, edit, options, errors, saveLabel, b
               disabled={fixed || loading} onChange={(zone) => edit({ zone })}
             />
           )}
-          {loading ? <p className="muted" role="status">Loading the sizes for this region…</p> : (
+          {loading ? <p className="muted" role="status">Loading the sizes for this region…</p> : none ? (
+            <p className="field-error" role="alert">There is no size to choose in this region, so you can't go on with it. Choose another region.</p>
+          ) : (
             <RadioCards
               legend="Size" dense value={form.size} error={errors.size} onChange={(size) => edit({ size })}
               hint={form.image.kind === "release" ? `The installation needs ${view.about.memoryGb} GB of memory, so smaller sizes are not listed.` : undefined}

@@ -54,8 +54,8 @@ const KNOWN: { match: RegExp; title: string; hint: string }[] = [
   },
   {
     match: /RequestDisallowedByPolicy/i,
-    title: "A policy of your organization does not allow this.",
-    hint: "Ask the administrator of your Azure subscription which regions and sizes you may use, and choose one of those.",
+    title: "A policy of your Azure subscription does not allow this.",
+    hint: "A free trial allows only some regions: try another one. In a company, ask the administrator of the subscription which regions and sizes you may use.",
   },
   {
     match: /ReadOnlyDisabledSubscription|subscription[^\n]{0,80} is disabled/i,

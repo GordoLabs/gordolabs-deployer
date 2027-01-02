@@ -91,7 +91,7 @@ describe("options", () => {
   it("goes on without the domains when the token may not list them", async () => {
     const o = await adapter(fakeFetch({ ...routes, "GET /v2/domains": { status: 403 } })).options(credentials, "nyc3");
     expect(o.dnsZones).toEqual([]);
-    expect(o.notices).toHaveLength(1);
+    expect(o.dnsNotice).toContain("only if your domain is managed at");
   });
 
   it("offers no projects when the token may not list them", async () => {

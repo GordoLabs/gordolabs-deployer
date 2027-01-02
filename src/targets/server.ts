@@ -16,7 +16,7 @@ export function serverTarget(): TargetAdapter {
       return { accountId: "server", accountLabel: "Your own server" };
     },
     async options() {
-      return { regions: [], zones: [], sizes: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], notices: [] };
+      return { regions: [], zones: [], sizes: [], dnsZones: [], defaults: { region: "", zone: "", size: "" }, projects: null, databases: [], dnsNotice: null, notices: [] };
     },
     validate: () => ({}),
     async prepare() {
