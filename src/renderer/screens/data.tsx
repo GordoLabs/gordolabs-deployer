@@ -144,8 +144,8 @@ function DatabaseChoice(props: SettingsProps) {
             hint={`The smallest suits a small team. You can change it later${view.target === "digitalocean" ? " to a larger one" : ""}.`}
             choices={sizes.map((s) => ({ value: s.value, title: s.label, text: s.detail }))}
           />
-          <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : "do-database-pricing"} runner={runner}>See the prices</LinkButton>
-          <p>Only the server can connect to it{view.target === "aws" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>
+          <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : view.target === "azure" ? "azure-database-pricing" : "do-database-pricing"} runner={runner}>See the prices</LinkButton>
+          <p>Only the server can connect to it{view.target !== "digitalocean" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>
         </Panel>
       )}
       {database?.kind === "own" && (

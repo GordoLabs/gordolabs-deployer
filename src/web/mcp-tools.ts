@@ -254,7 +254,7 @@ const TOOLS: Record<string, Tool> = {
     title: "Start a new deployment", access: "change",
     description: "Adds a draft. Nothing is created at the provider yet. Then: use_saved_account, list_options, change_settings, plan_changes. A deployment to a server the person already has is started by a person.",
     properties: {
-      product: text("The id of a ready product from list_products."), runs_at: text("The cloud.", { enum: ["digitalocean", "aws", "gcp"] }), environment: text("What it is for.", { enum: ENVIRONMENTS }),
+      product: text("The id of a ready product from list_products."), runs_at: text("The cloud.", { enum: ["digitalocean", "aws", "azure", "gcp"] }), environment: text("What it is for.", { enum: ENVIRONMENTS }),
     },
     required: ["product", "runs_at"],
     async run({ product, runs_at: target, environment }, context) {

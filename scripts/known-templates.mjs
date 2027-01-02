@@ -15,9 +15,9 @@ const git = (...args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 
 
 /** Where a file ends up in a deployment's copy, or null when it is not part of the configuration. */
 export function placeOf(path) {
-  const file = /(?:^|\/)terraform\/((?:aws|digitalocean|gcp|server|modules)\/.+)$/.exec(path)?.[1];
+  const file = /(?:^|\/)terraform\/((?:aws|azure|digitalocean|gcp|server|modules)\/.+)$/.exec(path)?.[1];
   if (file) return file;
-  const lock = /(?:^|\/)locks\/(aws|digitalocean|gcp)\.terraform\.lock\.hcl$/.exec(path)?.[1];
+  const lock = /(?:^|\/)locks\/(aws|azure|digitalocean|gcp)\.terraform\.lock\.hcl$/.exec(path)?.[1];
   return lock ? `${lock}/.terraform.lock.hcl` : null;
 }
 

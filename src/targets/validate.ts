@@ -12,6 +12,8 @@ const DOMAIN = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
 const NAME = /^[a-z]([-a-z0-9]*[a-z0-9])?$/;
 const SLUG = /^[a-z0-9][a-z0-9.-]*$/;
+/** Azure has capitals and underscores in its sizes. */
+const SIZE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 function domainError(domain: string): string | null {
@@ -115,11 +117,11 @@ const LOCAL = "This leads to the product itself. Enter a name or an address that
 const diskError = (gb: number): string | null => (Number.isInteger(gb) && gb >= 10 && gb <= 1000 ? null : "Enter a whole number of GB from 10 to 1000.");
 
 function databaseErrors(database: DatabaseSettings, password: string | undefined): Record<string, string | null> {
-  if (database.kind === "managed") return { databaseSize: SLUG.test(database.size) ? null : "Choose a size for the database." };
+  if (database.kind === "managed") return { databaseSize: SIZE.test(database.size) ? null : "Choose a size for the database." };
   if (database.kind === "dynamodb") return {};
   if (database.kind === "machine") {
     return {
-      databaseSize: SLUG.test(database.size) ? null : "Choose a size for the data server.",
+      databaseSize: SIZE.test(database.size) ? null : "Choose a size for the data server.",
       databaseDisk: diskError(database.diskGb),
     };
   }
@@ -205,7 +207,7 @@ export function validateCloud(s: SettingsInput): FieldErrors {
         ? null
         : "Use 1 to 40 lower-case letters, digits and dashes. Start with a letter, and do not end with a dash.",
     region: SLUG.test(s.region) ? null : "Choose a region.",
-    size: SLUG.test(s.size) ? null : "Choose a size.",
+    size: SIZE.test(s.size) ? null : "Choose a size.",
     diskGb:
       diskError(s.diskGb),
   });

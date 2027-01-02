@@ -100,7 +100,7 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
   const moves = closed && liveDomain(view) !== view.settings.domain;
   const { database, storage } = view.settings;
   const extra = [database?.kind === "managed" && "the database", database?.kind === "machine" && "the data server", database?.kind === "dynamodb" && "the tables", storage?.kind === "managed" && "the file storage"].filter(Boolean).map((part) => `${part}, `).join("");
-  const pricing = view.target === "aws" ? "aws-pricing" as const : view.target === "gcp" ? "gcp-pricing" as const : null;
+  const pricing = view.target === "aws" ? "aws-pricing" as const : view.target === "azure" ? "azure-pricing" as const : view.target === "gcp" ? "gcp-pricing" as const : null;
   return (
     <>
       {review.replacesMachine && (
@@ -163,7 +163,7 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
             These are paid resources in your {TARGETS[view.target].account}. {TARGETS[view.target].name} bills you for them until you delete them.
             {review.monthlyUsd !== null && ` This price is for the server only: the data disk, ${extra}taxes and extra traffic are not included.`}
           </p>
-          {database?.kind === "managed" && <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : "do-database-pricing"} runner={runner}>See the prices of databases</LinkButton>}
+          {database?.kind === "managed" && <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : view.target === "azure" ? "azure-database-pricing" : "do-database-pricing"} runner={runner}>See the prices of databases</LinkButton>}
           {review.monthlyUsd === null && pricing && <LinkButton api={api} link={pricing} runner={runner}>See the prices</LinkButton>}
         </Panel>
       )}

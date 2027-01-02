@@ -1568,6 +1568,12 @@ export function createManager(deps: ManagerDeps): Manager {
     tellSharers(rt);
     await store.settleTemplates(rt.record.id).catch(() => undefined);
     const tfRun = { ...planRun, signal };
+    const replaced = changes.filter(({ action }) => action === "replace").map(({ address }) => address);
+    const adapter = adapterOf(rt);
+    if (adapter.stopToReplace && replaced.length > 0) {
+      setSteps(rt, [["stop", "Shutting down the old server"]], "stop");
+      await adapter.stopToReplace(await powerContext(rt, signal), replaced);
+    }
     await withResourceSteps(rt, tfRun, changes, (onEvent) => terraform.apply(tfRun, onEvent));
     await save(rt, { ...(await readOutputs(rt, tfRun)), ...deployed(rt.record) });
     tellSharers(rt);
@@ -1598,6 +1604,7 @@ export function createManager(deps: ManagerDeps): Manager {
       accepted = { target: "gcp", serviceAccountJson };
     } else {
       if (credentials.target === "digitalocean") submitted.push(credentials.token);
+      else if (credentials.target === "azure") submitted.push(credentials.clientSecret);
       else if (credentials.kind === "keys") submitted.push(credentials.secretAccessKey, credentials.sessionToken ?? "");
       accepted = credentials;
     }
@@ -2956,8 +2963,8 @@ export function createManager(deps: ManagerDeps): Manager {
       await deps.onboarding.addKey(await sshTarget(rt), next).catch(async (error: unknown) => { throw await withAddressHint(rt, error); });
       signal.throwIfAborted();
       retiring = current.publicKey;
-      // DigitalOcean and AWS would make a new machine for another key. On Google Cloud it can change.
-      const keeps = target === "digitalocean" || target === "aws";
+      // DigitalOcean, AWS and Azure would make a new machine for another key. On Google Cloud it can change.
+      const keeps = target === "digitalocean" || target === "aws" || target === "azure";
       await save(rt, { takeover: { ...rt.record.takeover!, retiring }, bootKey: keeps ? rt.record.bootKey ?? retiring : null });
       await store.useNextKey(id);
     }

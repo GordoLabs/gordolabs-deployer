@@ -77,6 +77,7 @@ const credentials: Check<Credentials> = any(
   obj({ target: oneOf("digitalocean"), token: secret }),
   obj({ target: oneOf("aws"), kind: oneOf("keys"), accessKeyId: text, secretAccessKey: secret, sessionToken: optional(secret) }),
   obj({ target: oneOf("aws"), kind: oneOf("profile"), profile: str(200) }),
+  obj({ target: oneOf("azure"), tenantId: text, clientId: text, clientSecret: secret, subscriptionId: text }),
   obj({ target: oneOf("gcp"), keyFileRef: ref }),
   obj({
     target: oneOf("server"),

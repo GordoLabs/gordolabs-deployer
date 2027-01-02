@@ -8,7 +8,7 @@ It is free and open source, for one person with one server and for an organizati
 
 | | |
 |---|---|
-| **Where it deploys** | DigitalOcean, AWS, Google Cloud, or a Linux server you already have |
+| **Where it deploys** | DigitalOcean, AWS, Microsoft Azure, Google Cloud, or a Linux server you already have |
 | **DNS it can write** | Cloudflare, GoDaddy, Amazon Route 53, DigitalOcean, Hetzner, Porkbun |
 | **What it deploys** | The products in its list, and [any web app you add](docs/products.md) |
 | **How you run it** | An app for macOS, Windows and Linux, or a server that your administrators open in a browser |

@@ -29,7 +29,7 @@ const questions = (name: string): Texts => ({
   },
   has: {
     ask: `What do you already have that ${name} could run on?`,
-    answers: { none: ["None of these", "Or a DigitalOcean account"], aws: ["An AWS account"], gcp: ["A Google Cloud account"], server: ["A Linux server", "One that the internet can reach, with no other website on it"] },
+    answers: { none: ["None of these", "Or a DigitalOcean account"], aws: ["An AWS account"], azure: ["A Microsoft Azure account"], gcp: ["A Google Cloud account"], server: ["A Linux server", "One that the internet can reach, with no other website on it"] },
   },
 });
 const ORDER = Object.keys(USAGE) as (keyof Usage)[];
@@ -116,6 +116,7 @@ export function SuggestionPanel({ usage, product, target, onChange }: { usage: U
       </dl>
       {usage.people === "large" && <p>{nameWhat(product).Name} runs on one server, not on several that share the work. This suggestion is meant for up to about 2,000 people. Try it with a part of your organization first.</p>}
       {usage.people === "large" && usage.loss !== "trial" && target === "aws" && <p>A new AWS account often allows only 5 processors at once. Ask for more in the AWS console first, under Service Quotas, as the answer can take a while.</p>}
+      {usage.people === "large" && usage.loss !== "trial" && target === "azure" && <p>A new Azure subscription often allows only a few processors at once. Ask for more in the Azure portal first, under Quotas, as the answer can take a while.</p>}
       <p className="muted">The next steps start with these choices where they can, and you can change them there.</p>
       {onChange && <Button onClick={onChange}>Change your answers</Button>}
     </Panel>

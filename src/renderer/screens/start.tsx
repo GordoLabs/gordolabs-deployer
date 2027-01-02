@@ -39,7 +39,7 @@ export function Welcome({ api, runner, notice, onStart, onDeployer }: {
         <section>
           <h2>What you need</h2>
           <ul className="plain-list">
-            <li>A DigitalOcean, AWS or Google Cloud account, or a Linux server you already have</li>
+            <li>A DigitalOcean, AWS, Azure or Google Cloud account, or a Linux server you already have</li>
             <li>A domain name whose settings you can change</li>
             <li>About 20 minutes, mostly waiting</li>
           </ul>
@@ -208,7 +208,7 @@ export function Where({ runner, product, initial, environment: before = null, co
       />
       <Help question="Which one should I choose?">
         <p><b>You have none of these yet:</b> DigitalOcean. It has the fewest steps, and its price is the same every month.</p>
-        <p><b>Your organization already pays for AWS or Google Cloud:</b> Use that one. The server then sits beside your other systems, on the same bill.</p>
+        <p><b>Your organization already pays for AWS, Azure or Google Cloud:</b> Use that one. The server then sits beside your other systems, on the same bill.</p>
         <p><b>You already run a Linux server:</b> Use it if the internet can reach it and no other website runs on it. You look after its updates and its firewall yourself.</p>
         <p>In a cloud, the app creates the server, its disk and its firewall for you, and can delete them again.</p>
       </Help>

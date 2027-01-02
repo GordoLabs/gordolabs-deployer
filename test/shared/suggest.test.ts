@@ -60,7 +60,7 @@ describe("what suits the answers", () => {
   });
 
   it("starts with what somebody has", () => {
-    for (const has of ["aws", "gcp", "server"] as const) expect(suggestTarget({ ...ME, has })).toBe(has);
+    for (const has of ["aws", "azure", "gcp", "server"] as const) expect(suggestTarget({ ...ME, has })).toBe(has);
   });
 });
 

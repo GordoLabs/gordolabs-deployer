@@ -82,7 +82,7 @@ describe("arguments", () => {
   });
 
   it.each<[string, CallName, unknown[]]>([
-    ["an unknown target", "create", ["azure"]],
+    ["an unknown target", "create", ["nowhere"]],
     ["a backup outside its folder", "saveBackup", ["../deployments"]],
     ["a source with more in it", "create", ["aws", "tracker", undefined, { repository: "team/tracker", branch: "main", path: "/etc" }]],
     ["an unknown answer about the use", "create", ["aws", "tracker", undefined, undefined, { people: "nobody", agents: "none", loss: "trial", files: "few", has: "none" }]],
