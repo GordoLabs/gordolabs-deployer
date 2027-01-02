@@ -1939,14 +1939,11 @@ describe("a database and files outside the server", () => {
     expect((await s.deps.store.secrets("one")).answers).toEqual({});
   });
 
-  it("stay where they are once something is deployed, but their details can change", async () => {
+  it("only move to the same kind of database, but their details can change", async () => {
     const s = library({ settings: input({ database }) });
     await s.deps.store.setAnswers("one", { databasePassword: "x" });
-    expect((await s.view()).dataFixed).toBe(true);
-    for (const next of [null, { kind: "managed" as const, size: "db-s-1vcpu-1gb" }, { ...database, engine: "mysql" as const }]) {
-      expect(await s.manager.saveSettings("one", input({ database: next, secretAnswers: { databasePassword: "x" } }))).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't change") } });
-    }
-    expect(await s.manager.saveSettings("one", input({ database, storage, secretAnswers: { storageSecret: "x" } }))).toMatchObject({ ok: false, fields: { storage: expect.any(String) } });
+    expect(await s.view()).toMatchObject({ dataFixed: false, dataMoves: { database, storage: null } });
+    expect(await s.manager.saveSettings("one", input({ database: { ...database, engine: "mysql" }, secretAnswers: { databasePassword: "x" } }))).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't turn that into") } });
     expect((await s.manager.saveSettings("one", input({ database: { ...database, host: "db2.example.com" }, secretAnswers: { databasePassword: "y" } }))).ok).toBe(true);
     expect((await s.manager.plan("one")).ok).toBe(true);
     await vi.waitFor(() => expect(s.runs).not.toEqual([]));
@@ -1956,8 +1953,8 @@ describe("a database and files outside the server", () => {
   it("keep the kind and the disk of a data server, and may change its size", async () => {
     const machine = { kind: "machine" as const, engine: "postgres" as const, size: "s-2vcpu-4gb", diskGb: 20 };
     const s = library({ settings: input({ database: machine }) });
-    for (const [next, field] of [[{ ...machine, engine: "mysql" as const }, "database"], [{ ...machine, diskGb: 40 }, "databaseDisk"], [database, "database"]] as const) {
-      expect(await s.manager.saveSettings("one", input({ database: next, secretAnswers: { databasePassword: "x" } }))).toMatchObject({ ok: false, fields: { [field]: expect.stringContaining("change") } });
+    for (const [next, field] of [[{ ...machine, engine: "mysql" as const }, "database"], [{ ...machine, diskGb: 40 }, "databaseDisk"]] as const) {
+      expect(await s.manager.saveSettings("one", input({ database: next, secretAnswers: { databasePassword: "x" } }))).toMatchObject({ ok: false, fields: { [field]: expect.any(String) } });
     }
     expect((await s.manager.saveSettings("one", input({ database: { ...machine, size: "s-4vcpu-8gb" } }))).ok).toBe(true);
   });
@@ -1969,7 +1966,7 @@ describe("a database and files outside the server", () => {
 
   it("keep DynamoDB tables, also from an update to a version without them", async () => {
     const s = library({ target: "aws", settings: input({ region: "us-east-1", database: { kind: "dynamodb" } }) });
-    expect(await s.manager.saveSettings("one", input({ region: "us-east-1" }))).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't change") } });
+    expect(await s.manager.saveSettings("one", input({ region: "us-east-1" }))).toMatchObject({ ok: false, fields: { database: expect.stringContaining("DynamoDB") } });
     s.state.tracker = { ...PRODUCT, database: { ...PRODUCT.database, dynamodb: undefined } };
     s.state.source.commit = NEWER;
     await s.deps.store.setCredentials("one", { target: "aws", kind: "profile", profile: "p" }, false);
@@ -2101,11 +2098,21 @@ describe("a data server that several products use", () => {
     expect((await viewOf(other, "one")).sharesData).toEqual([{ name: "two.example.com", here: false }]);
   });
 
-  it("stays the one that was chosen", async () => {
+  it("can be left for another one, which then has the data", async () => {
     const s = start(git(), git({ id: "other", settings: input({ domain: "other.example.com", database: machine }) }), wiki());
     await choose(s);
     await deploy(s, "two");
-    for (const database of [{ ...shared, from: "other" }, null]) expect(await choose(s, "two", { database })).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't change") } });
+    expect((await choose(s, "two", { database: { ...shared, from: "other" } })).ok).toBe(true);
+    await planned(s);
+    // Only looked at so far, so dropping it gives up the new place and keeps the old one.
+    await s.manager.discardPlan("two");
+    const used = (id: string) => s.saved.get(id)!.share!.used.map((u) => [u.id, u.gone]);
+    expect([used("one"), used("other")]).toEqual([[["two", false]], []]);
+    await choose(s, "two", { database: { ...shared, from: "other" } });
+    await deploy(s, "two");
+    expect(s.log).toContain("copy data and stay stopped");
+    expect([used("one"), used("other")]).toEqual([[["two", true]], [["two", false]]]);
+    expect(s.saved.get("two")).toMatchObject({ ready: true, restore: null, sharedData: { from: "other", slot: 1 } });
   });
 });
 

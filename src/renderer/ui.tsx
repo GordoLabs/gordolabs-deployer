@@ -266,6 +266,8 @@ export interface CardChoice<T extends string> {
   text?: ReactNode;
   aside?: string;
   badge?: string;
+  /** Why it can't be chosen, in the place of `text`. */
+  blocked?: string;
 }
 
 export function RadioCards<T extends string>({ legend, hideLegend, choices, value, onChange, error, hint, disabled, dense }: {
@@ -280,12 +282,12 @@ export function RadioCards<T extends string>({ legend, hideLegend, choices, valu
         {choices.map((c, i) => (
           <label key={c.value} className="card">
             <input
-              type="radio" name={id} value={c.value} checked={value === c.value} onChange={() => onChange(c.value)}
+              type="radio" name={id} value={c.value} checked={value === c.value} disabled={c.blocked !== undefined} onChange={() => onChange(c.value)}
               aria-invalid={error ? true : undefined} aria-labelledby={`${id}-${i}-t`} aria-describedby={`${id}-${i}-d`}
             />
             <span className="card-body">
               <span className="card-title"><span id={`${id}-${i}-t`}>{c.title}</span>{c.badge && <span className="badge">{c.badge}</span>}</span>
-              <span className="card-text" id={`${id}-${i}-d`}>{c.text}{c.aside && dense && <span className="sr-only">, {c.aside}</span>}</span>
+              <span className="card-text" id={`${id}-${i}-d`}>{c.blocked ?? c.text}{c.aside && dense && <span className="sr-only">, {c.aside}</span>}</span>
             </span>
             {c.aside && <span className="card-aside" aria-hidden="true">{c.aside}</span>}
           </label>

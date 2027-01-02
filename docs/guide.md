@@ -111,7 +111,7 @@ suits you, with a reason for each part, and the steps start with those choices. 
 - **Each product runs on one server.** Well above 2,000 people, such products usually need several that share the work, which the app doesn't set up.
 - **A new AWS account often allows only 5 processors at once.** For more than 500 people, ask for more in the AWS console first, under Service Quotas.
 - **A new Azure subscription also allows few processors,** and none of some kinds. The app checks this before it creates anything. Ask for more in the Azure portal, under Quotas.
-- **The disk and the place of the data can't change later,** so look at those twice.
+- **The disk can't change later,** so look at that twice. The place of the data can, but [the product is offline while it moves](#moving-the-data-to-another-place).
 - **The price** is next to each size where the provider gives one, and in the plan before you deploy.
 - **The answers stay in the Deployer.** It fills them in when you set up the next product, which is handy for a set of tools with the same use.
 - A [Deployer server](#deploy-the-deployer-as-a-server) is for a few administrators, so the app doesn't ask about it.
@@ -154,8 +154,8 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 | **Amazon DynamoDB, for a server at AWS** | Tables that the app makes, for products that work with them. None in the list does yet | Not offered |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
 
-- **Choose before you deploy.** The app does not move data, so the place can't be changed afterwards. To move, set up a new deployment and
-  bring the data over the way the product offers. Passwords, sizes and the address of a database of your own can change later.
+- **You can change your mind later.** The app [moves the data](#moving-the-data-to-another-place), and the product is offline meanwhile. Passwords,
+  sizes and the address of a database of your own can change without that.
 - **What the app makes costs extra** every month. The price in the plan is for the server only.
 - **A data server is yours to run.** It is a second server that holds the database of the product, and no site. You choose its size and disk. Security
   updates of the database install themselves in the night to Sunday, which stops it for a few seconds. Back up its disk as well as the one of the
@@ -181,6 +181,40 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 - **A database of your own** has to let the server in. Create an empty database, and a user that may create tables in it. The server's address is
   only known once it exists, so the first installation may fail until you let it in: then choose **Try again**. A server at DigitalOcean connects from
   another address than its fixed one. Use the private network there.
+
+### Moving the data to another place
+
+To move the database or the files of a product that runs, choose **Change settings**, edit the **Data** step and choose another place. The plan
+then says what moves. After you deploy it, the app:
+
+1. tries a database or a bucket of your own: the server has to reach it, the app needs the rights, and it has to be empty,
+2. stops the product, copies all of its data to the app and checks the copy,
+3. changes the server, and makes or deletes what the plan says,
+4. puts the data in its new place and starts the product again.
+
+If something fails in the first two steps, nothing has changed, and the product starts again where it was. After that, the app keeps the copy
+and **Try again** goes on from it. You can also go back to the old place.
+
+| | Can it move? |
+|---|---|
+| **PostgreSQL to PostgreSQL** | Yes, between the server, a data server, one that the app makes at your provider, and one of your own |
+| **MySQL or MongoDB to the same kind** | Yes, between a data server and one of your own |
+| **Into another kind of database** | No, such as from PostgreSQL to MySQL. Products store different things in each, and only their makers can say how to turn one into the other |
+| **Into or out of Amazon DynamoDB** | No |
+| **Files from the server to a bucket, and back** | If the product says where its files are. Some can't bring files back, and some leave the old files where they are and put only new ones in the bucket. The app says so before you choose |
+| **Files from one bucket to another** | Yes, between one that the app makes and one of your own |
+
+- **Plan for an interruption.** Everything goes from the server to the app and back, so it depends on how much there is and on the internet connection
+  of both. Count on at least a quarter of an hour, and on hours for many gigabytes. Tell people first: what they enter on the way is lost. Keep the app open until it is done.
+- **It needs room.** The Deployer needs space for the compressed copy, and the disk of the server for the dump of its database and for the files of a bucket.
+- **The old place.** The app deletes a database or a bucket that it made, and the plan lists it. Amazon RDS and Google Cloud SQL keep a last copy of a database. One of your own stays as it is, and so does a database on
+  the data server of another product. Delete those yourself when you are sure. The copy is among your [backups](#back-up-a-deployment-delete-it-and-bring-it-back) until you delete it.
+- **From one of your own to another one of your own,** the app copies nothing when you change the address: move the data yourself first, then enter the new one.
+- **Back to Google Cloud SQL within a week** can fail when the files have stayed in Cloud Storage, because Google keeps the name of a deleted database for a while. Choose another place until then.
+- **A data server that others share** can't be given up while they use it. Move or delete those first.
+- **Install updates first.** An older version of a product may not say yet how its data can be copied. The app then says so at the choice.
+- **For what the app can't move,** set up a new deployment and bring the data over the way the makers describe. For Forgejo, see
+  [its storage settings](https://forgejo.org/docs/latest/admin/setup/storage/) and [its command line](https://forgejo.org/docs/latest/admin/command-line/). For Documenso, see [its storage settings](https://docs.documenso.com/docs/self-hosting/configuration/storage).
 
 ### Google Cloud without a key file
 

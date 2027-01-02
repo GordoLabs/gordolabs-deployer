@@ -5,6 +5,7 @@ import type {
 } from "./contract";
 
 import type { Product } from "../products";
+import type { Moving, Places } from "./moves";
 
 /** Thrown by any module for a failure the user can act on; the manager turns it into a UserError. */
 export class DeployError extends Error {
@@ -147,7 +148,7 @@ export interface DeploymentRecord {
    */
   off: "off" | "partly" | null;
   /** The backup whose data goes on the server once that runs. `begun`: part of it may be there, so the product may not start before all of it is. null: none, or it is there. */
-  restore: { backup: string; begun: boolean } | null;
+  restore: { backup: string; begun: boolean; /** It is this deployment's own data, on the way to the places in the settings. */ moving?: Moving } | null;
   /** The first-boot install failed, so the next follow() has to run it again. */
   installFailed: boolean;
   /** The site answered and the finishing steps completed. */
@@ -353,6 +354,8 @@ export interface TerraformRun {
   redact: string[];
   /** A deployment has finished before, so its database and its bucket hold something: a plan that deletes one is refused. */
   inUse?: boolean;
+  /** Except one that these go away from: the app has a copy, or makes one before it applies the plan. */
+  leaves?: Moving;
   signal?: AbortSignal;
 }
 
@@ -523,6 +526,8 @@ export interface BackupContents {
   database: DatabaseEngine | null;
   /** It has a copy of the files in a bucket. */
   files: boolean;
+  /** Made for a move: also a copy of what the two above leave out, a database on the server or of the user's own, or such files. */
+  moving?: { database: DatabaseEngine | null; files: boolean };
 }
 export interface Backup extends BackupContents {
   id: string;
@@ -548,8 +553,10 @@ export interface Copier {
    * It throws when the server can't say, such as when the connection is lost. `problem`: the server could not make the copy.
    */
   backUp(input: { ssh: SshTarget; product: Product; contents: BackupContents; keepStopped: boolean; out: Writable; signal: AbortSignal }): Promise<{ running: boolean; problem: DeployError | null }>;
-  /** Puts the data in the place of the server's own, and leaves the product stopped. Safe to repeat. */
-  restore(input: { ssh: SshTarget; product: Product; contents: BackupContents; source: Readable; signal: AbortSignal }): Promise<void>;
+  /** Puts the data in the place of the server's own, and leaves the product stopped. Safe to repeat. `move`: where the settings of the server say now. */
+  restore(input: { ssh: SshTarget; product: Product; contents: BackupContents; source: Readable; signal: AbortSignal; move?: Moving & { to: Places } }): Promise<void>;
+  /** Whether the server gets into a database and a storage of the user's own, may do there what a move does, and finds them empty. Throws DeployError. */
+  tryPlaces(input: { ssh: SshTarget; product: Product; database: { engine: DatabaseEngine; values: Record<string, string | undefined> } | null; storage: Record<string, string | undefined> | null; signal: AbortSignal }): Promise<void>;
 }
 
 export interface ServerOnboarding {

@@ -1737,7 +1737,7 @@ describe("another product", () => {
   });
 
   it("offers only what a product for DynamoDB can use", async () => {
-    await openView(library({ target: "aws", about: { ...infoOf(LIBRARY), database: { engines: [], dynamodb: true } } }));
+    await openView(library({ target: "aws", about: { ...infoOf(LIBRARY), database: { engines: [], dynamodb: true, own: false } } }));
     await heading("Review your choices");
     await press("Edit database");
     await heading("Choose where the database and the files are");
@@ -1821,15 +1821,44 @@ describe("another product", () => {
     expect(document.body.textContent).not.toMatch(/example (password|key)/);
   });
 
-  it("fixes the place of the data after the deployment, and says what a deletion takes along", async () => {
+  it("lets the data go to another place after the deployment, and says what that means", async () => {
     await openView(preview("library-ready"));
+    await press("Change settings");
+    await press("Edit files");
+    await screen.findByText(/Choose another place, and the app moves the data there/);
+    const radio = (name: string, n = 0) => screen.getAllByRole("radio", { name })[n] as HTMLInputElement;
+    expect(screen.queryByText(/will move$/)).toBeNull();
+    // Its tables can't go to DynamoDB.
+    expect(radio("Amazon DynamoDB").disabled).toBe(true);
+    expect(screen.queryByText("The app can't copy anything into or out of Amazon DynamoDB.")).not.toBeNull();
+    await user.click(radio("On the server", 0));
+    await screen.findByText("The database will move");
+    await user.click(radio("On the server", 1));
+    const note = (await screen.findByText("The database and the files will move")).closest("section, div")!.textContent!;
+    expect(note).toContain("is offline during the change");
+    expect(note).toContain("what they enter while the data is on its way is lost");
+    await user.click(radio("A database of your own"));
+    expect(screen.queryByText(/Your new database has to be empty/)).not.toBeNull();
+    // It stays PostgreSQL.
+    expect((screen.getByRole("combobox", { name: "Kind of database" }) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("repeats in the plan what moves", async () => {
+    await openView(preview("library-move"));
+    await heading("Check the plan");
+    expect(screen.queryByText("The database and the files will move")).not.toBeNull();
+    expect(document.body.textContent).toContain("the app deletes the old database on the server and the old files on the server");
+  });
+
+  it("fixes the place of data that can't move, and says what a deletion takes along", async () => {
+    await openView({ ...preview("library-ready"), dataMoves: null, dataFixed: true });
     await press("Delete…");
     expect(screen.getByRole("dialog").textContent).toContain("The app also deletes the database and the files that it made in your account, with everything in them.");
     expect(screen.getByRole("dialog").textContent).toContain("one last snapshot of the data disk and of the database");
     await press("Keep it");
     await press("Change settings");
     await press("Edit files");
-    await screen.findByText(/The place can't change any more/);
+    await screen.findByText(/The app can't move the data of this deployment/);
     expect((screen.getAllByRole("radio", { name: "On the server" })[0]!.closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
     expect((screen.getByRole("radio", { name: "2 GB memory" }).closest("fieldset") as HTMLFieldSetElement).disabled).toBe(false);
   });

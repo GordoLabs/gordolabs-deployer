@@ -6,6 +6,7 @@ import type {
   AppInfo, BackupView, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
   Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, Usage, UserError,
 } from "../shared/contract";
+import { movingTo } from "../shared/moves";
 import { startingWith } from "../shared/suggest";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
@@ -187,9 +188,9 @@ export const TRACKER = parseProduct({
 export const LIBRARY = parseProduct({
   format: 1, id: "library", name: "Example Library", summary: "Keeps what people upload.", data: "Your uploads", exampleDomain: "library.example.com", health: "/healthz",
   install: { compose: "compose.yaml", service: "web", port: 8080 },
-  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" },
+  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" }, own: { service: "db", folder: "postgres" },
     dynamodb: { tables: [{ name: "items", key: { name: "id", type: "S" }, sort: { name: "at", type: "N" }, expires: "until", indexes: [{ name: "by-owner", key: { name: "owner", type: "S" } }] }], env: { DYNAMODB_PREFIX: "{prefix}", DYNAMODB_KEY: "{accessKeyId}", DYNAMODB_SECRET: "{secretAccessKey}" } } },
-  storage: { purpose: "Pictures and attachments that people upload.", env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
+  storage: { purpose: "Pictures and attachments that people upload.", folders: { uploads: "uploads" }, env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
 });
 const INFO = new Map([DRAFTMESH, DEPLOYER, TRACKER, LIBRARY].map((product) => [product.id, infoOf(product)]));
 
@@ -210,7 +211,7 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer" && change.settings?.database?.kind !== "dynamodb", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
-    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
+    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: false, dataMoves: change.diskFixed && change.settings ? { database: change.settings.database, storage: change.settings.storage } : null, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
@@ -281,6 +282,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   "deployer-ready": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "ready", diskFixed: true, finishing: finished, upgradeAvailable: true })],
   "tracker-questions": () => [fakeView({ product: "tracker", ...settled, stage: "draft", settings: { ...settled.settings!, domain: "issues.example.com" } })],
   "library-draft": () => [fakeView({ product: "library", ...settled, target: "aws", stage: "draft", dataServers: [{ id: "git", name: "git.example.com", engine: "postgres", region: "us-east-1" }], settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium" } })],
+  "library-move": () => [fakeView({
+    ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "review", canDiscard: true, diskFixed: true,
+    settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
+    dataMoves: { database: null, storage: null }, review: { ...reviewFor("aws", false)!, create: [{ label: "Managed database", count: 1 }, { label: "Bucket", count: 1 }], moves: { database: true, files: true } },
+  })],
   "library-ready": () => [fakeView({
     ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "ready", diskFixed: true, finishing: { ...finished, setupLinkReady: false },
     settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
@@ -356,7 +362,7 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   ])),
   "backing-up": () => [fakeView({ ...created("session"), stage: "applying", turning: "backup", diskFixed: true, progress: steps(BACKUP_STEPS, 1).map((step, i) => (i === 1 ? { ...step, note: "148 MB" } : step)) })],
   restoring: () => [fakeView({
-    ...created("session"), stage: "finishing", diskFixed: true, restoring: { domain: "docs.example.com", createdAt: "2026-01-15T10:00:00.000Z" },
+    ...created("session"), stage: "finishing", diskFixed: true, restoring: { domain: "docs.example.com", createdAt: "2026-01-15T10:00:00.000Z", moving: false },
     finishing: { ...finished, setupLinkReady: false, restore: { state: "active", log: [{ at: at(0), text: "Sending the backup of docs.example.com to the server (148 MB)." }] } },
   })],
   off: () => [fakeView({ ...created("session"), stage: "off", off: "off", diskFixed: true })],
@@ -416,6 +422,7 @@ function reviewFor(target: TargetId, replaces: boolean): DeploymentView["review"
     workos: null,
     project: null,
     source: null,
+    moves: null,
   };
 }
 
@@ -517,7 +524,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     const dns = dnsHost && !view.ownsDnsRecord ? { provider: dnsHost.provider, domain, replaces: null, proxied: dnsHost.proxied, proxyOnly: false } : null;
     const wanted = view.settings.project;
     const project = wanted && view.target === "digitalocean" ? { name: wanted.name, create: wanted.id === "" } : null;
-    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project, source: sourceChange(view) } });
+    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project, source: sourceChange(view), moves: view.dataMoves && movingTo(view.dataMoves, view.settings) } });
   }
 
   function sourceChange({ id, repository, branch, releaseCommit }: DeploymentView): PlanReview["source"] {
@@ -710,7 +717,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       const problem = input && unreadable(input);
       if (problem) return problem;
       const { repository, branch } = input ?? common;
-      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: backup ? { ...settled.settings!, domain: backup.domain, ...(target === backup.target ? {} : { region: "", size: "" }) } : startOf(target, product, usage), restoring: backup ? { domain: backup.domain, createdAt: backup.createdAt } : null, repository, branch, ownSource: input ? ownOf(common, input) : null });
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: backup ? { ...settled.settings!, domain: backup.domain, ...(target === backup.target ? {} : { region: "", size: "" }) } : startOf(target, product, usage), restoring: backup ? { domain: backup.domain, createdAt: backup.createdAt, moving: false } : null, repository, branch, ownSource: input ? ownOf(common, input) : null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },

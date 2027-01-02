@@ -98,3 +98,47 @@ it("touches nothing when it can't tell how the product reaches its database", as
   await expect(copier.backUp({ ssh: target, product: other, contents: contents({ database: { kind: "managed", size: "s" } }), keepStopped: false, out: new PassThrough(), signal })).rejects.toThrow("could not find out");
   expect(ran).toEqual([]);
 });
+
+const movable = { ...product, database: { ...product.database!, own: { service: "db", folder: "postgres" } }, storage: { ...product.storage!, folders: { lfs: "git/lfs" } } };
+const BUCKET = { kind: "own" as const, endpoint: "https://s3.example.com", region: "us-east-1", bucket: "files", accessKeyId: "AKIAEXAMPLE" };
+
+it("takes the database and the files off the server in a move, and back onto it", async () => {
+  const there = { database: { ...own, tls: false }, storage: BUCKET };
+  const away = server([]);
+  const copy = { ...contents(), moving: { database: "postgres" as const, files: true } };
+  await away.copier.backUp({ ssh: target, product: movable, contents: copy, keepStopped: true, out: new PassThrough(), signal });
+  await away.copier.restore({ ssh: target, product: movable, contents: copy, source: Readable.from(["x"]), signal, move: { database: true, files: true, to: there } });
+  const back = server([]);
+  const other = { ...contents(there), moving: { database: "postgres" as const, files: true } };
+  await back.copier.backUp({ ssh: target, product: movable, contents: other, keepStopped: true, out: new PassThrough(), signal });
+  await back.copier.restore({ ssh: target, product: movable, contents: other, source: Readable.from(["x"]), signal, move: { database: true, files: true, to: { database: null, storage: null } } });
+  const scripts = [...away.ran, ...back.ran].map(({ script }) => script).filter((script) => script.startsWith("main"));
+  expect(scripts).toHaveLength(4);
+  for (const script of scripts) {
+    isScript(script);
+    expect(script).not.toContain(PASSWORD);
+  }
+  const [out, into, fetched, home] = scripts as [string, string, string, string];
+  expect(out).toMatch(/docker compose exec -T db .*pg_dump/);
+  expect(into).toContain('mv "$work/data/git/lfs" "$work/files/lfs"');
+  expect(into).toContain('rm -rf "$work/data/postgres"');
+  // A folder that the product says nothing about would be lost.
+  expect(fetched).toContain("which tracker has no folder for");
+  expect(home).toMatch(/docker compose exec -T db .*pg_restore/);
+  expect(home).toContain('to="$work/data/git/lfs"');
+  // A copy there deletes nothing that somebody else put into the bucket.
+  expect(Buffer.from(/echo '([^']+)' \| base64 -d > "\$work\/tool\.sh"\n.*rclone/.exec(into)?.[1] ?? "", "base64").toString()).toContain("rclone copy");
+});
+
+it.each([
+  ["", "deployer-try: database\ndeployer-try: database used", "Your database is not empty."],
+  ["", "deployer-try: database\ndeployer-try: database rights", "The app may not do enough in your database."],
+  ["", "deployer-try: database\ndeployer-try: files\nno route", "The server can't use your bucket."],
+  ["", "no docker", "The new place could not be checked."],
+])("says why a new place does not do%s: %s", async (_none, stderr, title) => {
+  const { copier, ran } = server([{ code: 1, stderr: `${stderr}\n${PASSWORD}` }]);
+  const error = await copier.tryPlaces({ ssh: target, product: movable, database: { engine: "postgres", values: databaseValues(own, PASSWORD) }, storage: { bucket: "files", accessKeyId: "a", secretAccessKey: "example-storage-key", endpoint: "https://s3.example.com" }, signal }).catch((e: unknown) => e);
+  expect(error).toMatchObject({ user: { title } });
+  expect((error as { user: { detail: string } }).user.detail).not.toContain(PASSWORD);
+  isScript(ran[0]!.script);
+});

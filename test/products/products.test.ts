@@ -82,7 +82,7 @@ describe("data that is not on the server", () => {
     const pk = { name: "pk", type: "S" };
     const dynamodb = (tables: unknown, env: unknown = { T: "{prefix}" }) => parseProduct({ ...TRACKER, database: { dynamodb: { tables, env } } }).database;
     expect(dynamodb([{ name: "items", key: pk }])).toEqual({ engines: [], env: {}, dynamodb: { tables: [{ name: "items", key: pk, indexes: [] }], env: { T: "{prefix}" } } });
-    expect(infoOf(parseProduct({ ...TRACKER, database: { dynamodb: { tables: [{ name: "items", key: pk }], env: { T: "{prefix}" } } } })).database).toEqual({ engines: [], dynamodb: true });
+    expect(infoOf(parseProduct({ ...TRACKER, database: { dynamodb: { tables: [{ name: "items", key: pk }], env: { T: "{prefix}" } } } })).database).toEqual({ engines: [], dynamodb: true, own: false });
     expect(() => parseProduct({ ...TRACKER, database: { env: { A: "{host}" } } })).toThrow("at least one database");
     const index = { name: "by-x", key: { name: "x", type: "S" } };
     for (const [tables, message] of [
@@ -95,6 +95,25 @@ describe("data that is not on the server", () => {
     // Only one of them is set at a time.
     const both = { engines: ["postgres"], env: { DB: "{url}" }, dynamodb: { tables: [{ name: "items", key: pk }], env: { DB: "{prefix}" } } };
     expect(parseProduct({ ...TRACKER, database: both }).database?.dynamodb?.env).toEqual({ DB: "{prefix}" });
+  });
+
+  it("says how the app can move it, and names no folder that is not the product's", () => {
+    const own = { service: "db", folder: "postgres" };
+    const database = { engines: ["postgres"], env: { DB: "{url}" }, own };
+    const storage = { env: { B: "{bucket}" }, folders: { lfs: "git/lfs", avatars: "data/avatars" } };
+    expect(infoOf(parseProduct({ ...TRACKER, database, storage }))).toMatchObject({ database: { own: true }, storage: { moves: "both", stay: false } });
+    expect(infoOf(parseProduct({ ...TRACKER, storage: { env: storage.env, stay: true } })).storage).toMatchObject({ moves: "away", stay: true });
+    expect(infoOf(parseProduct({ ...TRACKER, storage: { env: storage.env } })).storage).toMatchObject({ moves: null });
+    for (const folder of ["../etc", "/etc", "a/../b", "caddy", "caddy/data", "secrets.env", "lost+found", ".deployer-backup", "a b", "$(id)", ""]) {
+      expect(() => parseProduct({ ...TRACKER, database: { ...database, own: { ...own, folder } } }), folder).toThrow("database.own.folder");
+      expect(() => parseProduct({ ...TRACKER, storage: { ...storage, folders: { lfs: folder } } }), folder).toThrow("storage.folders.lfs");
+    }
+    expect(() => parseProduct({ ...TRACKER, database: { ...database, own: { ...own, service: "db;id" } } })).toThrow("database.own.service");
+    expect(() => parseProduct({ ...TRACKER, storage: { ...storage, folders: { "a/b": "x" } } })).toThrow("top of the bucket");
+    expect(() => parseProduct({ ...TRACKER, storage: { ...storage, folders: { a: "files", b: "files/b" } } })).toThrow("inside another");
+    expect(() => parseProduct({ ...TRACKER, storage: { ...storage, folders: { a: "postgres/x" } }, database })).toThrow("folder of the database");
+    expect(() => parseProduct({ ...TRACKER, storage: { ...storage, stay: true } })).toThrow("together");
+    expect(() => parseProduct({ ...TRACKER, database: { ...database, engines: ["mysql"] } })).toThrow("postgres");
   });
 
   it("puts the bucket in the path, except at Amazon", () => {

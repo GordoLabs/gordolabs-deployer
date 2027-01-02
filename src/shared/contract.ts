@@ -49,9 +49,12 @@ export interface ProductInfo {
   /** It can send email (DeploymentSettings.email); null when it can't. `required`: it does not work without. `purpose`: what it sends. */
   email: { required: boolean; purpose: string | null } | null;
   /** Its database can be somewhere else than on its server (DeploymentSettings.database); null when it can't. */
-  database: { engines: DatabaseEngine[]; /** At AWS it can use DynamoDB. */ dynamodb: boolean } | null;
-  /** So can its files (DeploymentSettings.storage). `purpose`: what they are. */
-  storage: { purpose: string | null } | null;
+  database: { engines: DatabaseEngine[]; /** At AWS it can use DynamoDB. */ dynamodb: boolean; /** The app can copy the one on the server. */ own: boolean } | null;
+  /**
+   * So can its files (DeploymentSettings.storage). `purpose`: what they are. `moves`: once it runs, they can leave the server ("away"), or also come back
+   * ("both"). `stay`: what is on the server then stays there, and only new ones go elsewhere.
+   */
+  storage: { purpose: string | null; moves: "both" | "away" | null; stay: boolean } | null;
   /** The folder on the server that holds everything worth a backup. */
   dataFolder: string;
 }
@@ -377,6 +380,8 @@ export interface PlanReview {
    * nobody could say, and the user went on all the same. Null when it stays.
    */
   source: { from: CodeVersion; to: CodeVersion; older: boolean } | null;
+  /** What goes to another place (DeploymentView.dataMoves has the one it is at). Null when nothing does. */
+  moves: { database: boolean; files: boolean } | null;
 }
 export interface CodeVersion {
   repository: string;
@@ -497,7 +502,7 @@ export interface DeploymentView {
   /** backUp() can be used for it once it is ready. */
   canBackUp: boolean;
   /** It gets the data of this backup, which is not there yet. */
-  restoring: { domain: string; createdAt: string } | null;
+  restoring: { domain: string; createdAt: string; /** It is this deployment's own, which goes to another place. */ moving: boolean } | null;
   /** turnOff() can be used for it, now or once it is at rest. */
   canTurnOff: boolean;
   /** It is off, and turning it on makes a new server. Until then its settings can still change. */
@@ -522,8 +527,10 @@ export interface DeploymentView {
   canDiscard: boolean;
   /** The documents disk can no longer be changed. */
   diskFixed: boolean;
-  /** Nor can the place of the database and the files. */
+  /** Nor can the place of the database and the files, for now or for good: see dataMoves. */
   dataFixed: boolean;
+  /** Something is deployed, and the app can move its data. Where that is now. */
+  dataMoves: Pick<DeploymentSettings, "database" | "storage"> | null;
   /** Data servers of other deployments in the same account that this one's database could go to. In any region: only those in its own will do. */
   dataServers: { id: string; name: string; engine: DatabaseEngine; region: string }[];
   /** The deployment whose data server this one uses. Null when it uses none. */

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { DeploymentSettings, DeploymentView, DnsProviderId, Finishing, PlanReview, ProgressStep, Stage, TargetOptions, UserError, WebLimitState } from "../shared/contract";
 import { DEPLOYER, infoOf, productOf, type Product } from "../products";
 import type { DeploymentRecord, PlannedChange, Release, Source, TargetAdapter, TerraformRun } from "../shared/internal";
+import type { Moving } from "../shared/moves";
 import { OTHER_LABEL } from "./progress";
 
 const MACHINES: ReadonlySet<string> = new Set(["aws_instance", "azurerm_linux_virtual_machine", "google_compute_instance", "digitalocean_droplet"]);
@@ -51,6 +52,8 @@ export interface Planned {
   sharedData: DeploymentRecord["sharedData"];
   dns: PlanReview["dns"];
   workos: PlanReview["workos"];
+  /** What has to be copied before the plan is carried out. */
+  moves: Moving | null;
   /** Nobody asked for it here: it was made because the checks of a new version passed. A newer version may take its place. */
   automatic?: boolean;
 }
@@ -152,6 +155,10 @@ export const canTurnOff = ({ target, product, applied, removing, move, restore }
 export const canBackUp = ({ product, applied, ready, removing, move, off, restore, settings }: DeploymentRecord): boolean =>
   product !== DEPLOYER.id && settings.database?.kind !== "dynamodb" && applied && ready && !removing && move === null && off === null && restore === null;
 
+/** Where the data is that can go to another place. Once a move has begun, it can still change its mind. */
+export const movesFrom = (record: DeploymentRecord): Pick<DeploymentSettings, "database" | "storage"> | null =>
+  (canBackUp(record) || (record.restore?.moving && record.hasResources && !record.removing) ? { database: record.settings.database, storage: record.settings.storage } : null);
+
 /** It is off, and turning it on makes a new server. */
 export const rebuilds = ({ off, target }: DeploymentRecord): boolean => off === "off" && target === "digitalocean";
 
@@ -201,7 +208,8 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: 
     canAbandon: canAbandon(rt),
     canDiscard: canDiscard(rt),
     diskFixed: record.target !== "server" && record.everApplied,
-    dataFixed: record.everApplied,
+    dataFixed: record.everApplied && movesFrom(record) === null,
+    dataMoves: record.everApplied ? movesFrom(record) : null,
     ...data,
     sshOpen: record.target !== "server" && record.hasResources && record.sshCidr !== "",
     webLimit: webLimitState(rt),
@@ -224,7 +232,7 @@ export const labeller = (record: DeploymentRecord, adapter: TargetAdapter) => (t
     ? `Install ${productOf(record).name} on ${record.server?.host ?? "your server"}`
     : adapter.resourceLabels[type] ?? OTHER_LABEL;
 
-export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"], source: PlanReview["source"]): PlanReview {
+export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"], source: PlanReview["source"], moves: PlanReview["moves"]): PlanReview {
   const count = (...actions: PlannedChange["action"][]) => {
     const totals = new Map<string, number>();
     for (const c of changes) if (actions.includes(c.action)) totals.set(labelOf(c.type), (totals.get(labelOf(c.type)) ?? 0) + 1);
@@ -241,5 +249,6 @@ export function toReview(changes: PlannedChange[], labelOf: (type: string) => st
     workos,
     project,
     source,
+    moves,
   };
 }

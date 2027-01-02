@@ -14,7 +14,7 @@
 //   leaves the deployment as it was. Likewise "partly" off before the first machine stops or starts.
 //
 // The data of a backup goes on a new server once that answers, so that the product has made its secrets and its databases. Then the
-// installation runs again. While data is copied off a server, the record says that the installation failed: whatever happens, the product starts again.
+// installation runs again. A move of the data to another place works the same way, with a copy of its own made just before the apply (copyToMove). While data is copied off a server, the record says that the installation failed: whatever happens, the product starts again.
 //
 // The limit to Cloudflare's addresses comes last and goes first: the firewall closes only once the site
 // has opened through the proxy (watchWeb), and opens in the apply, before syncDns() touches the record.
@@ -34,11 +34,12 @@ import { CLOUDFLARE_IPV4 } from "../dns/cloudflare-ranges";
 import { secretsOf as dnsSecretsOf } from "../dns/common";
 import { isPublicIpv4 } from "../dns/public-ip";
 import { nextStep, removeOwn, sameName } from "../dns/record";
-import { DATA_SHARES, databaseAccount, storageAccount } from "../shared/data-services";
+import { DATA_SHARES, databaseAccount, databaseValues, storageAccount, storageValues } from "../shared/data-services";
+import { databaseProblem, filesProblem, movingTo, type Moving } from "../shared/moves";
 import { startingWith } from "../shared/suggest";
 import { accountOf, needsPassword } from "../shared/email";
-import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, ownSecrets, productOf, type Product } from "../products";
-import { misfits, outsideOf, startFrom } from "../engine/backups";
+import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, ownSecrets, productOf, sentence, type Product } from "../products";
+import { copyFor, misfits, outsideOf, startFrom, strays } from "../engine/backups";
 import { InvalidSource } from "../engine/source";
 import type { Draftmesh } from "../draftmesh";
 import { isDocumented, writeHandbook } from "../handbook";
@@ -59,7 +60,7 @@ import type { Picker } from "./picker";
 import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
-  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, hasEdits, isBehindProxy, isFirewallOnly, isLimited, isMachine, isPlainUpdate, labeller, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
+  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, hasEdits, isBehindProxy, isFirewallOnly, isLimited, isMachine, isPlainUpdate, labeller, movesFrom, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
   type Pending, type Runtime,
 } from "./view";
 
@@ -156,6 +157,8 @@ interface Entry extends Runtime {
   /** Sees to the limit to Cloudflare while the deployment is at rest (watchWeb). */
   watch: { abort: AbortController; done: Promise<void> } | null;
   saving: Promise<void>;
+  /** Remote access was off before the data moved, and goes off again after it. */
+  closes: boolean;
   /** The user has said, in this session, what the recorded client secret is (or that there is none). */
   secretKnown: boolean;
   secretAsked: boolean;
@@ -358,7 +361,7 @@ export function createManager(deps: ManagerDeps): Manager {
     return {
       record, pending: null, own: null, planned: null, stage: "draft", progress: [], review: null, finishing: null, error: null,
       problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, turning: null, moveSilent: false, soon: null, poll: null, busy: false, job: null,
-      limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), secretKnown: false, secretAsked: false,
+      limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), closes: false, secretKnown: false, secretAsked: false,
     };
   }
 
@@ -744,7 +747,12 @@ export function createManager(deps: ManagerDeps): Manager {
         rt.error = user;
       }
       rt.follow = null;
-      if (rt.stage === "ready") watchWeb(rt);
+      if (rt.stage === "ready") {
+        const closes = rt.closes && !rt.busy;
+        rt.closes = false;
+        if (closes) void closeAgain(rt);
+        else watchWeb(rt);
+      }
       emit(rt);
     })();
     emit(rt);
@@ -755,15 +763,18 @@ export function createManager(deps: ManagerDeps): Manager {
     const { backup: id } = rt.record.restore!;
     const backup = deps.backups.get(id);
     if (!backup) throw refuse("The backup is not here any more.", "Without it, this server stays empty. Delete this deployment, then add the backup file again and deploy it from there.");
+    const { moving } = rt.record.restore!;
     const log: LogLine[] = [];
     const tell = (text: string): void => {
       addLines(log, wording(text), deps.now());
       rt.finishing = { ...rt.finishing!, restore: { state: "active", log } };
       emit(rt);
     };
-    tell(`Sending the backup of ${backup.domain} to the server (${Math.max(1, Math.round(backup.bytes / MB))} MB).`);
-    await save(rt, { restore: { backup: id, begun: true } });
-    await deps.copier.restore({ ssh: await sshTarget(rt), product: productOf(rt.record), contents: backup, source: deps.backups.open(id), signal });
+    tell(`${moving ? "Sending the data" : `Sending the backup of ${backup.domain}`} to the server (${Math.max(1, Math.round(backup.bytes / MB))} MB).`);
+    await save(rt, { restore: { ...rt.record.restore!, begun: true } });
+    await deps.copier.restore({ ssh: await sshTarget(rt), product: productOf(rt.record), contents: backup, source: deps.backups.open(id), signal, ...(moving ? { move: { ...moving, to: rt.record.settings } } : {}) });
+    // Its old database on the data server of another product is not used any more.
+    if (moving) await leaveData(rt, rt.record.sharedData?.from);
     await save(rt, { restore: null, installFailed: true });
     if (!current()) return false;
     tell(`The data is on the server. Starting ${productOf(rt.record).name} with it.`);
@@ -1056,7 +1067,7 @@ export function createManager(deps: ManagerDeps): Manager {
   /** What a plan or destroy runs with, for the recorded account only. `prepare`: also make the provider ready for a plan. */
   async function buildRun(
     rt: Entry, record: DeploymentRecord, { oidcClientSecret: clientSecret, answers = {}, gitToken }: Pick<DeploymentSecrets, "oidcClientSecret" | "answers" | "gitToken">,
-    prepare: boolean, signal?: AbortSignal,
+    prepare: boolean, signal?: AbortSignal, leaves = record.restore?.moving,
   ): Promise<TerraformRun> {
     const adapter = adapterOf(rt);
     const credentials = await needCredentials(rt);
@@ -1075,6 +1086,7 @@ export function createManager(deps: ManagerDeps): Manager {
       },
       redact: [...adapter.secretsOf(credentials), ...(clientSecret ? [clientSecret] : []), ...(gitToken ? [gitToken] : []), ...Object.values(answers), keyPair.privateKey],
       inUse: record.everApplied,
+      ...(leaves ? { leaves } : {}),
       ...(signal ? { signal } : {}),
     });
   }
@@ -1230,7 +1242,7 @@ export function createManager(deps: ManagerDeps): Manager {
       record.id !== id && record.target === target && record.accountId === accountId && hasRoom(record, id) && record.settings.database?.kind === "machine"
         ? [{ id: record.id, name: record.settings.domain, engine: record.settings.database.engine, region: record.settings.region }] : []);
     return {
-      dataServers: servers, sharesData: usersOf(rt), restoring: rt.record.restore && { domain: backupOf(rt)?.domain ?? "", createdAt: backupOf(rt)?.createdAt ?? "" },
+      dataServers: servers, sharesData: usersOf(rt), restoring: rt.record.restore && { domain: backupOf(rt)?.domain ?? "", createdAt: backupOf(rt)?.createdAt ?? "", moving: rt.record.restore.moving !== undefined },
       dataServer: database?.kind === "shared" ? entries.get(database.from)?.record.settings.domain ?? (sharedData?.from === database.from ? sharedData.name : "a deployment that is not in the list") : null,
     };
   }
@@ -1257,12 +1269,12 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   /** Gives up its places on data servers, except on the one of `except`. */
-  async function leaveData({ record: { id, sharedData } }: Entry, except?: string): Promise<void> {
+  async function leaveData({ record: { id, sharedData, restore } }: Entry, except?: string): Promise<void> {
     for (const other of entries.values()) {
       const { share } = other.record;
       if (!share || other.record.id === except || !share.used.some((u) => u.id === id && !u.gone)) continue;
-      // Without data in it, the next one can have it.
-      const used = sharedData?.from === other.record.id ? share.used.map((u) => (u.id === id ? { ...u, gone: true } : u)) : share.used.filter((u) => u.id !== id);
+      // Without data in it, the next one can have it. During a move, there may be some in each.
+      const used = sharedData?.from === other.record.id || restore?.moving ? share.used.map((u) => (u.id === id ? { ...u, gone: true } : u)) : share.used.filter((u) => u.id !== id);
       await save(other, { share: { ...share, used } });
       emit(other);
     }
@@ -1270,9 +1282,10 @@ export function createManager(deps: ManagerDeps): Manager {
 
   /** Takes a place on the data server that the settings name, and sees to it that the password is known. */
   async function joinData(rt: Entry, { database }: DeploymentSettings): Promise<SharedData | null> {
-    await leaveData(rt, database?.kind === "shared" ? database.from : undefined);
-    if (database?.kind !== "shared") return null;
     const { record } = rt;
+    // What runs keeps its place until its data has moved.
+    if (!record.everApplied) await leaveData(rt, database?.kind === "shared" ? database.from : undefined);
+    if (database?.kind !== "shared") return null;
     const before = record.sharedData?.from === database.from ? record.sharedData : null;
     const known = before !== null && Boolean((await secretAnswersOf(rt))[DATABASE_PASSWORD]);
     const other = entries.get(database.from);
@@ -1300,8 +1313,8 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   /** What an apply says about the data server. One from before they could be shared stays as it is, because its script runs only once. */
-  function shareOf({ share, everApplied, settings: { database } }: DeploymentRecord, output: string | undefined): DataShare | null {
-    if (database?.kind !== "machine" || (everApplied && !share)) return null;
+  function shareOf({ share, everApplied, restore, settings: { database } }: DeploymentRecord, output: string | undefined): DataShare | null {
+    if (database?.kind !== "machine" || (everApplied && !share && !restore?.moving?.database)) return null;
     const { host, port, ...network } = (JSON.parse(output ?? "null") ?? {}) as Record<string, unknown>;
     if (typeof host !== "string" || typeof port !== "number") return share;
     return { host, port, network: network as Record<string, string>, used: share?.used ?? [] };
@@ -1374,8 +1387,27 @@ export function createManager(deps: ManagerDeps): Manager {
   /** The data of a backup needs the same kinds of places as before. */
   const backupNeeds = (rt: Entry, settings: DeploymentSettings): FieldErrors => {
     const backup = backupOf(rt);
-    return backup ? misfits(backup, settings) : {};
+    const moving = rt.record.restore?.moving;
+    return !backup ? {} : moving ? strays(backup, infoOf(productOf(rt.record)), moving, rt.record.settings, settings) : misfits(backup, settings);
   };
+
+  /** What has to be copied before a server that runs gets these settings. A move that has begun has its copy. */
+  const movesWith = ({ record }: Entry, settings: DeploymentSettings): Moving | null => (record.everApplied && !record.restore ? movingTo(record.settings, settings) : null);
+
+  function moveNeeds(rt: Entry, next: DeploymentSettings): FieldErrors {
+    const moves = movesWith(rt, next);
+    if (!moves) return {};
+    const { record, pending } = rt;
+    const about = infoOf(productOf(record));
+    const users = moves.database ? usersOf(rt).map(({ name }) => name) : [];
+    const general = record.settings.database?.kind === "dynamodb" ? "The app can't copy data while some of it is in Amazon DynamoDB."
+      : movesFrom(record) === null ? "The data can't move right now. The site has to be up first."
+        : pending?.release !== undefined && pending.release.commit !== record.releaseCommit ? "Install the update first, then move the data." : null;
+    const database = moves.database ? databaseProblem(about, record.settings.database, next.database)
+      ?? general ?? (users.length > 0 ? `${users.join(" and ")} ${users.length > 1 ? "keep their databases" : "keeps its database"} on this data server. Move or delete ${users.length > 1 ? "those" : "that"} first.` : null) : null;
+    const storage = moves.files ? filesProblem(about, record.settings.storage, next.storage) ?? general : null;
+    return { ...(database ? { database } : {}), ...(storage ? { storage } : {}) };
+  }
 
   async function checkPlan(rt: Entry): Promise<void> {
     notRemoving(rt);
@@ -1387,7 +1419,7 @@ export function createManager(deps: ManagerDeps): Manager {
       ...deps.validateSettings(rt.record.target, settings, product),
       ...Object.fromEntries(missingAnswers(product, await secretAnswersOf(rt)).map((id) => [answerField(id), "This needs an answer."])),
       ...(await emailNeeds(rt, product.email ? settings.email : null, undefined)),
-      ...(await dataNeeds(rt, supported(settings, product), {})), ...sharedNeeds(rt, settings), ...lostData(rt, product), ...backupNeeds(rt, settings),
+      ...(await dataNeeds(rt, supported(settings, product), {})), ...sharedNeeds(rt, settings), ...moveNeeds(rt, supported(settings, product)), ...lostData(rt, product), ...backupNeeds(rt, settings),
     };
     if (Object.keys(fields).length > 0) {
       throw new InvalidSettings({ title: "Some settings still need your attention.", hint: "Go back to the settings and correct them." }, fields);
@@ -1453,7 +1485,8 @@ export function createManager(deps: ManagerDeps): Manager {
     const release = await releaseFor(rt);
     note(rt, settings.image.kind === "custom" ? `Image: ${settings.image.image}` : `Version ${release.commit.slice(0, 7)} from ${release.repository}, branch ${release.branch}`);
     // SSH is needed until the first deployment has finished; afterwards it stays as the user left it.
-    const wantsSsh = isCloud(rt) && (!rt.record.outputs || rt.record.sshCidr !== "");
+    const moves = movesWith(rt, settings);
+    const wantsSsh = isCloud(rt) && (!rt.record.outputs || rt.record.sshCidr !== "" || moves !== null || rt.record.restore !== null);
     const sshCidr = wantsSsh ? `${await finisher.publicIpv4()}/32` : rt.record.sshCidr;
     // Under a new name, or without the proxy, the site must open the usual way first.
     const staysLimited = isLimited(rt.record) && wantsLimit(rt.record, settings) && settings.domain === rt.record.settings.domain;
@@ -1464,7 +1497,9 @@ export function createManager(deps: ManagerDeps): Manager {
     const secrets = { oidcClientSecret: rt.pending?.clientSecret ?? (await clientSecretOf(rt)), answers: await secretAnswersOf(rt), gitToken: release.token };
     note(rt, isCloud(rt) ? `Checking your sign-in details and the account${rt.record.accountLabel ? ` ${rt.record.accountLabel}` : ""}.` : "Checking the settings for your server.");
     let { bootKey } = rt.record;
-    let tfRun = await buildRun(rt, { ...rt.record, ...candidate }, secrets, true, signal);
+    // What a provider checks before it makes a new database, it has to check for a move too.
+    const fresh = moves ? { applied: false } : {};
+    let tfRun = await buildRun(rt, { ...rt.record, ...candidate, ...fresh }, secrets, true, signal, moves ?? undefined);
     if (settings.project) note(rt, `Checking the project ${settings.project.name}.`);
     const project = await planProject(rt, { ...rt.record, ...candidate });
     if (settings.dnsHost) note(rt, `Checking the address record for ${settings.domain} at ${DNS_NAMES[settings.dnsHost.provider]}.`);
@@ -1478,14 +1513,14 @@ export function createManager(deps: ManagerDeps): Manager {
     if (bootKey !== null && changes.some(isNewMachine)) {
       // The new one must let in the key the app has now, not the one that was replaced.
       bootKey = null;
-      tfRun = await buildRun(rt, { ...rt.record, ...candidate, bootKey }, secrets, true, signal);
+      tfRun = await buildRun(rt, { ...rt.record, ...candidate, ...fresh, bootKey }, secrets, true, signal, moves ?? undefined);
       changes = await terraform.plan(tfRun, noting(rt, tfRun));
     }
     if (changes.length === 0 && dns === null && workos === null && project === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
 
     const monthlyUsd = await monthlyPrice(rt, settings);
-    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey, sharedData };
-    rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project, sourceChange(rt, release));
+    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey, sharedData, moves };
+    rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project, sourceChange(rt, release), moves);
     rt.progress = [];
     rt.stage = "review";
   }
@@ -1562,17 +1597,33 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   async function applyJob(rt: Entry, signal: AbortSignal): Promise<void> {
-    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos, sharedData } = rt.planned!;
+    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos, sharedData, moves } = rt.planned!;
     const newMachine = changes.some(isNewMachine);
     rt.planned = null;
     rt.review = null;
-    const host = sharedData && !rt.record.sharedData ? entries.get(sharedData.from) : null;
+    const host = sharedData && rt.record.sharedData?.from !== sharedData.from ? entries.get(sharedData.from) : null;
     if (host === undefined || (host && !hasRoom(host.record, rt.record.id))) throw refuse("The data server was deleted or turned off after this plan was made.", "Choose another place for the database, then check the plan again.");
     if (host && host.record.share?.host !== sharedData?.host) throw refuse("The data server has another address since this plan was made.", "Check the plan again.");
     rt.stage = "applying";
     rt.setupUrl = null;
     rt.givenUp = false;
     emit(rt);
+    let copy: string | null = null;
+    if (moves) {
+      if (moves.database) notShared(rt);
+      try {
+        copy = await copyToMove(rt, moves, settings, planRun, changes, signal);
+      } catch (error) {
+        // Nothing has changed yet, so the product starts again where it was. What was asked for stays, to try it again.
+        const result = await failed(rt, error);
+        // Otherwise it starts first, and then this happens: see startFollow.
+        if (rt.record.ready && rt.closes) await changeFirewall(rt, { sshCidr: "" }, signal).then(() => save(rt, { sshCidr: "" })).catch(() => undefined);
+        if (rt.record.ready) rt.closes = false;
+        settle(rt);
+        keepProblem(rt, result);
+        return;
+      }
+    }
     const tfRun = await signedIn(rt, { ...planRun, signal });
     // First, and before anything is recorded: a server that starts without them lets nobody sign in.
     if (workos && workos.add.length > 0) await deps.workos.add(rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ?? "", workos.add);
@@ -1581,6 +1632,7 @@ export function createManager(deps: ManagerDeps): Manager {
       dnsReplaces: dns?.replaces ?? null,
       dnsProxyAgreed: dns?.proxyOnly ?? false,
       ...(newMachine ? { hostKey: null, installFailed: false, restore: rt.record.restore && { ...rt.record.restore, begun: false } } : {}),
+      ...(moves && copy ? { restore: { backup: copy, begun: false, moving: moves }, ...(moves.database ? { share: null } : {}) } : {}),
     });
     tellSharers(rt);
     await store.settleTemplates(rt.record.id).catch(() => undefined);
@@ -1780,12 +1832,6 @@ export function createManager(deps: ManagerDeps): Manager {
   function fixedSettings(rt: Entry, next: DeploymentSettings): FieldErrors {
     const now = rt.record.settings;
     const fields: FieldErrors = {};
-    if (rt.record.everApplied) {
-      const place = (s: DeploymentSettings["database"] | DeploymentSettings["storage"]): string => (s === null ? "" : "engine" in s ? `${s.kind} ${s.engine} ${"from" in s ? s.from : ""}` : s.kind);
-      for (const [key, what] of [["database", "database"], ["storage", "files"]] as const) {
-        if (place(next[key]) !== place(now[key])) fields[key] = `Where the ${what} ${key === "database" ? "is" : "are"} can't change after the deployment, because the app does not move the data. Set up a new deployment instead.`;
-      }
-    }
     if (!rt.record.hasResources || !isCloud(rt)) return fields;
     const message = "This cannot change once the server exists. Set up a new deployment instead.";
     for (const key of ["name", "region", "zone"] as const) if (next[key] !== now[key]) fields[key] = message;
@@ -2161,7 +2207,7 @@ export function createManager(deps: ManagerDeps): Manager {
       const missing = missingAnswers(product, { ...(await secretAnswersOf(rt)), ...answers });
       const fields = {
         ...Object.fromEntries(missing.map((id) => [answerField(id), "This needs an answer."])),
-        ...deps.validateSettings(rt.record.target, input, product), ...fixedSettings(rt, settings), ...(await workosNeeds(rt, input)),
+        ...deps.validateSettings(rt.record.target, input, product), ...fixedSettings(rt, settings), ...moveNeeds(rt, settings), ...(await workosNeeds(rt, input)),
         ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])), ...(await dataNeeds(rt, settings, answers)), ...sharedNeeds(rt, settings),
         ...backupNeeds(rt, settings),
       };
@@ -2241,6 +2287,8 @@ export function createManager(deps: ManagerDeps): Manager {
       // Whatever was said about the client secret went with the edits.
       rt.pending = null;
       rt.secretAsked = false;
+      // A place on another data server that was only looked at.
+      if (rt.record.everApplied && !rt.record.restore) await leaveData(rt, rt.record.sharedData?.from);
       await restTemplates(rt);
       // Settling a deployment that is still finishing would follow it a second time.
       if (rt.stage === "ready" || rt.stage === "finishing") emit(rt);
@@ -2319,6 +2367,7 @@ export function createManager(deps: ManagerDeps): Manager {
 
     setSsh: (id, open) => run(id, async (rt) => {
       firewallAtRest(rt);
+      rt.closes = false;
       if (!open && !rt.record.ready) throw refuse("Remote access is still needed to finish setting up the server.", "Turn it off once the site is up.");
       await atFirewall(rt, open ? wording("Allowing remote access from this computer") : "Turning off remote access", async (signal, changing) => {
         const sshCidr = open ? `${await finisher.publicIpv4()}/32` : "";
@@ -2806,44 +2855,41 @@ export function createManager(deps: ManagerDeps): Manager {
 
   // --- Backups ------------------------------------------------------------------------
 
-  async function backUpJob(rt: Entry, signal: AbortSignal, andDelete: boolean): Promise<void> {
-    const product = productOf(rt.record);
-    const closes = isCloud(rt) && rt.record.sshCidr === "";
-    const steps: [string, string][] = [
-      ["reach", "Reaching the server"], ["copy", "Copying the data"],
-      ...(closes && !andDelete ? [["close", "Turning off remote access"] as [string, string]] : []),
-    ];
-    setSteps(rt, steps, "reach");
+  /** Opens remote access for this computer where that is needed. */
+  async function reachServer(rt: Entry, signal: AbortSignal): Promise<void> {
     await restTemplates(rt);
-    if (isCloud(rt)) {
-      const sshCidr = `${await finisher.publicIpv4()}/32`;
-      if (rt.record.sshCidr !== sshCidr) {
-        note(rt, "Letting this computer reach the server.");
-        await ensureTools(() => undefined);
-        await changeFirewall(rt, { sshCidr, webSelf: "" }, signal, () => save(rt, { sshCidr }));
-        await save(rt, { sshCidr, webSelf: "" });
-      }
-    }
-    const { record } = rt;
+    if (!isCloud(rt)) return;
+    const sshCidr = `${await finisher.publicIpv4()}/32`;
+    if (rt.record.sshCidr === sshCidr) return;
+    note(rt, "Letting this computer reach the server.");
+    await ensureTools(() => undefined);
+    await changeFirewall(rt, { sshCidr, webSelf: "" }, signal, () => save(rt, { sshCidr }));
+    await save(rt, { sshCidr, webSelf: "" });
+  }
+
+  function contentsOf({ record }: Entry): BackupContents {
     const { settings } = record;
-    const contents: BackupContents = {
+    const product = productOf(record);
+    return {
       format: 1, product: product.id, productName: product.name, domain: settings.domain, target: record.target, createdAt: deps.now().toISOString(),
       repository: record.repository, branch: record.branch, commit: settings.image.kind === "release" ? record.releaseCommit : null, settings, ...outsideOf(settings),
     };
+  }
+
+  /** Keeps a copy of the data, and shows how much has arrived on the step "copy". `ran`: the product runs, also after a failure. */
+  async function copyData(rt: Entry, contents: BackupContents, keepStopped: boolean, signal: AbortSignal, ran: () => Promise<void>): Promise<Backup> {
+    const product = productOf(rt.record);
     let running = false;
-    let stopped = false;
     try {
       const ssh = await sshTarget(rt);
       // Whatever happens from here on, such as a lost connection, the next follow() starts the product again.
       await save(rt, { ready: false, installFailed: true });
-      setSteps(rt, steps, "copy");
       note(rt, `${product.name} is stopped while its data is copied, so that the copy is whole.`);
       let shown = 0;
-      await deps.backups.add(async (out) => {
-        const copied = await deps.copier.backUp({ ssh, product, contents, keepStopped: andDelete, out, signal });
+      return await deps.backups.add(async (out) => {
+        const copied = await deps.copier.backUp({ ssh, product, contents, keepStopped, out, signal });
         running = copied.running;
         if (copied.problem) throw copied.problem;
-        stopped = andDelete;
         note(rt, "All of it has arrived. Checking the copy.");
       }, (bytes) => {
         const mb = Math.floor(bytes / MB);
@@ -2855,16 +2901,85 @@ export function createManager(deps: ManagerDeps): Manager {
     } finally {
       if (running) {
         await save(rt, { ready: true, installFailed: false });
-        if (closes) {
-          if (!andDelete) setSteps(rt, steps, "close");
-          // Not worth hiding how the copy went. What is still open shows on the page.
-          await ensureTools(() => undefined).then(() => changeFirewall(rt, { sshCidr: "" }, signal)).then(() => save(rt, { sshCidr: "" })).catch(() => undefined);
-        }
+        await ran();
       }
     }
-    if (!stopped) return settle(rt);
+  }
+
+  async function backUpJob(rt: Entry, signal: AbortSignal, andDelete: boolean): Promise<void> {
+    const closes = isCloud(rt) && rt.record.sshCidr === "";
+    const steps: [string, string][] = [
+      ["reach", "Reaching the server"], ["copy", "Copying the data"],
+      ...(closes && !andDelete ? [["close", "Turning off remote access"] as [string, string]] : []),
+    ];
+    setSteps(rt, steps, "reach");
+    await reachServer(rt, signal);
+    setSteps(rt, steps, "copy");
+    await copyData(rt, contentsOf(rt), andDelete, signal, async () => {
+      if (!closes) return;
+      if (!andDelete) setSteps(rt, steps, "close");
+      // Not worth hiding how the copy went. What is still open shows on the page.
+      await ensureTools(() => undefined).then(() => changeFirewall(rt, { sshCidr: "" }, signal)).then(() => save(rt, { sshCidr: "" })).catch(() => undefined);
+    });
+    if (!andDelete) return settle(rt);
     rt.turning = null;
     await destroyJob(rt, signal);
+  }
+
+  // --- Moving the data to another place ------------------------------------------------
+
+  /**
+   * Keeps a copy of all data and leaves the product stopped, so that nothing is added to what the plan may delete. Then makes the plan that the
+   * user has seen once more, because opening remote access has replaced it. The id of the copy.
+   */
+  async function copyToMove(rt: Entry, moves: Moving, next: DeploymentSettings, planRun: TerraformRun, planned: PlannedChange[], signal: AbortSignal): Promise<string> {
+    await stopFollow(rt);
+    rt.watch?.abort.abort();
+    Object.assign(rt, { watch: null, web: null, finishing: null, progress: [] });
+    const product = productOf(rt.record);
+    const database = moves.database && next.database?.kind === "own" ? next.database : null;
+    const storage = moves.files && next.storage?.kind === "own" ? next.storage : null;
+    const steps: [string, string][] = [
+      ["reach", "Reaching the server"], ...(database || storage ? [["try", "Trying the new place"] as [string, string]] : []), ["copy", "Copying the data"], ["again", "Checking the plan once more"],
+    ];
+    rt.closes = isCloud(rt) && rt.record.sshCidr === "";
+    setSteps(rt, steps, "reach");
+    await ensureTools(() => undefined);
+    await reachServer(rt, signal);
+    if (database || storage) {
+      setSteps(rt, steps, "try");
+      const answers = await secretAnswersOf(rt);
+      await deps.copier.tryPlaces({
+        ssh: await sshTarget(rt), product, signal,
+        database: database && { engine: database.engine, values: databaseValues(database, answers[DATABASE_PASSWORD]) }, storage: storage && storageValues(storage, answers[STORAGE_SECRET]),
+      });
+    }
+    setSteps(rt, steps, "copy");
+    const copy = await copyData(rt, { ...contentsOf(rt), moving: copyFor(moves, rt.record.settings) }, true, signal, async () => undefined);
+    setSteps(rt, steps, "again");
+    const tfRun = await signedIn(rt, { ...planRun, signal });
+    const named = (changes: PlannedChange[]): string => changes.filter((c) => !isFirewallOnly(c)).map((c) => `${c.action} ${c.address}`).sort().join("\n");
+    if (named(await terraform.plan(tfRun, noting(rt, tfRun))) !== named(planned)) {
+      await terraform.discard(tfRun.folder);
+      throw refuse("Something has changed since you looked at the plan, so the data has not moved.", `${sentence(product.name)} starts again as before. Check the plan once more, then deploy.`);
+    }
+    return copy.id;
+  }
+
+  /** Turns remote access off as it was before the move. A failure leaves it on, which shows on the page. */
+  function closeAgain(rt: Entry): Promise<void> {
+    const abort = new AbortController();
+    Object.assign(rt, { busy: true, abort });
+    rt.job = (async () => {
+      await ensureTools(() => undefined);
+      await changeFirewall(rt, { sshCidr: "" }, abort.signal);
+      await save(rt, { sshCidr: "" });
+    })().catch(() => undefined).finally(() => {
+      Object.assign(rt, { busy: false, abort: null, job: null });
+      if (rt.stage === "ready") watchWeb(rt);
+      emit(rt);
+    });
+    return rt.job;
   }
 
   // Functions and not constants from here on: what stands below the returned object is never assigned.

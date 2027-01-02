@@ -82,8 +82,8 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
     fields: {} as FieldErrors,
     prepared: [] as DeploymentRecord[],
     /** How the next copy off a server, and onto one, goes. `lost`: nobody knows how the server is. `fault`: what a look at the file finds. */
-    backup: { problem: null, running: true, lost: null, fault: null, restoreProblem: null, wait: undefined } as {
-      problem: DeployError | null; running: boolean; lost: Error | null; fault: Error | null; restoreProblem: Error | null; wait: Promise<void> | undefined;
+    backup: { problem: null, running: true, lost: null, fault: null, restoreProblem: null, placeProblem: null, wait: undefined } as {
+      problem: DeployError | null; running: boolean; lost: Error | null; fault: Error | null; restoreProblem: Error | null; placeProblem: Error | null; wait: Promise<void> | undefined;
     },
     powerError: null as Error | null,
     /** The address records at the DNS provider, by name. */
@@ -302,9 +302,13 @@ export function setup(records: DeploymentRecord[] = [], { releaseCommit = COMMIT
       if (!state.backup.problem) out.end(JSON.stringify(contents));
       return { running: state.backup.problem ? state.backup.running : !keepStopped, problem: state.backup.problem };
     },
-    async restore({ contents }) {
-      log.push(`restore ${contents.domain}`);
+    async restore({ contents, move }) {
+      log.push(`restore ${contents.domain}${move ? ` to database=${move.to.database?.kind ?? "here"} files=${move.to.storage?.kind ?? "here"}` : ""}`);
       if (state.backup.restoreProblem) throw state.backup.restoreProblem;
+    },
+    async tryPlaces({ database, storage }) {
+      log.push(`try${database ? " database" : ""}${storage ? " files" : ""}`);
+      if (state.backup.placeProblem) throw state.backup.placeProblem;
     },
   };
   const released: string[] = [];

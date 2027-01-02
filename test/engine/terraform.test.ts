@@ -137,6 +137,16 @@ describe.skipIf(!unix)("running terraform", () => {
     expect((await failure(t.terraform.plan({ ...t.run, inUse: true }, t.onEvent))).user.title).toContain(`would delete the ${address.includes("bucket") ? "storage that holds your files" : "database that holds your data"}`);
   });
 
+  it.each([["aws_db_instance.this[0]", "database"], ["aws_s3_bucket.files[0]", "files"], ["google_storage_bucket.files[0]", "files"], ["digitalocean_volume.data_server[0]", "database"]] as const)("lets a move take %s away, and nothing else", async (address, part) => {
+    const plan = (actions: string[], leaves: { database: boolean; files: boolean }) => {
+      const t = setup({ show: shown([address, actions]) });
+      return t.terraform.plan({ ...t.run, inUse: true, leaves }, t.onEvent);
+    };
+    expect(await plan(["delete"], { database: false, files: false, [part]: true })).toEqual([expect.objectContaining({ address, action: "delete" })]);
+    await failure(plan(["delete"], { database: true, files: true, [part]: false }));
+    await failure(plan(["delete", "create"], { database: true, files: true }));
+  });
+
   it("drops an earlier plan when planning fails", async () => {
     const t = setup({ plan: { code: 1 } });
     writeFileSync(join(t.folder, "plan.bin"), "older");

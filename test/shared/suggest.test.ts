@@ -3,7 +3,7 @@ import type { TargetId, Usage } from "../../src/shared/contract";
 import { pickSize, startingWith, suggest, suggestTarget, type Needs } from "../../src/shared/suggest";
 
 const ME: Usage = { people: "one", agents: "none", loss: "bearable", files: "few", has: "none" };
-const PRODUCT: Needs = { memoryGb: 2, database: { engines: ["postgres"], dynamodb: false }, storage: { purpose: null } };
+const PRODUCT: Needs = { memoryGb: 2, database: { engines: ["postgres"], dynamodb: false, own: false }, storage: { purpose: null, moves: null, stay: false } };
 const PLAIN: Needs = { memoryGb: 2, database: null, storage: null };
 const of = (usage: Partial<Usage>, target: TargetId = "digitalocean", product = PRODUCT) => suggest({ ...ME, ...usage }, product, target);
 
@@ -43,12 +43,12 @@ describe("what suits the answers", () => {
     for (const target of ["azure", "gcp"] as const) expect(of(few, target).database).toBe("managed");
     expect(of(few, "server").database).toBe("here");
     expect(of(few, "aws", PLAIN)).toMatchObject({ database: "here", storage: "here" });
-    expect(of(few, "aws", { ...PRODUCT, database: { engines: ["mysql"], dynamodb: false } }).database).toBe("here");
+    expect(of(few, "aws", { ...PRODUCT, database: { engines: ["mysql"], dynamodb: false, own: false } }).database).toBe("here");
   });
 
   it("gives much used data a server of its own where there is no managed one", () => {
     const large = { people: "large" } as const;
-    const mysql = { ...PRODUCT, database: { engines: ["mysql" as const], dynamodb: false } };
+    const mysql = { ...PRODUCT, database: { engines: ["mysql" as const], dynamodb: false, own: false } };
     for (const target of ["aws", "gcp"] as const) for (const people of ["midsize", "large"] as const) expect(of({ people }, target, mysql).database).toBe("machine");
     expect(of({ people: "company" }, "gcp", mysql).database).toBe("here");
     for (const database of [of(large, "server").database, of(large, "gcp", PLAIN).database, of({ ...large, loss: "trial" }, "gcp", mysql).database]) expect(database).toBe("here");
