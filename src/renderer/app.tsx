@@ -162,7 +162,7 @@ function Start({ api, server, initialRoute = { at: "home" } }: AppProps) {
     return (
       <Deployment
         key={`${open.id} ${returns}`} api={api} view={open} info={info} source={open.ownSource ?? sources[open.product] ?? null} common={sources[open.product] ?? null} onSource={setSource} who={who} onHome={() => go({ at: "home" })} onBackups={() => go({ at: "backups" })} work={work} onSeen={seen}
-        onReplace={(choices) => create(choices, open.product, open.usage, open.id)} replacing={runner} staging={stagingOf(open, views)}
+        onReplace={(choices) => create(choices, open.product, open.usage, open.id)} replacing={runner} staging={stagingOf(open, views)} session={server}
       />
     );
   }
@@ -335,10 +335,10 @@ function useOptions(api: DeployerApi, id: string, wanted: boolean, region: strin
   return { value, current, loading: need && state.error === null, error: need ? state.error : null, retry: () => setAttempt((n) => n + 1) };
 }
 
-function Deployment({ api, view, info, source, common, onSource, who, onHome, onBackups, work, onSeen, onReplace, replacing, staging }: {
+function Deployment({ api, view, info, source, common, onSource, who, onHome, onBackups, work, onSeen, onReplace, replacing, staging, session }: {
   api: DeployerApi; view: DeploymentView; info: AppInfo | null; source: SourceView | null; common: SourceView | null; onSource: (source: SourceView) => void;
   who?: { name: string; onSignOut: () => void }; onHome: () => void; onBackups: () => void; work: Work; onSeen: (id: string) => void;
-  onReplace: (choices: FirstChoices) => Promise<FieldErrors>; replacing: Runner; staging: DeploymentView[];
+  onReplace: (choices: FirstChoices) => Promise<FieldErrors>; replacing: Runner; staging: DeploymentView[]; session: ServerSession | undefined;
 }) {
   const { id, target, stage } = view;
   const runner = useRunner();
@@ -549,7 +549,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, on
             {...shared} info={info} source={source} onSource={onSource} onChange={() => go({ step: "review" })} onDelete={askDelete} onTurnOff={askTurnOff} onAbandon={askAbandon}
             onSsh={(on) => void setSsh(on)} onLimit={(on) => void setLimit(on)} onUpgrade={() => void act("upgrade", () => api.upgrade(id))}
             onSwitch={() => (connected ? (setError(null), setSwitching(true)) : connectFirst(null))}
-            staging={staging} onPromote={(from) => void act("promote", () => api.promote(id, from))}
+            staging={staging} session={session} onPromote={(from) => void act("promote", () => api.promote(id, from))}
             onBackUp={() => askBackUp("keep")} onBackups={onBackups}
             onDiscard={() => void discard()} onMove={() => { setError(null); setMoving(true); }} onReplaceKey={() => void act("key", () => api.replaceKey(id))}
           />

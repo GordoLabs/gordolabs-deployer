@@ -638,7 +638,7 @@ export interface DraftmeshSaved {
 /** The links the renderer may ask main to open. Main owns the URLs. */
 export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
-  "gcp-compute-api", "gcp-pricing", "gcp-sign-in-apis", "gcp-identity-pools", "gcp-database-apis", "gcp-database-pricing", "gcp-storage-apis", "azure-signup", "azure-apps", "azure-subscriptions", "azure-pricing", "azure-database-pricing", "deployment-guide", "deployer-security",
+  "gcp-compute-api", "gcp-pricing", "gcp-sign-in-apis", "gcp-identity-pools", "gcp-database-apis", "gcp-database-pricing", "gcp-storage-apis", "azure-signup", "azure-apps", "azure-subscriptions", "azure-pricing", "azure-database-pricing", "deployment-guide", "deployer-security", "ci-updates",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
   "ses-guide", "ses-identities", "ses-smtp", "ses-account", "do-database-pricing", "aws-database-pricing", "aws-dynamodb-pricing",
 ] as const;

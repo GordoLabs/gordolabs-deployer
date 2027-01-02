@@ -16,6 +16,7 @@ import { BACKUPS, createFront, DRAFTMESH_CALLBACK, type Front } from "./front";
 import { openKey } from "./key";
 import { createMoves } from "./moves";
 import { createPeople, PRODUCT } from "./people";
+import { createPipelines } from "./pipelines";
 import { createProvider, type Provider } from "./provider";
 import { limitSessions } from "./session-limits";
 import { createUpdater, updatesFolder } from "./updates";
@@ -107,7 +108,10 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     copyText: () => undefined,
     revealFolder: async () => undefined,
     onChange: (view) => front?.changed(view),
-    onRemoved: (id) => front?.removed(id),
+    onRemoved: (id) => {
+      front?.removed(id);
+      pipelines.forget(id);
+    },
   });
 
   const moves = createMoves({
@@ -115,8 +119,13 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     onEvent: (action, about, ok) => activity.add({ who: "app", action, about, ok }),
   });
   const apps = createApps({ meta, publicOrigin, now, onEvent: (member, action, about) => activity.add({ who: nameOf(member), action, about, ok: true }) });
+  const updater = createUpdater(updatesFolder(config.updates), () => manager.critical(), now);
+  const pipelines = createPipelines({
+    path: join(config.data, "ci-keys.json"), manager, holds: updater.holds, publicOrigin, networks: config.allowedNetworks, log, now,
+    onEvent: (action, about, ok) => activity.add({ who: "CI server", action, about, ok }),
+  });
   front = createFront({
-    calls: manager, backups: manager, moves, apps, key, provider: made.provider, people, uploads, activity, assetsDir, updater: createUpdater(updatesFolder(config.updates), () => manager.critical(), now), publicOrigin, log, now,
+    calls: manager, backups: manager, moves, apps, pipelines, key, provider: made.provider, people, uploads, activity, assetsDir, updater, publicOrigin, log, now,
     allowedNetworks: config.allowedNetworks,
     trustedProxy: config.trustedProxy,
     security: {
@@ -131,6 +140,7 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
   });
   // The names the activity log needs, before anyone asks for the list.
   for (const view of await manager.list()) front.changed(view);
+  pipelines.resume();
 
   const { handle } = front;
   // A backup can take longer to arrive than the 5 minutes that Node gives a request. Everything else keeps that limit.
@@ -163,6 +173,7 @@ export async function serve(config: WebConfig, { buildManager, assetsDir, log, n
     origin,
     close: () => closing ??= (async () => {
       server.close();
+      pipelines.close();
       const critical = manager.critical();
       if (critical) log("A server is still being changed. Stopping once the current step is done, which can take a few minutes.");
       let timer: NodeJS.Timeout | undefined;

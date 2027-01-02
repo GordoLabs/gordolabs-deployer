@@ -9,7 +9,7 @@ import type {
 import { startingWith } from "../shared/suggest";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
-import type { AiTools, Arrival, Me, Updates } from "../shared/server-contract";
+import type { AiTools, AutoUpdates, Arrival, Me, Updates } from "../shared/server-contract";
 import type { ServerSession } from "./screens/people";
 
 export interface FakeOptions {
@@ -1029,6 +1029,7 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
       { id: "g2", name: "Example Editor", host: "localhost", person: "bo@example.com", access: "change", connectedAt: "2026-01-12T10:00:00.000Z", lastUsedAt: null, endsAt: "2026-02-11T10:00:00.000Z" },
     ],
   };
+  let autoUpdates: AutoUpdates = { address: "https://deploy.example.com/ci/deploy", networks: [], key: null, alone: false, waiting: false, last: null };
   const note = (method: string, ...args: unknown[]): void => void calls.push({ method, args });
   return {
     me, calls,
@@ -1104,6 +1105,17 @@ export function createFakeServer(access: Me["access"] = "owner", updates: Update
       async disconnectApp(id) {
         note("disconnectApp", id);
         aiTools = { ...aiTools, apps: aiTools.apps.filter((app) => app.id !== id) };
+        return done;
+      },
+      autoUpdates: async () => ({ ok: true, value: autoUpdates }),
+      async makeCiKey(id) {
+        note("makeCiKey", id);
+        autoUpdates = { ...autoUpdates, alone: true, key: { madeAt: "2026-01-15T10:00:00.000Z", madeBy: "ada@example.com", lastUsedAt: null, environment: "staging" } };
+        return { ok: true, value: { key: "ci_example" } };
+      },
+      async removeCiKey(id) {
+        note("removeCiKey", id);
+        autoUpdates = { ...autoUpdates, alone: false, key: null };
         return done;
       },
       activity: async () => [

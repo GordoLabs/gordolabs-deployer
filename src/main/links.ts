@@ -24,6 +24,7 @@ export const LINKS: Record<LinkId, string> = {
   "azure-database-pricing": "https://azure.microsoft.com/pricing/details/postgresql/flexible-server/",
   "deployment-guide": "https://github.com/GordoLabs/gordolabs-deployer/blob/main/docs/guide.md",
   "deployer-security": "https://github.com/GordoLabs/gordolabs-deployer/blob/main/docs/guide.md#harden-it",
+  "ci-updates": "https://github.com/GordoLabs/gordolabs-deployer/blob/main/docs/guide.md#update-after-the-tests-pass",
   "workos-keys": "https://dashboard.workos.com/api-keys",
   "workos-organizations": "https://dashboard.workos.com/organizations",
   "workos-guide": "https://workos.com/docs/authkit/users-organizations",

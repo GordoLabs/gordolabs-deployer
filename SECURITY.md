@@ -23,6 +23,8 @@ A way around any of these is in scope.
 - With a password, nothing opens before a code from an authenticator or a recovery code. Each works once.
 - AI tools reach the server edition only after an owner has turned them on and a signed-in administrator has approved the tool. One that may only look changes
   nothing. None can deploy: that takes a click of a signed-in administrator on the page with the plan. None can delete a server, change who gets in, or get a password, a cloud key or a setup link.
+- A CI server's key can only ask for an update of one deployment. The Deployer reads from the code host what is new and whether its checks passed. It deploys
+  by itself only where the label is Dev or Staging and was so when an owner made the key, and only what changes nothing but the product's own server.
 - The link that creates the owner account is printed only in the server's own output, and works once. So does the one that
   `DRAFTMESH_DEPLOYER_RESET_SIGN_IN` asks for.
 

@@ -12,6 +12,15 @@ const FIREWALLS: ReadonlySet<string> = new Set(["aws_security_group", "azurerm_n
 export const isMachine = (c: PlannedChange): boolean => MACHINES.has(c.type) && !/\.data_server\b/.test(c.address);
 export const isFirewallOnly = (c: PlannedChange): boolean => FIREWALLS.has(c.type) && c.action !== "replace";
 
+/** What makes a new server of the product take the place of the old one. The disk with the data and the address stay, and are attached to it again. */
+const ATTACHMENTS: ReadonlySet<string> = new Set(["aws_volume_attachment", "aws_eip_association", "azurerm_virtual_machine_data_disk_attachment", "digitalocean_reserved_ip_assignment"]);
+/** An update may make this change without a person who looks at it: it installs the product again, and leaves all the rest alone. */
+export const isPlainUpdate = (c: PlannedChange): boolean => {
+  if (/\.data_server\b/.test(c.address) || c.action === "delete") return false;
+  if (isMachine(c) || c.address === "terraform_data.deploy") return c.action !== "create";
+  return ATTACHMENTS.has(c.type) || (FIREWALLS.has(c.type) && c.action === "update");
+};
+
 /** Edits to a deployment that has resources. They reach the record only when their plan is applied. */
 export interface Pending {
   settings?: DeploymentSettings;
@@ -42,6 +51,8 @@ export interface Planned {
   sharedData: DeploymentRecord["sharedData"];
   dns: PlanReview["dns"];
   workos: PlanReview["workos"];
+  /** Nobody asked for it here: it was made because the checks of a new version passed. A newer version may take its place. */
+  automatic?: boolean;
 }
 
 /** One deployment while the app runs. Holds secrets (setupUrl, pending, planned.run): only toView leaves main. */
@@ -101,7 +112,7 @@ export function nextProduct({ record, pending }: Pick<Runtime, "record" | "pendi
 }
 
 /** Saving a form without changing anything is not an edit. */
-function hasEdits({ record, pending, hasClientSecret }: Runtime): boolean {
+export function hasEdits({ record, pending, hasClientSecret }: Runtime): boolean {
   if (!pending) return false;
   return (pending.settings !== undefined && !isDeepStrictEqual(pending.settings, record.settings)) ||
     Object.keys(pending.answers ?? {}).length > 0 ||

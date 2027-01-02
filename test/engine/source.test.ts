@@ -185,6 +185,42 @@ describe("the source", () => {
     expect(await source.hasDeployer(release)).toBeNull();
   });
 
+  const answers = (by: Record<string, unknown>) => {
+    const asked: string[] = [];
+    const fetchFn = (async (url: string) => {
+      asked.push(url);
+      const found = Object.entries(by).find(([part]) => url.includes(part))?.[1];
+      return typeof found === "number" ? new Response("{}", { status: found }) : new Response(JSON.stringify(found));
+    }) as unknown as typeof fetch;
+    return { asked, look: () => open({ fetchFn }).source.checks({ ...PUBLIC, commit: NEWEST }) };
+  };
+  const statuses = (...states: string[]) => ({ total_count: states.length, statuses: states.map((state) => ({ state })) });
+  const runs = (...list: [status: string, conclusion: string | null][]) => ({ total_count: list.length, check_runs: list.map(([status, conclusion]) => ({ status, conclusion })) });
+
+  it.each([
+    ["passed", statuses("success"), runs()],
+    ["passed", statuses(), runs(["completed", "success"], ["completed", "skipped"])],
+    ["none", statuses(), runs()],
+    ["none", statuses(), runs(["completed", "neutral"])],
+    ["running", statuses("success", "pending"), runs()],
+    ["running", statuses("success"), runs(["in_progress", null])],
+    ["failed", statuses("success", "error"), runs()],
+    ["failed", statuses("success", "pending"), runs(["completed", "cancelled"])],
+    ["unreadable", 403, runs(["completed", "success"])],
+    ["unreadable", statuses("success"), 500],
+    // More than was given out: one of the others may have failed.
+    ["unreadable", { ...statuses("success"), total_count: 2000 }, runs()],
+  ])("finds the checks %s", async (expected, status, checks) => {
+    expect(await answers({ "/status": status, "/check-runs": checks }).look()).toBe(expected);
+  });
+
+  it("asks for the runs of GitHub Actions where a token may not read checks", async () => {
+    const found = (conclusion: string) => answers({ "/status": statuses("success"), "/check-runs": 403, "/actions/runs": { total_count: 1, workflow_runs: [{ status: "completed", conclusion }] } });
+    expect(await found("success").look()).toBe("passed");
+    expect(await found("failure").look()).toBe("failed");
+    expect(await answers({ "/status": statuses("success"), "/check-runs": 403, "/actions/runs": 403 }).look()).toBe("unreadable");
+  });
+
   it("can tell whether one version comes after another", async () => {
     const { source, requests, reply } = open({}, { status: 200, body: JSON.stringify({ status: "ahead" }) });
     const release = { ...PUBLIC, commit: NEWEST };
