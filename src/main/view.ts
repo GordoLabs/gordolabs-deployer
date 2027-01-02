@@ -1,6 +1,6 @@
 // What the renderer is shown, computed from what main knows.
 import { isDeepStrictEqual } from "node:util";
-import type { DeploymentSettings, DeploymentView, DnsProviderId, Finishing, PlanReview, ProgressStep, Stage, TargetOptions, UserError, WebLimitState } from "../shared/contract";
+import type { DeploymentSettings, DeploymentView, DnsProviderId, Finishing, PlanReview, ProgressStep, Stage, TargetId, TargetOptions, UserError, WebLimitState } from "../shared/contract";
 import { DEPLOYER, infoOf, productOf, type Product } from "../products";
 import type { DeploymentRecord, PlannedChange, Release, Source, TargetAdapter, TerraformRun } from "../shared/internal";
 import type { Moving } from "../shared/moves";
@@ -11,6 +11,18 @@ const FIREWALLS: ReadonlySet<string> = new Set(["aws_security_group", "azurerm_n
 
 /** The product's own server. Changes to its data server don't stop the site for good or give it another key. */
 export const isMachine = (c: PlannedChange): boolean => MACHINES.has(c.type) && !/\.data_server\b/.test(c.address);
+/** What brings a new version or changed settings to a machine that stays. */
+const isInstall = (c: PlannedChange): boolean => c.address === "terraform_data.install" && c.action !== "delete";
+export const isNewMachine = (c: PlannedChange): boolean => isMachine(c) && (c.action === "create" || c.action === "replace");
+/** The machine stays, and has to run another script than the one it was made with. */
+export const isInPlace = (changes: PlannedChange[]): boolean => changes.some(isInstall) && !changes.some(isNewMachine);
+/** As the user sees them: a new machine runs its script by itself, so that is not a change of its own. */
+export const shownChanges = (changes: PlannedChange[]): PlannedChange[] =>
+  isInPlace(changes) ? changes.map((c) => (isInstall(c) ? { ...c, action: "update" } : c)) : changes.filter((c) => !isInstall(c));
+/** The machine of a cloud, as its configuration in terraform/ calls it. */
+export const MACHINE_AT = {
+  aws: "aws_instance.this", azure: "azurerm_linux_virtual_machine.this", gcp: "google_compute_instance.this", digitalocean: "digitalocean_droplet.this", server: undefined,
+} as const satisfies Record<TargetId, string | undefined>;
 export const isFirewallOnly = (c: PlannedChange): boolean => FIREWALLS.has(c.type) && c.action !== "replace";
 
 /** What makes a new server of the product take the place of the old one. The disk with the data and the address stay, and are attached to it again. */
@@ -18,6 +30,7 @@ const ATTACHMENTS: ReadonlySet<string> = new Set(["aws_volume_attachment", "aws_
 /** An update may make this change without a person who looks at it: it installs the product again, and leaves all the rest alone. */
 export const isPlainUpdate = (c: PlannedChange): boolean => {
   if (/\.data_server\b/.test(c.address) || c.action === "delete") return false;
+  if (isInstall(c)) return true;
   if (isMachine(c) || c.address === "terraform_data.deploy") return c.action !== "create";
   return ATTACHMENTS.has(c.type) || (FIREWALLS.has(c.type) && c.action === "update");
 };
@@ -54,6 +67,8 @@ export interface Planned {
   workos: PlanReview["workos"];
   /** What has to be copied before the plan is carried out. */
   moves: Moving | null;
+  /** Remote access is only on for this update, and goes off after it. */
+  closes: boolean;
   /** Nobody asked for it here: it was made because the checks of a new version passed. A newer version may take its place. */
   automatic?: boolean;
 }
@@ -193,6 +208,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: 
     hasResources: record.hasResources,
     off: record.off,
     turning: rt.turning,
+    updating: record.installDue !== null,
     canTurnOff: canTurnOff(record) && data.sharesData.length === 0,
     canBackUp: canBackUp(record),
     rebuilds: rebuilds(record),
@@ -227,15 +243,20 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: 
 export const canUpgrade = (record: DeploymentRecord, newest: string | null): boolean =>
   record.applied && record.settings.image.kind === "release" && newest !== null && record.releaseCommit !== newest;
 
-export const labeller = (record: DeploymentRecord, adapter: TargetAdapter) => (type: string): string =>
-  record.target === "server" && type === "terraform_data"
-    ? `Install ${productOf(record).name} on ${record.server?.host ?? "your server"}`
+export const labeller = (record: DeploymentRecord, adapter: TargetAdapter) => (type: string, address = ""): string =>
+  address === "terraform_data.install" ? `${productOf(record).name} on the server`
+    : record.target === "server" && type === "terraform_data" ? `Install ${productOf(record).name} on ${record.server?.host ?? "your server"}`
     : adapter.resourceLabels[type] ?? OTHER_LABEL;
 
-export function toReview(changes: PlannedChange[], labelOf: (type: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"], source: PlanReview["source"], moves: PlanReview["moves"]): PlanReview {
+export function toReview(planned: PlannedChange[], labelOf: (type: string, address: string) => string, monthlyUsd: number | null, pricingUrl: string | null, dns: PlanReview["dns"], workos: PlanReview["workos"], project: PlanReview["project"], source: PlanReview["source"], moves: PlanReview["moves"], newSize = false): PlanReview {
+  const changes = shownChanges(planned);
   const count = (...actions: PlannedChange["action"][]) => {
     const totals = new Map<string, number>();
-    for (const c of changes) if (actions.includes(c.action)) totals.set(labelOf(c.type), (totals.get(labelOf(c.type)) ?? 0) + 1);
+    for (const c of changes) {
+      if (!actions.includes(c.action)) continue;
+      const label = labelOf(c.type, c.address);
+      totals.set(label, (totals.get(label) ?? 0) + 1);
+    }
     return [...totals].map(([label, n]) => ({ label, count: n }));
   };
   return {
@@ -243,6 +264,8 @@ export function toReview(changes: PlannedChange[], labelOf: (type: string) => st
     change: count("update", "replace"),
     remove: count("delete"),
     replacesMachine: changes.some((c) => isMachine(c) && c.action === "replace"),
+    resizes: newSize && changes.some((c) => isMachine(c) && c.action === "update"),
+    inPlace: isInPlace(planned) || planned.some((c) => c.address === "terraform_data.deploy" && c.action === "replace"),
     monthlyUsd,
     pricingUrl: monthlyUsd === null ? pricingUrl : null,
     dns,

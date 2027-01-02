@@ -451,7 +451,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, on
     return {};
   };
 
-  const plan = () => act("plan", () => api.plan(id), screen === "failed" ? null : { step: "review" });
+  const plan = (anew?: true) => act("plan", () => (anew ? api.plan(id, anew) : api.plan(id)), screen === "failed" ? null : { step: "review" });
   const setSsh = (open: boolean) => act("ssh", () => api.setSsh(id, open));
   const setLimit = (on: boolean) => act("limit", () => api.setWebLimit(id, on));
 
@@ -524,7 +524,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, on
       case "review":
         return (
           <Review
-            {...shared} options={options.value} onEdit={open} onPlan={() => void plan()}
+            {...shared} options={options.value} onEdit={open} onPlan={() => void plan()} onReplace={() => void plan(true)}
             onDeploy={() => void act("apply", () => api.apply(id), { step: "review" })}
             back={stage === "review"
               ? { label: view.hasResources ? "Cancel the changes" : "Back", onClick: () => void discard(), disabled: runner.busy !== null }
@@ -539,7 +539,7 @@ function Deployment({ api, view, info, source, common, onSource, who, onHome, on
         return (
           <Failed
             {...shared} onChange={() => go({ step: "review" })} onDelete={askDelete} onTurnOff={askTurnOff} onAbandon={askAbandon}
-            info={info} onAllow={() => void setSsh(true)} onOpen={() => void setLimit(false)} onDiscard={() => void discard()} onConnect={() => connectFirst(null)}
+            info={info} onAllow={() => void setSsh(true)} onOpen={() => void setLimit(false)} onDiscard={() => void discard()} onConnect={() => connectFirst(null)} onReplace={() => void plan(true)}
             onRetry={() => (view.removalFailed ? askDelete() : view.finishing ? void runner.call("resume", () => api.resume(id)) : void plan())}
           />
         );

@@ -1,5 +1,5 @@
 # DraftMesh on Azure: one virtual machine in a resource group and a small network of its own, a separate managed disk
-# for the data and a static address. Changing the image or a setting replaces the machine; the data disk and the
+# for the data and a static address. Changing the image or a setting leaves the machine (terraform_data.install). When it is replaced, the data disk and the
 # address stay.
 #
 # Terraform detaches the data disk before it deletes the machine, also from one that runs. So before an apply that
@@ -476,7 +476,7 @@ resource "azurerm_linux_virtual_machine" "this" {
   location              = azurerm_resource_group.this.location
   size                  = var.size
   network_interface_ids = [azurerm_network_interface.this.id]
-  # cloud-init runs it once per machine, so a changed script means a new machine.
+  # cloud-init runs it once per machine, so a changed script is for new ones. terraform_data.install brings it to this one.
   custom_data         = base64encode("${local.find_disk}${module.bootstrap.script}")
   secure_boot_enabled = true
   vtpm_enabled        = true
@@ -506,6 +506,15 @@ resource "azurerm_linux_virtual_machine" "this" {
     azurerm_network_interface_application_security_group_association.data_client,
     azurerm_postgresql_flexible_server_configuration.extensions,
   ]
+
+  lifecycle {
+    ignore_changes = [custom_data]
+  }
+}
+
+# What the server should run. When this changes and the server stays, the Deployer runs the script on it: see docs/guide.md, "What an update does".
+resource "terraform_data" "install" {
+  input = sha256("${local.find_disk}${module.bootstrap.script}")
 }
 
 resource "azurerm_virtual_machine_data_disk_attachment" "data" {

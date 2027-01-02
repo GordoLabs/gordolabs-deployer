@@ -378,7 +378,7 @@ export function writeHandbook(input: HandbookInput): Documentation {
     bullets([
       "Each product runs on one Linux server, in Docker containers. A web server, Caddy, stands in front, gets the certificate and passes requests on.",
       "The Deployer creates the server and everything around it with Terraform. **The sites do not need the Deployer to run.** If it is gone, they go on working, and only changes, updates and deletion are missing.",
-      "**In a cloud, an update or a change of settings can replace the whole server.** The data disk and the internet address stay. Anything else you changed on the server by hand is lost.",
+      "**In a cloud, the Deployer can replace the whole server,** such as when its data moves to another place. The data disk and the internet address stay. Anything else you changed on the server by hand is lost.",
       "**Use the Deployer for changes whenever you can.** What you change by hand at the provider, it can undo the next time it deploys. Don't run Terraform yourself beside it, and don't delete or rename what it made.",
     ]),
     "## Where the Deployer keeps its records",

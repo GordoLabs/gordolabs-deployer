@@ -7,9 +7,9 @@ import { MoveNote } from "./data";
 import { shortRepository } from "./source";
 import { Button, CopyRow, Help, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
 
-export function Review({ api, runner, view, options, back, onEdit, onPlan, onDeploy }: {
+export function Review({ api, runner, view, options, back, onEdit, onPlan, onReplace, onDeploy }: {
   api: DeployerApi; runner: Runner; view: DeploymentView; options: TargetOptions | null; back?: PageAction;
-  onEdit: (step: ConfigStep) => void; onPlan: () => void; onDeploy: () => void;
+  onEdit: (step: ConfigStep) => void; onPlan: () => void; onReplace: () => void; onDeploy: () => void;
 }) {
   const { stage, review, settings } = view;
   const busy = runner.busy !== null;
@@ -27,7 +27,7 @@ export function Review({ api, runner, view, options, back, onEdit, onPlan, onDep
         lead={`This is what the app will do ${view.target === "server" ? "on your server" : `in your ${TARGETS[view.target].account}`} for ${settings.domain}.`}
         primary={{ label: "Deploy", onClick: onDeploy, disabled: busy }}
       >
-        <Plan api={api} runner={runner} view={view} review={review} />
+        <Plan api={api} runner={runner} view={view} review={review} onReplace={onReplace} />
         <Summary view={view} options={options} onEdit={onEdit} disabled={busy} />
         {!view.hasResources && <ChangeLater view={view} />}
       </Page>
@@ -85,7 +85,7 @@ function WorkosAddresses({ api, runner, workos }: { api: DeployerApi; runner: Ru
   );
 }
 
-function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner; view: DeploymentView; review: PlanReview }) {
+function Plan({ api, runner, view, review, onReplace }: { api: DeployerApi; runner: Runner; view: DeploymentView; review: PlanReview; onReplace: () => void }) {
   const say = useSay();
   const cloud = view.target !== "server";
   const list = (title: string, items: PlanReview["create"]) => items.length > 0 && (
@@ -111,6 +111,29 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
             ? `The app replaces the server with a new one. ${whatOf(view).holds} move to it.`
             : `The site is unavailable for a few minutes. ${whatOf(view).holds} stay.`}</p>
           {view.product === "deployer" && <p>Do this only while the Deployer there is not changing a server.</p>}
+        </Panel>
+      )}
+      {review.resizes && (
+        <Panel tone="warn" title="The site will be down for a few minutes">
+          <p>The server restarts with its new size. {whatOf(view).holds} stay on it.</p>
+          {view.product === "deployer" && <p>Do this only while the Deployer there is not changing a server.</p>}
+        </Panel>
+      )}
+      {review.inPlace && !review.resizes && (
+        <Panel tone="note" title="The site stays up">
+          <p>
+            {whatOf(view).name} keeps running while the server prepares the change. Then the new one takes its place, and whoever opens the site waits for
+            some seconds, or longer when the new version has to convert its data. Uploads and live connections break off at that moment.
+          </p>
+          {cloud && !view.sshOpen && <p>{say("For this, the app turns on remote access for this computer, and turns it off again when the site is up.")}</p>}
+          {view.product === "deployer" && <p>Do this only while the Deployer there is not changing a server.</p>}
+          {cloud && (
+            <Help question="When should I replace the server instead?">
+              <p>{say("When the app can't reach the server from this computer, when something on the server is broken, or now and then to get a fresh operating system.")} The
+                site is then down for a few minutes. {whatOf(view).holds} move to the new server.</p>
+              <Button onClick={onReplace} disabled={runner.busy !== null}>Plan a new server</Button>
+            </Help>
+          )}
         </Panel>
       )}
       {review.source && (

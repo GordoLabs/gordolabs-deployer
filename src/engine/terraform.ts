@@ -411,7 +411,7 @@ export function createTerraform(opts: {
         await init(run, onEvent);
         writePrivate(join(run.folder, SETTINGS), JSON.stringify(run.vars, null, 2));
         writePrivate(file, "");
-        await exec(run, ["plan", "-input=false", "-no-color", "-json", varFile(run), `-out=${file}`],
+        await exec(run, ["plan", "-input=false", "-no-color", "-json", varFile(run), ...(run.replace ? [`-replace=${run.replace}`] : []), `-out=${file}`],
           "The plan could not be worked out.", { onEvent });
         const changes: PlannedChange[] = [];
         for (const { address, type, change } of await readPlan(run)) {

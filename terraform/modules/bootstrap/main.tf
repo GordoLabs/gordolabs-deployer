@@ -115,8 +115,6 @@ locals {
         depends_on  = [local.product.service]
         ports       = ["80:80", "443:443", "443:443/udp"]
         environment = { DRAFTMESH_DOMAIN = var.domain }
-        # Another service or port in a new version makes Caddy start again with it.
-        labels = { "deployer.caddyfile" = sha256(local.product_caddyfile) }
         volumes = [
           "./Caddyfile:/etc/caddy/Caddyfile:ro",
           "${local.data_dir}/caddy/data:/data",

@@ -33,3 +33,9 @@ output "data_shares_key" {
   value       = one(terraform_data.data_shares[*].output)
   sensitive   = true
 }
+
+output "install_script" {
+  description = "What the server should run, for the Deployer to run on a server that stays. It holds the product's settings."
+  value       = "${local.find_disk}${module.bootstrap.script}"
+  sensitive   = true
+}

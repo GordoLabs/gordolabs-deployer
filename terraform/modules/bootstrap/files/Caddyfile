@@ -21,5 +21,7 @@
 	reverse_proxy draftmesh:4400 {
 		# One address, always Caddy's own finding: never what a visitor wrote.
 		header_up X-Forwarded-For {client_ip}
+		# An update puts a new container in the place of the old one. Until it answers, visitors wait instead of seeing an error.
+		lb_try_duration 60s
 	}
 }

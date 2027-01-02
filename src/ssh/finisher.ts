@@ -1,12 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lookup, Resolver } from "node:dns/promises";
+import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { isBehindCloudflare } from "../dns/cloudflare-ranges";
 import { isPublicIpv4 } from "../dns/public-ip";
 import { sentence, type Product } from "../products";
 import { DeployError, type ExecResult, type Finisher, type FinishUpdate, type ProxyLead, type Site, type Ssh, type SshTarget } from "../shared/internal";
 import {
-  BOOT_LINES, bootCommand, certificateCommand, holdsCertificate, readBoot, readSetupLink, rerunInstall as rerunInstallCommand, rerunLogCommand, rerunState,
+  BOOT_LINES, bootCommand, certificateCommand, holdsCertificate, installCommand, mustAskAgain, readBoot, readSetupLink, rerunInstall as rerunInstallCommand, rerunLogCommand, rerunState,
   restartCaddy, restartCommand, restartedAt, setupLogCommand,
 } from "./boot-log";
 import { SshError } from "./client";
@@ -20,6 +21,8 @@ const INSTALL_LIMIT = 30 * MINUTE;
 const SITE_LIMIT = 15 * MINUTE;
 const LINK_LIMIT = 2 * MINUTE;
 const RESTART_LIMIT = 90 * SECOND;
+/** How long an updated product may take to answer before the app restarts Caddy, which would end the requests that wait there. */
+const SWAP_LIMIT = 3 * MINUTE;
 /** How long resolvers may go on giving out an address from before the proxy: Cloudflare's own setting. */
 const OLD_ANSWERS = 5 * MINUTE;
 const FETCH_TIMEOUT = 15 * SECOND;
@@ -142,22 +145,23 @@ export function createFinisher({
   }
 
   /** Trusts the first host key when none is known, and refuses any other from then on. */
-  function pinned(target: SshTarget, signal?: AbortSignal): (command: string, timeoutMs?: number) => Promise<ExecResult> {
+  function pinned(target: SshTarget, signal?: AbortSignal): (command: string, timeoutMs?: number, input?: string) => Promise<ExecResult> {
     let first: string | null = null;
     const onHostKey = (fingerprint: string): void => {
       first = fingerprint;
       target.onHostKey?.(fingerprint);
     };
-    return (command, timeoutMs = MINUTE) => ssh.exec({ ...target, hostKey: target.hostKey ?? first, onHostKey }, command, { timeoutMs, signal });
+    return (command, timeoutMs = MINUTE, input) =>
+      ssh.exec({ ...target, hostKey: target.hostKey ?? first, onHostKey }, command, { timeoutMs, signal, ...(input === undefined ? {} : { input: Readable.from([Buffer.from(input)]) }) });
   }
 
   return {
-    async follow({ product, domain, publicIp, exactAddress, limited, ssh: target, bootLogCommand, rerunInstall, signal, onUpdate }) {
+    async follow({ product, domain, publicIp, exactAddress, limited, ssh: target, bootLogCommand, rerunInstall, script, signal, onUpdate }) {
       signal.throwIfAborted();
       const here: Site = { product, domain, publicIp, exactAddress };
       const stop = new AbortController();
       const live = AbortSignal.any([signal, stop.signal]);
-      const installed = bootLogCommand === null && !rerunInstall;
+      const installed = bootLogCommand === null && !rerunInstall && script === undefined;
       const state: FinishUpdate = {
         publicIp,
         dnsState: "waiting",
@@ -183,9 +187,9 @@ export function createFinisher({
 
       const exec = pinned(target, live);
       /** `error` when SSH does not work right now. A changed host key is never waited out. */
-      const attempt = async (command: string, timeoutMs?: number): Promise<ExecResult | { error: unknown }> => {
+      const attempt = async (command: string, timeoutMs?: number, input?: string): Promise<ExecResult | { error: unknown }> => {
         try {
-          return await exec(command, timeoutMs);
+          return await exec(command, timeoutMs, input);
         } catch (error) {
           live.throwIfAborted();
           if (error instanceof SshError && error.kind === "hostKey") throw error;
@@ -198,8 +202,8 @@ export function createFinisher({
       let proxied = false;
       let installAt = installed ? now() : null;
       let sshLost: { at: number; error: unknown } | null = null;
-      /** The server itself said that it is still installing, and contact with it is not lost for good. */
-      let installing = false;
+      /** The server itself said that it is still installing, and contact with it is not lost for good. In an update, until it says that it is done. */
+      let installing = script !== undefined;
       /** The site answered, so the name leads to it whatever address it has. */
       let siteUp = false;
       const event = () => {
@@ -208,6 +212,13 @@ export function createFinisher({
       };
       const [named, resolvedHere, asked] = [event(), event(), event()];
       update({});
+      const cannotReach = (error: unknown): DeployError => new DeployError({
+        title: "The server cannot be reached",
+        hint: script === undefined
+          ? "The site does not answer, and this computer cannot sign in to the server. Some office networks block remote access: try another network, then try again."
+          : "This computer cannot sign in to the server, so it can't tell whether the change is there. The site may still run as before. Some office networks block remote access: try another network, then try again.",
+        detail: error instanceof DeployError ? error.user.title : String(error),
+      }, { cause: error });
 
       // No time limit: the user may be creating the record by hand.
       const followDns = async (): Promise<void> => {
@@ -236,12 +247,18 @@ export function createFinisher({
         };
         const bootLog = bootCommand(product, bootLogCommand ?? ":");
         /** null until the server said that the new run has started. */
-        let command = rerunInstall ? null : bootLog;
+        let command = rerunInstall || script !== undefined ? null : bootLog;
+        const begin = script === undefined ? rerunInstallCommand(product) : installCommand(product, createHash("sha256").update(script).digest("hex"));
+        const begun = now();
         let lastContact = now();
         let firstContact: number | null = null;
         for (;;) {
-          const result = await attempt(command ?? rerunInstallCommand(product));
+          const result = await attempt(command ?? begin, undefined, command === null ? script : undefined);
           if ("error" in result) {
+            if (script !== undefined && now() - lastContact >= SSH_PATIENCE) {
+              update({ installState: "failed" });
+              throw cannotReach(result.error);
+            }
             // The site may still come up: many office networks block SSH, not https.
             if (sshLost === null && now() - lastContact >= SSH_PATIENCE) {
               sshLost = { at: now(), error: result.error };
@@ -254,6 +271,10 @@ export function createFinisher({
             installing = true;
             lastContact = now();
             if (command === null) {
+              if (script !== undefined && mustAskAgain(result.stdout) && lastContact - begun < INSTALL_LIMIT) {
+                await pause(10 * SECOND);
+                continue;
+              }
               const run = rerunState(result.stdout);
               if (run === "missing") {
                 fail(
@@ -339,11 +360,6 @@ export function createFinisher({
         /** Since when it is sure that the server is the one behind the proxy, which its certificate shows. */
         let behindAt: number | null = null;
         let restartedBehind = Number.NEGATIVE_INFINITY;
-        const cannotReach = (error: unknown): DeployError => new DeployError({
-          title: "The server cannot be reached",
-          hint: "The site does not answer, and this computer cannot sign in to the server. Some office networks block remote access: try another network, then try again.",
-          detail: error instanceof DeployError ? error.user.title : String(error),
-        }, { cause: error });
         for (;;) {
           const seen = unseen();
           if (await answers(seen)) break;
@@ -384,7 +400,7 @@ export function createFinisher({
           const since = proxied ? behindAt! : dnsAt;
           if (installAt !== null) {
             update({ siteState: "active" });
-            if (!restarted) {
+            if (!restarted && (script === undefined || now() - installAt >= SWAP_LIMIT)) {
               // Caddy waits longer after each failed certificate request; a restart asks again now.
               restarted = true;
               await attempt(restartCaddy(product), 2 * MINUTE);

@@ -28,7 +28,7 @@ function record(id: string, extra: Partial<DeploymentRecord> = {}): DeploymentRe
       signIn: { kind: "builtin" }, image: { kind: "release" }, allowedNetworks: [], answers: {}, email: null, database: null, storage: null,
     },
     releaseCommit: "0".repeat(40), repository: "https://github.com/GordoLabs/draftmesh_oss", branch: "main", ownSource: false, privateRepository: false, hasResources: false, applied: false, everApplied: false, deployedDns: null, attemptedDns: null, dnsRecords: [], dnsReplaces: null, dnsProxyAgreed: false,
-    removing: false, off: null, restore: null, installFailed: false, ready: false, sshCidr: "", webLimit: [], webSelf: "", webCheck: false, share: null, sharedData: null, move: null, takeover: null, bootKey: null, server: null, hostKey: null, outputs: null,
+    removing: false, off: null, restore: null, installFailed: false, installDue: null, ready: false, sshCidr: "", webLimit: [], webSelf: "", webCheck: false, share: null, sharedData: null, move: null, takeover: null, bootKey: null, server: null, hostKey: null, outputs: null,
     ...extra,
   };
 }

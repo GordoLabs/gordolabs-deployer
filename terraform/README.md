@@ -16,8 +16,11 @@ settings, keeps the state and brings its own Terraform.
 ## Before you change anything here
 
 - **Without a `product`, the script must stay the same to the byte,** apart from what the change is about. It installs the
-  products whose settings files come with the app (`src/products/`), such as the Deployer itself. Another script means another machine:
-  every such server is replaced with its next deployment.
+  products whose settings files come with the app (`src/products/`), such as the Deployer itself. Every running server of
+  those products runs a changed script once more, with its next deployment.
+- **A changed script does not replace a machine.** `terraform_data.install` changes instead, and the Deployer then runs `install_script` on the server over SSH. So the script has to
+  work on a server where an older one ran, be safe to repeat and to cut off at any point, and prepare everything before it stops what runs.
+- **Keep the names `terraform_data.install`, `install_script` and those of the machines.** The Deployer looks for them (`src/main/view.ts`).
 - **Each deployment keeps a frozen copy** of these files. It gets the new ones with an update, not before.
 - **The adapters set these variables** (`src/targets/`). `test/targets/drift.test.ts` fails when the two disagree.
 - **Databases and buckets hold data.** A change that makes Terraform replace one loses it. The Deployer stops such a plan, and then nobody can update.

@@ -60,7 +60,7 @@ import type { Picker } from "./picker";
 import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
-  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, hasEdits, isBehindProxy, isFirewallOnly, isLimited, isMachine, isPlainUpdate, labeller, movesFrom, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
+  canAbandon, canBackUp, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, hasEdits, isBehindProxy, isFirewallOnly, isInPlace, isLimited, isMachine, isNewMachine, isPlainUpdate, labeller, movesFrom, nextProduct, oldRecords, rebuilds, shownChanges, toReview, toView, wantsLimit, MACHINE_AT,
   type Pending, type Runtime,
 } from "./view";
 
@@ -159,6 +159,8 @@ interface Entry extends Runtime {
   saving: Promise<void>;
   /** Remote access was off before the data moved, and goes off again after it. */
   closes: boolean;
+  /** What a server that stays has to run (record.installDue), from the last apply. It holds secrets. Read again from the state after a restart. */
+  script: string | null;
   /** The user has said, in this session, what the recorded client secret is (or that there is none). */
   secretKnown: boolean;
   secretAsked: boolean;
@@ -239,8 +241,6 @@ const pinned = ({ repository, branch, commit, token, definition }: Release, { re
   releaseCommit: commit, repository, branch, privateRepository: token !== undefined, definition: definition ?? record.definition,
   ownSource: pending?.from === undefined ? record.ownSource : pending.from !== null,
 });
-
-const isNewMachine = (c: PlannedChange): boolean => isMachine(c) && (c.action === "create" || c.action === "replace");
 
 const sameHost = (a: DeploymentRecord["server"], b: { host: string }): boolean => a?.host.toLowerCase() === b.host.toLowerCase();
 
@@ -361,7 +361,7 @@ export function createManager(deps: ManagerDeps): Manager {
     return {
       record, pending: null, own: null, planned: null, stage: "draft", progress: [], review: null, finishing: null, error: null,
       problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, turning: null, moveSilent: false, soon: null, poll: null, busy: false, job: null,
-      limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), closes: false, secretKnown: false, secretAsked: false,
+      limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), closes: false, script: null, secretKnown: false, secretAsked: false,
     };
   }
 
@@ -698,6 +698,7 @@ export function createManager(deps: ManagerDeps): Manager {
           emit(rt);
         }
         const redact = createRedactor(await secretsIn(rt));
+        const script = rt.record.installDue ? await scriptFor(rt) : undefined;
         const ssh = await sshTarget(rt);
         if (!current()) return;
         await finisher.follow({
@@ -706,6 +707,7 @@ export function createManager(deps: ManagerDeps): Manager {
           ssh,
           bootLogCommand: adapterOf(rt).bootLogCommand,
           rerunInstall: rt.record.installFailed,
+          ...(script === undefined ? {} : { script }),
           signal: abort.signal,
           onUpdate(u) {
             if (!current()) return;
@@ -730,7 +732,9 @@ export function createManager(deps: ManagerDeps): Manager {
           if (await putBack(rt, current, abort.signal)) startFollow(rt, rt.finishing?.restore);
           return;
         }
-        await save(rt, { ready: true, installFailed: false });
+        rt.closes ||= rt.record.installDue?.closes ?? false;
+        rt.script = null;
+        await save(rt, { ready: true, installFailed: false, installDue: null });
         await readTemplates(rt);
         if (!current()) return;
         rt.stage = "ready";
@@ -756,6 +760,17 @@ export function createManager(deps: ManagerDeps): Manager {
       emit(rt);
     })();
     emit(rt);
+  }
+
+  /** What a server that stays has to run. */
+  async function scriptFor(rt: Entry): Promise<string> {
+    if (rt.script === null) {
+      await ensureTools(() => undefined);
+      const outputs = await terraform.outputs(await buildRun(rt, rt.record, await store.secrets(rt.record.id), false));
+      rt.script = outputs.install_script ?? null;
+    }
+    if (rt.script === null) throw refuse("The new version could not be read from the app's records.", "Check the plan again and let the app replace the server.");
+    return rt.script;
   }
 
   /** Puts the data of its backup on a server that is set up. The installation has to run again after that. false: the follow was stopped meanwhile. */
@@ -1212,6 +1227,7 @@ export function createManager(deps: ManagerDeps): Manager {
   async function readOutputs(rt: Entry, tfRun: TerraformRun): Promise<Pick<DeploymentRecord, "outputs" | "share">> {
     const outputs = await terraform.outputs(tfRun);
     const url = siteOrigin(rt);
+    rt.script = outputs.install_script ?? null;
     if (isCloud(rt)) {
       if (!isIPv4(outputs.public_ip ?? "")) throw refuse("The new server's address could not be read.", "Review and deploy again; what exists already is kept.");
       return { outputs: { publicIp: outputs.public_ip!, url }, share: shareOf(rt.record, outputs.shared_data) };
@@ -1455,7 +1471,8 @@ export function createManager(deps: ManagerDeps): Manager {
     return found.add.length + found.byHand.length > 0 ? found : null;
   }
 
-  async function planJob(rt: Entry, signal: AbortSignal): Promise<void> {
+  /** `anew`: with a new server in the place of the old one. */
+  async function planJob(rt: Entry, signal: AbortSignal, anew = false): Promise<void> {
     await stopFollow(rt);
     const steps: [string, string][] = [
       ["tools", "Getting the deployment tool ready"],
@@ -1487,19 +1504,24 @@ export function createManager(deps: ManagerDeps): Manager {
     // SSH is needed until the first deployment has finished; afterwards it stays as the user left it.
     const moves = movesWith(rt, settings);
     const wantsSsh = isCloud(rt) && (!rt.record.outputs || rt.record.sshCidr !== "" || moves !== null || rt.record.restore !== null);
-    const sshCidr = wantsSsh ? `${await finisher.publicIpv4()}/32` : rt.record.sshCidr;
+    let sshCidr = wantsSsh ? `${await finisher.publicIpv4()}/32` : rt.record.sshCidr;
     // Under a new name, or without the proxy, the site must open the usual way first.
     const staysLimited = isLimited(rt.record) && wantsLimit(rt.record, settings) && settings.domain === rt.record.settings.domain;
     const webLimit = staysLimited ? await deps.cloudflareRanges() ?? rt.record.webLimit : [];
-    const webSelf = staysLimited && sshCidr === "" ? `${await finisher.publicIpv4()}/32` : "";
+    let webSelf = staysLimited && sshCidr === "" ? `${await finisher.publicIpv4()}/32` : "";
     const sharedData = await joinData(rt, settings);
-    const candidate = { settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, sharedData };
+    let candidate = { settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, sharedData };
     const secrets = { oidcClientSecret: rt.pending?.clientSecret ?? (await clientSecretOf(rt)), answers: await secretAnswersOf(rt), gitToken: release.token };
     note(rt, isCloud(rt) ? `Checking your sign-in details and the account${rt.record.accountLabel ? ` ${rt.record.accountLabel}` : ""}.` : "Checking the settings for your server.");
     let { bootKey } = rt.record;
     // What a provider checks before it makes a new database, it has to check for a move too.
     const fresh = moves ? { applied: false } : {};
-    let tfRun = await buildRun(rt, { ...rt.record, ...candidate, ...fresh }, secrets, true, signal, moves ?? undefined);
+    // What moves starts on a new server, as the data of a backup does. One that is off may have no server to replace.
+    const replace = (anew || moves) && !rt.record.off ? MACHINE_AT[rt.record.target] : undefined;
+    const runWith = async (): Promise<TerraformRun> => ({
+      ...await buildRun(rt, { ...rt.record, ...candidate, ...fresh, bootKey }, secrets, true, signal, moves ?? undefined), ...(replace ? { replace } : {}),
+    });
+    let tfRun = await runWith();
     if (settings.project) note(rt, `Checking the project ${settings.project.name}.`);
     const project = await planProject(rt, { ...rt.record, ...candidate });
     if (settings.dnsHost) note(rt, `Checking the address record for ${settings.domain} at ${DNS_NAMES[settings.dnsHost.provider]}.`);
@@ -1513,14 +1535,23 @@ export function createManager(deps: ManagerDeps): Manager {
     if (bootKey !== null && changes.some(isNewMachine)) {
       // The new one must let in the key the app has now, not the one that was replaced.
       bootKey = null;
-      tfRun = await buildRun(rt, { ...rt.record, ...candidate, ...fresh, bootKey }, secrets, true, signal, moves ?? undefined);
+      tfRun = await runWith();
+      changes = await terraform.plan(tfRun, noting(rt, tfRun));
+    }
+    // Then the app has to sign in to the server, and not only to the provider.
+    const closes = isCloud(rt) && sshCidr === "" && isInPlace(changes);
+    if (closes) {
+      sshCidr = `${await finisher.publicIpv4()}/32`;
+      webSelf = "";
+      candidate = { ...candidate, sshCidr, webSelf };
+      tfRun = await runWith();
       changes = await terraform.plan(tfRun, noting(rt, tfRun));
     }
     if (changes.length === 0 && dns === null && workos === null && project === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
 
     const monthlyUsd = await monthlyPrice(rt, settings);
-    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey, sharedData, moves };
-    rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project, sourceChange(rt, release), moves);
+    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey, sharedData, moves, closes };
+    rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project, sourceChange(rt, release), moves, settings.size !== rt.record.settings.size);
     rt.progress = [];
     rt.stage = "review";
   }
@@ -1597,7 +1628,7 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   async function applyJob(rt: Entry, signal: AbortSignal): Promise<void> {
-    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos, sharedData, moves } = rt.planned!;
+    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos, sharedData, moves, closes } = rt.planned!;
     const newMachine = changes.some(isNewMachine);
     rt.planned = null;
     rt.review = null;
@@ -1627,7 +1658,11 @@ export function createManager(deps: ManagerDeps): Manager {
     const tfRun = await signedIn(rt, { ...planRun, signal });
     // First, and before anything is recorded: a server that starts without them lets nobody sign in.
     if (workos && workos.add.length > 0) await deps.workos.add(rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ?? "", workos.add);
+    const { installDue } = rt.record;
+    // The server that was being changed goes away, and so does the reason to keep remote access on.
+    if (newMachine && installDue?.closes) rt.closes = true;
     await commitPending(rt, release, {
+      installDue: newMachine || !(installDue || isInPlace(changes)) ? null : { closes: closes || (installDue?.closes ?? false) },
       settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, bootKey, sharedData, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, off: null, ...attempting(rt.record, settings),
       dnsReplaces: dns?.replaces ?? null,
       dnsProxyAgreed: dns?.proxyOnly ?? false,
@@ -1642,7 +1677,7 @@ export function createManager(deps: ManagerDeps): Manager {
       setSteps(rt, [["stop", "Shutting down the old server"]], "stop");
       await adapter.stopToReplace(await powerContext(rt, signal), replaced);
     }
-    await withResourceSteps(rt, tfRun, changes, (onEvent) => terraform.apply(tfRun, onEvent));
+    await withResourceSteps(rt, tfRun, shownChanges(changes), (onEvent) => terraform.apply(tfRun, onEvent));
     await save(rt, { ...(await readOutputs(rt, tfRun)), ...deployed(rt.record) });
     tellSharers(rt);
     await placeInProject(rt);
@@ -2080,6 +2115,7 @@ export function createManager(deps: ManagerDeps): Manager {
           off: null,
           restore: backup && { backup: backup.id, begun: false },
           installFailed: false,
+          installDue: null,
           ready: false,
           sshCidr: "",
           webLimit: [],
@@ -2268,10 +2304,11 @@ export function createManager(deps: ManagerDeps): Manager {
       }
     },
 
-    plan: (id) => start(id, async (rt) => {
+    plan: (id, anew = false) => start(id, async (rt) => {
       mayChange(rt, true);
+      if (anew && (!isCloud(rt) || !rt.record.applied || rt.record.off)) throw refuse("There is no server to replace.", "This is for a server at a cloud provider that is set up and turned on.");
       await checkPlan(rt);
-    }, planJob),
+    }, (rt, signal) => planJob(rt, signal, anew)),
 
     apply: (id) => start(id, async (rt) => {
       if (rt.stage !== "review" || !rt.planned) throw refuse("There is nothing to carry out yet.", "Review the changes first.");
@@ -2490,7 +2527,7 @@ export function createManager(deps: ManagerDeps): Manager {
         const { dns, workos, project, source } = rt.review;
         if (why === null && source) why = "The new version comes from another repository or branch.";
         if (why === null && (dns || workos || project)) why = "The update also changes something outside the server.";
-        if (why === null && !rt.planned.changes.every(isPlainUpdate)) why = "The update changes more than the product's own server.";
+        if (why === null && !rt.planned.changes.every((c) => isPlainUpdate(c) || (rt.planned!.closes && isFirewallOnly(c)))) why = "The update changes more than the product's own server.";
         if (why !== null) return decide("waits");
         decide("deploying");
         await applyJob(rt, signal);
@@ -2846,7 +2883,7 @@ export function createManager(deps: ManagerDeps): Manager {
     if (cloud) await cleanup(rt);
     await save(rt, {
       hasResources: false, removing: false, off: null, ready: false, everApplied: false, deployedDns: null, attemptedDns: null,
-      installFailed: false, outputs: null, ...(cloud ? { sshCidr: "", hostKey: null, ...EVERYONE } : {}),
+      installFailed: false, installDue: null, outputs: null, ...(cloud ? { sshCidr: "", hostKey: null, ...EVERYONE } : {}),
     });
     await clearDns(rt, rt.record.dnsRecords, false, signal);
     await leaveData(rt);

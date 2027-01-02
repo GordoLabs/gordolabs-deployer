@@ -1,5 +1,5 @@
 # DraftMesh on DigitalOcean: one Droplet, a separate block-storage volume for the data and a
-# reserved IP. Changing the image or a setting replaces the Droplet; the volume and the address stay.
+# reserved IP. Changing the image or a setting leaves the Droplet (terraform_data.install). When it is replaced, the volume and the address stay.
 
 locals {
   # The name in descriptions. A new description replaces some of the resources, so it never changes for DraftMesh.
@@ -187,12 +187,21 @@ resource "digitalocean_droplet" "this" {
   volume_ids = [digitalocean_volume.data.id]
   vpc_uuid   = one(var.shared_data[*].vpc)
   tags       = var.database == null && var.data_server == null && var.shared_data == null ? null : concat(digitalocean_tag.database[*].name, var.shared_data[*].tag)
-  # cloud-init runs user data once per Droplet, so a changed script means a new Droplet.
+  # cloud-init runs it once per Droplet, so a changed script is for new ones. terraform_data.install brings it to this one.
   user_data = module.bootstrap.script
 
   # Growing the system disk cannot be undone, and would rule out every size with a smaller one. The
   # documents are on the volume.
   resize_disk = false
+
+  lifecycle {
+    ignore_changes = [user_data]
+  }
+}
+
+# What the server should run. When this changes and the server stays, the Deployer runs the script on it: see docs/guide.md, "What an update does".
+resource "terraform_data" "install" {
+  input = sha256(module.bootstrap.script)
 }
 
 resource "digitalocean_reserved_ip_assignment" "this" {

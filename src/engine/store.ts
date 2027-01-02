@@ -130,6 +130,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
       off: saved.off ?? null,
       restore: saved.restore ?? null,
       installFailed: saved.installFailed ?? false,
+      installDue: saved.installDue ?? null,
       move: saved.move ?? null,
       takeover: saved.takeover ?? null,
       bootKey: saved.bootKey ?? null,

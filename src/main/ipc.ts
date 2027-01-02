@@ -191,7 +191,7 @@ const ARGUMENTS: { [K in CallName]: Check<unknown>[] } = {
   connectDns: [id, dnsCredentials, bool, optional(bool)],
   connectDnsSaved: [id, dnsProvider, id, optional(bool)],
   dnsZones: [id, dnsProvider],
-  plan: [id],
+  plan: [id, optional(bool)],
   apply: [id],
   discardPlan: [id],
   resume: [id],

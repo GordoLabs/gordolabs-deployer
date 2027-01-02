@@ -1,15 +1,16 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { bootCommand, certificateCommand, holdsCertificate, readBoot, readSetupLink, rerunInstall, rerunLogCommand, rerunState, setupLogCommand } from "../../src/ssh/boot-log";
+import { bootCommand, certificateCommand, holdsCertificate, installCommand, mustAskAgain, readBoot, readSetupLink, rerunInstall, rerunLogCommand, rerunState, setupLogCommand } from "../../src/ssh/boot-log";
 import { DRAFTMESH } from "../../src/products";
 import { SshError } from "../../src/ssh/client";
 import { createFinisher } from "../../src/ssh/finisher";
 import { requestAt } from "../../src/ssh/request-at";
-import { DeployError, type ExecResult, type FinishUpdate, type Site, type SshTarget } from "../../src/shared/internal";
+import { DeployError, type ExecResult, type FinishUpdate, type Site, type Ssh, type SshTarget } from "../../src/shared/internal";
 
 const DOMAIN = "docs.example.com";
 const IP = "203.0.113.9";
@@ -85,6 +86,19 @@ function setup(world: {
     }
     return new Response("{}");
   };
+  const ssh: Ssh = {
+    async exec(target, command) {
+      if (world.ssh && !world.ssh(clock.time)) throw unreachable();
+      commands.push({ at: clock.time, command, hostKey: target.hostKey });
+      if (target.hostKey === null) target.onHostKey?.("SHA256:first");
+      const custom = world.exec?.(command, target);
+      if (custom) return custom;
+      if (command === certificateCommand(DRAFTMESH, DOMAIN)) return ok(world.certificate?.(clock.time) ? "welcome\ncertificate=yes\n" : "");
+      if (command.includes("BOOTLOG")) return ok((world.boot ?? (() => STARTED))(clock.time));
+      if (command.includes("logs")) return ok((world.log ?? (() => `${LINK}\n${RUNNING}\n`))(clock.time));
+      return ok("");
+    },
+  };
   const finisher = createFinisher({
     now: clock.now,
     sleep: clock.sleep,
@@ -102,27 +116,15 @@ function setup(world: {
       if (world.direct && !world.direct(clock.time)) throw new TypeError("fetch failed", { cause: { code: "ERR_SSL" } });
       return world.direct && !url.endsWith("/auth/setup") ? new Response("{}") : answer(url);
     },
-    ssh: {
-      async exec(target, command) {
-        if (world.ssh && !world.ssh(clock.time)) throw unreachable();
-        commands.push({ at: clock.time, command, hostKey: target.hostKey });
-        if (target.hostKey === null) target.onHostKey?.("SHA256:first");
-        const custom = world.exec?.(command, target);
-        if (custom) return custom;
-        if (command === certificateCommand(DRAFTMESH, DOMAIN)) return ok(world.certificate?.(clock.time) ? "welcome\ncertificate=yes\n" : "");
-        if (command.includes("BOOTLOG")) return ok((world.boot ?? (() => STARTED))(clock.time));
-        if (command.includes("logs")) return ok((world.log ?? (() => `${LINK}\n${RUNNING}\n`))(clock.time));
-        return ok("");
-      },
-    },
+    ssh,
   });
   const target: SshTarget = {
     host: IP, port: 22, user: "root", auth: { privateKey: "unused" }, hostKey: null, onHostKey: (f) => pinned.push(f),
   };
-  const follow = (bootLogCommand: string | null = "BOOTLOG", rerunInstall = false, site = CLOUD) => clock.run(finisher.follow({
-    ...site, ssh: target, bootLogCommand, rerunInstall, signal: abort.signal, onUpdate: (u) => updates.push(u),
+  const follow = (bootLogCommand: string | null = "BOOTLOG", rerunInstall = false, site = CLOUD, script?: string) => clock.run(finisher.follow({
+    ...site, ssh: target, bootLogCommand, rerunInstall, ...(script === undefined ? {} : { script }), signal: abort.signal, onUpdate: (u) => updates.push(u),
   }));
-  return { clock, updates, commands, requests, pinned, abort, finisher, target, follow };
+  return { ssh, clock, updates, commands, requests, pinned, abort, finisher, target, follow };
 }
 
 const failure = async (promise: Promise<unknown>): Promise<DeployError> => {
@@ -637,6 +639,93 @@ test("the installation is run again in a real shell: detached, once, with a log 
     await writeFile(join(root, "go"), "").catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("a new script runs in a real shell: whole, once, and never beside another one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "dm-script-"));
+  const bin = join(root, "bin");
+  const dir = join(root, "draftmesh");
+  const sum = (text: string) => createHash("sha256").update(text).digest("hex");
+  const send = (script: string, arrives = script) => new Promise<string>((resolve, reject) => {
+    const child = execFile("/bin/sh", ["-c", installCommand(DRAFTMESH, sum(script)).replaceAll("/opt/draftmesh", dir)],
+      { env: { PATH: `${bin}:${process.env.PATH}` }, timeout: 10_000 }, (error, stdout) => (error?.killed ? reject(error) : resolve(stdout)));
+    child.stdin!.on("error", () => undefined);
+    child.stdin!.end(arrives);
+  });
+  const ends = async (count: number): Promise<void> => {
+    for (let i = 0; i < 200; i++) {
+      if ((await readFile(join(root, "ends"), "utf8").catch(() => "")).split("\n").length > count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("never ended");
+  };
+  const script = (name: string) => `echo ${name} >> ${root}/runs\nbash ${dir}/bootstrap.sh\necho ${name} >> ${root}/ends\n`;
+  try {
+    await mkdir(bin);
+    await writeFile(join(bin, "sudo"), `#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n`);
+    await writeFile(join(bin, "setsid"), `#!/bin/sh\nexec "$@"\n`);
+    for (const name of ["sudo", "setsid"]) await chmod(join(bin, name), 0o755);
+    expect(rerunState(await send(script("one")))).toBe("missing");
+    await mkdir(dir);
+    await writeFile(join(dir, "bootstrap.sh"), `while [ ! -f ${root}/go ]; do sleep 0.05; done\n`);
+
+    const cut = await send(script("one"), script("one").slice(0, 20));
+    expect([mustAskAgain(cut), rerunState(cut)]).toEqual([true, null]);
+    expect(rerunState(await send(script("one")))).toBe("started");
+    for (let i = 0; i < 200 && !(await readFile(join(root, "runs"), "utf8").catch(() => "")); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await stat(join(dir, "install.sh"))).mode & 0o777).toBe(0o600);
+    // The same one again is the run that goes on. Another one has to wait.
+    expect(rerunState(await send(script("one")))).toBe("started");
+    expect(mustAskAgain(await send(script("two")))).toBe(true);
+    expect(await readFile(join(root, "runs"), "utf8")).toBe("one\n");
+    await writeFile(join(root, "go"), "");
+    await ends(1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(rerunState(await send(script("two")))).toBe("started");
+    await ends(2);
+    expect(await readFile(join(root, "runs"), "utf8")).toBe("one\ntwo\n");
+  } finally {
+    await writeFile(join(root, "go"), "").catch(() => undefined);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an update is done when the server says so, not when the old version answers", async () => {
+  const begin = installCommand(DRAFTMESH, createHash("sha256").update("the script").digest("hex"));
+  let asked = 0;
+  const w = setup({
+    exec: (command) => command === begin ? ok(asked++ === 0 ? "rerun=busy\n" : "rerun=started\n") : undefined,
+    boot: () => "the first boot, long ago",
+  });
+  const log = rerunLogCommand(DRAFTMESH);
+  const sent: (string | undefined)[] = [];
+  const exec = w.ssh.exec;
+  w.ssh.exec = async (target, command, options) => {
+    if (command === begin) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of options?.input ?? []) chunks.push(Buffer.from(chunk as Buffer));
+      sent.push(Buffer.concat(chunks).toString());
+    }
+    if (command === log) return (w.commands.push({ at: w.clock.time, command, hostKey: null }), ok(w.clock.time < 4 * MINUTE ? "draftmesh-bootstrap: building" : STARTED));
+    return exec(target, command, options);
+  };
+  await w.follow("BOOTLOG", false, CLOUD, "the script");
+  expect(sent).toEqual(["the script", "the script"]);
+  expect(w.clock.time).toBeGreaterThanOrEqual(4 * MINUTE);
+  const first = w.updates.findIndex((u) => u.installState === "done");
+  expect(w.updates.slice(0, first).every((u) => u.siteState === "pending")).toBe(true);
+  expect(w.updates.at(-1)).toMatchObject({ installState: "done", siteState: "done" });
+  // The requests that wait in Caddy would end with it.
+  expect(w.commands.some((c) => c.command.includes("restart caddy"))).toBe(false);
+});
+
+test("an update that can't be sent is an error, however well the site answers", async () => {
+  const w = setup({ ssh: () => false });
+  const error = await failure(w.follow("BOOTLOG", false, CLOUD, "the script"));
+  expect(error.user.title).toBe("The server cannot be reached");
+  expect(error.user.hint).toContain("may still run as before");
+  expect(w.clock.time).toBeLessThan(15 * MINUTE);
 });
 
 const PROXY = ["104.21.5.9", "172.67.1.2"];

@@ -83,6 +83,23 @@ first. AWS keeps a last snapshot of the data disk, with that data in it, and cha
 delete it in the AWS console. A database and a bucket that the app made in your cloud account are deleted as well, and AWS keeps a last
 snapshot of the database too. A database or storage of your own stays as it is. On a server you already have, the app stops the product and leaves its data where it is.
 
+### What an update does
+
+An update, and most changes of settings, leave the server where it is:
+
+1. The app signs in to the server and sends it the change. If remote access is closed, the app opens it for this computer first and closes it again at the end.
+2. The server downloads or builds the new version while the old one keeps running. If that fails, the old one simply goes on.
+3. The new version takes the place of the old one. The web server in front holds the requests that arrive meanwhile, for up to a minute, so people wait for some seconds instead of seeing an error.
+
+- **Some things do break off** at that moment: uploads, downloads and live connections, such as an open chat. Most pages connect again by themselves.
+- **It can take longer** when a new version has to convert its data first. Whoever waits for more than a minute then sees an error until it is done.
+- **If the new version does not start,** the site is down, and the app says so. It does not go back by itself, because the new version may have converted the data already, and the old one could then not
+  read it. Read the log, then try again or update to a repaired version.
+- **Another size** means a restart of the server, and the site is down for a few minutes.
+- **A new server is made** when you move the data to another place, or ask for one with **Plan a new server** in the plan. The data
+  disk and the address stay, and the site is down for a few minutes. Do that when the app can't reach the server, when something on it is broken, and now and then to get a fresh operating system.
+- **A server from an older version of the app** gets this with its next update. At Google Cloud, that one update still makes a new server. Elsewhere, people may see an error for a few seconds that one time.
+
 ### Getting a suggestion
 
 After you choose a product, the app asks five questions: how many people will use it, whether AI agents or other programs will too, how bad it would be
@@ -653,7 +670,7 @@ What happens then depends on the label:
   failed or is still running. It waits for them for half an hour. So whoever gets the key can't deploy anything that your repository does not already hold.
 - **The branch decides what runs.** Protect it, and require the checks there. Otherwise whoever can push to it can change your dev and staging servers.
 - **Some plans always wait for a person,** also for Dev and Staging: when the update changes or deletes anything but the product's own server, such as a database, a disk or an address
-  record, when it comes from another repository or branch than before, and when it lacks something that the server runs now. The data stays on its disk, as with every update.
+  record, when it comes from another repository or branch than before, and when it lacks something that the server runs now. The data stays on its disk, as with [every update](#what-an-update-does).
 - **It stays out of your way.** Nothing happens while somebody's plan waits, while there are changed settings that nobody has deployed, or while the deployment is turned off.
 - **A label changed later does not count.** A deployment that was Production when the key was made keeps waiting for a person until an owner makes a new key.
 - **A private repository** needs an access token that may read its contents and commit statuses. With a fine-grained one on GitHub, also allow reading **Actions**. GitHub shows
@@ -677,8 +694,8 @@ How it works, and what it can't do:
 - **It never updates by itself.** The machine looks for a newer version every hour, and installs it only when an owner says so. The activity log shows who did.
 - **Protect that branch.** Whoever can write to it decides what runs here after the next update.
 - **A server from an older version of the app** needs one update in the app first. That adds the service.
-- **Update from the app now and then too.** Only that renews what is around the Deployer: the machine's system, the web server in front, the service itself, and an expired access
-  token. Let running deployments finish first. The app does not know what was updated in the browser, so it can offer a version that already runs.
+- **Update from the app now and then too.** Only that renews what is around the Deployer: the web server in front, the service itself, and an expired access
+  token. For a fresh operating system, choose **Plan a new server** in [the plan of that update](#what-an-update-does). Let running deployments finish first. The app does not know what was updated in the browser, so it can offer a version that already runs.
 - **A container you run yourself** has no such service. Build the image again and replace the container, with the same data folder.
 
 ### Move a deployment from the app
