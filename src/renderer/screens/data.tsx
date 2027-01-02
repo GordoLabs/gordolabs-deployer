@@ -5,7 +5,7 @@ import type { DatabaseEngine, DatabaseSettings, DeploymentView, StorageSettings 
 import { DATA_SERVER_DISK_GB, databaseAccount, ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../../shared/data-services";
 import { databaseProblem, filesProblem, isSamePlace, movingTo, type Moving, type Places } from "../../shared/moves";
 import { pickSize } from "../../shared/suggest";
-import { suggestionFor, TARGETS, usableSizes, usd, whatOf } from "../steps";
+import { DATABASE_PRICING, suggestionFor, TARGETS, usableSizes, usd, whatOf } from "../steps";
 import { Checkbox, type CardChoice, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField, useSay } from "../ui";
 import type { SettingsProps } from "./settings";
 
@@ -155,8 +155,10 @@ function DatabaseChoice(props: SettingsProps) {
             hint={`The smallest suits a small team. You can change it later${view.target === "digitalocean" ? " to a larger one" : ""}.`}
             choices={sizes.map((s) => ({ value: s.value, title: s.label, text: s.detail }))}
           />
-          <LinkButton api={api} link={view.target === "aws" ? "aws-database-pricing" : view.target === "azure" ? "azure-database-pricing" : "do-database-pricing"} runner={runner}>See the prices</LinkButton>
-          <p>Only the server can connect to it{view.target !== "digitalocean" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>
+          <LinkButton api={api} link={DATABASE_PRICING[view.target]!} runner={runner}>See the prices</LinkButton>
+          {view.target === "gcp"
+            ? <p>Nothing on the internet reaches it. Other servers in your project's default network can, but not get in without the password, which the app makes up.</p>
+            : <p>Only the server can connect to it{view.target !== "digitalocean" && ", and nothing on the internet reaches it"}. The app makes up the password.</p>}
         </Panel>
       )}
       {database?.kind === "own" && (
@@ -272,8 +274,8 @@ export function MoveNote({ view, moves, to }: { view: DeploymentView; moves: Mov
   const stays = moves.files && now.storage === null && view.about.storage?.stay;
   const what = [moves.database && "database", moves.files && !stays && "files"].filter(Boolean).join(" and the ");
   const deleted = [
-    moves.database && (now.database?.kind === "managed" ? `the one at ${MANAGED_DATABASE[view.target]}` : now.database?.kind === "machine" ? "the data server with its disk" : now.database === null && "the one on the server"),
-    moves.files && !stays && (now.storage?.kind === "managed" ? `the bucket at ${MANAGED_STORAGE[view.target]}` : now.storage === null && "the files on the server"),
+    moves.database && (now.database?.kind === "managed" ? `the old database at ${MANAGED_DATABASE[view.target]}` : now.database?.kind === "machine" ? "the data server with its disk" : now.database === null && "the old database on the server"),
+    moves.files && !stays && (now.storage?.kind === "managed" ? `the old bucket at ${MANAGED_STORAGE[view.target]}` : now.storage === null && "the old files on the server"),
   ].filter(Boolean).join(" and ");
   const kept = [moves.database && now.database?.kind === "own" && "database", moves.files && now.storage?.kind === "own" && "storage"].filter(Boolean).join(" and ");
   return (
@@ -295,11 +297,12 @@ export function MoveNote({ view, moves, to }: { view: DeploymentView; moves: Mov
 const AWS_POLICIES = { database: ["AmazonRDSFullAccess"], dynamodb: ["AmazonDynamoDBFullAccess", "IAMFullAccess"], storage: ["AmazonS3FullAccess", "IAMFullAccess"] };
 
 export function Data(props: SettingsProps) {
-  const { runner, view, form, options, saveLabel, back, onSave } = props;
+  const { api, runner, view, form, options, saveLabel, back, onSave } = props;
   const { database, storage } = view.about;
   const waits = view.target !== "server" && !options.value;
   // It had what it needs for the places of now.
   const same = { database: view.dataMoves && isSamePlace(view.dataMoves.database, form.database), storage: view.dataMoves && isSamePlace(view.dataMoves.storage, form.storage) };
+  const googleNeeds = { database: !same.database && form.database?.kind === "managed", storage: !same.storage && form.storage?.kind === "managed" };
   const policies = [
     ...(same.database ? [] : form.database?.kind === "managed" ? AWS_POLICIES.database : form.database?.kind === "dynamodb" ? AWS_POLICIES.dynamodb : []), ...(!same.storage && form.storage?.kind === "managed" ? AWS_POLICIES.storage : []),
   ];
@@ -318,6 +321,16 @@ export function Data(props: SettingsProps) {
           {database && <DatabaseChoice {...props} />}
           {storage && <StorageChoice {...props} />}
           {view.dataMoves && <MoveNote view={view} moves={movingTo(view.dataMoves, form)} to={form} />}
+          {view.target === "gcp" && !view.dataFixed && (googleNeeds.database || googleNeeds.storage) && (
+            <Panel tone="note" title="Your Google Cloud project needs more for this">
+              <p>Turn on these services in your project. It can take a minute.</p>
+              {googleNeeds.database && <p><LinkButton api={api} link="gcp-database-apis" runner={runner}>Turn on what the database needs</LinkButton></p>}
+              {googleNeeds.storage && <p><LinkButton api={api} link="gcp-storage-apis" runner={runner}>Turn on what the storage needs</LinkButton></p>}
+              <p>On the IAM page of the project, also give the service account these roles: <b>{[
+                ...(googleNeeds.database ? ["Cloud SQL Admin", "Compute Network Admin"] : []), ...(googleNeeds.storage ? ["Storage Admin", "Storage HMAC Key Admin", "Service Account Admin"] : []),
+              ].join(", ").replace(/, ([^,]+)$/, " and $1")}</b>.</p>
+            </Panel>
+          )}
           {view.target === "aws" && needs !== "" && !view.dataFixed && (
             <Panel tone="note" title="Your AWS user needs more permissions">
               <p>For what you chose, attach these policies to the user in IAM as well: <b>{needs}</b>. Otherwise the deployment stops part-way.</p>

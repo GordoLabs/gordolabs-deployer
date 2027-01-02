@@ -139,9 +139,12 @@ function databaseFiles(engine: DatabaseEngine, { host, port, name, username, pas
   ];
 }
 
+/** Each signs its requests a little differently, and rclone has to know whose way it is. */
+const providerOf = (endpoint = ""): string => (/\.amazonaws\.com$/.test(endpoint) ? "AWS" : /^(https:\/\/)?storage\.googleapis\.com$/.test(endpoint) ? "GCS" : "Other");
+
 const bucketFiles = ({ endpoint, region, bucket, accessKeyId, secretAccessKey, pathStyle }: Values, script: string): string[] => [
   file("tool.env", envFile({
-    RCLONE_CONFIG_S3_TYPE: "s3", RCLONE_CONFIG_S3_PROVIDER: /\.amazonaws\.com$/.test(endpoint ?? "") ? "AWS" : "Other", RCLONE_CONFIG_S3_ENDPOINT: endpoint ?? "", RCLONE_CONFIG_S3_REGION: region ?? "",
+    RCLONE_CONFIG_S3_TYPE: "s3", RCLONE_CONFIG_S3_PROVIDER: providerOf(endpoint), RCLONE_CONFIG_S3_ENDPOINT: endpoint ?? "", RCLONE_CONFIG_S3_REGION: region ?? "",
     RCLONE_CONFIG_S3_ACCESS_KEY_ID: accessKeyId!, RCLONE_CONFIG_S3_SECRET_ACCESS_KEY: secretAccessKey!, RCLONE_CONFIG_S3_FORCE_PATH_STYLE: pathStyle ?? "true", RCLONE_CONFIG_S3_NO_CHECK_BUCKET: "true", BUCKET: bucket!,
   })),
   file("tool.sh", script),

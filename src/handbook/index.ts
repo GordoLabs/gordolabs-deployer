@@ -83,7 +83,7 @@ function firewallLines({ target, webLimit, sshCidr }: DeploymentRecord): string[
 function elsewhere({ target, settings: { name, database, storage }, share, sharedData }: DeploymentRecord): { what: "database" | "files"; name: string; where: string; backup: string }[] {
   const place = PLACES[target];
   const others = (share?.used ?? []).filter((u) => !u.gone).map((u) => code(u.name));
-  const link = target === "aws" ? "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html"
+  const link = target === "gcp" ? "https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/restoring" : target === "aws" ? "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html"
     : target === "azure" ? "https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore" : "https://docs.digitalocean.com/products/databases/postgresql/how-to/restore-from-backups/";
   return [
     ...(database?.kind === "managed" ? [{
@@ -107,7 +107,9 @@ function elsewhere({ target, settings: { name, database, storage }, share, share
     }] : []),
     ...(storage?.kind === "managed" ? [{
       what: "files" as const, name: MANAGED_STORAGE[target] ?? "", where: `${MANAGED_STORAGE[target]}, in a bucket that the Deployer made`,
-      backup: "**The files** are in a bucket that nobody makes copies of. AWS keeps them safe from broken hardware, but not from being deleted. For that, turn on versioning for the bucket, or set up AWS Backup.",
+      backup: target === "gcp"
+        ? "**The files** are in a bucket that nobody makes copies of. Google keeps them safe from broken hardware. One that was deleted can be [brought back for 7 days](https://docs.cloud.google.com/storage/docs/use-soft-deleted-objects), unless your organization has changed that. To keep them for longer, turn on versioning for the bucket."
+        : "**The files** are in a bucket that nobody makes copies of. AWS keeps them safe from broken hardware, but not from being deleted. For that, turn on versioning for the bucket, or set up AWS Backup.",
     }] : storage ? [{
       what: "files" as const, name: `Bucket ${storage.bucket}`, where: `Bucket ${code(storage.bucket)} at ${code(storage.endpoint)}, access key ID ${code(storage.accessKeyId)}. Yours: the Deployer does not manage it`,
       backup: "**The files** are in a storage of your own. Back them up there.",

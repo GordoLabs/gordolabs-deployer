@@ -289,10 +289,10 @@ describe("data that is not on the server", () => {
     expect(errors({ database: { ...machine, size: "", diskGb: 5 } }).sort()).toEqual(["databaseDisk", "databaseSize"]);
   });
 
-  it("makes databases only at DigitalOcean and AWS, and storage only at AWS", () => {
+  it("makes databases at every cloud, and storage at AWS and Google Cloud", () => {
     const managed = { database: { kind: "managed" as const, size: "db-s-1vcpu-1gb" }, storage: { kind: "managed" as const }, zone: "nyc3-a" };
-    expect(errors(managed, "aws")).toEqual([]);
-    expect(errors(managed, "gcp")).toEqual(["database", "storage"]);
+    for (const target of ["aws", "gcp"] as const) expect(errors(managed, target)).toEqual([]);
+    for (const target of ["digitalocean", "azure"] as const) expect(errors(managed, target)).toEqual(["storage"]);
     expect(errors(managed, "server")).toEqual(["database", "storage"]);
   });
 

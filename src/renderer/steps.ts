@@ -1,7 +1,7 @@
 // Which screen a deployment shows, and the small rules the forms share. No React here.
 import { ANSWER_FIELD, answerField, DATABASE_PASSWORD, STORAGE_SECRET, type Question } from "../shared/contract";
 import type {
-  Choice, DeploymentSettings, DeploymentView, DnsZone, FieldErrors, ProductInfo, SettingsInput, TargetId, TargetOptions,
+  Choice, DeploymentSettings, DeploymentView, DnsZone, FieldErrors, LinkId, ProductInfo, SettingsInput, TargetId, TargetOptions,
 } from "../shared/contract";
 
 import { pickSize, suggest, type Suggestion } from "../shared/suggest";
@@ -58,6 +58,10 @@ export const TARGETS: Record<TargetId, { name: string; line: string; suits: stri
     suits: "Best if you have a server the internet can reach.",
     account: "server",
   },
+};
+
+export const DATABASE_PRICING: Partial<Record<TargetId, LinkId>> = {
+  digitalocean: "do-database-pricing", aws: "aws-database-pricing", azure: "azure-database-pricing", gcp: "gcp-database-pricing",
 };
 
 /** What the texts call the thing a deployment runs, and what it keeps. */

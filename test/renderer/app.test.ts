@@ -2,7 +2,7 @@
 import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeployerApi, DeploymentView, DnsHost, SettingsInput } from "../../src/shared/contract";
 import { infoOf } from "../../src/products";
 import type { Updates } from "../../src/shared/server-contract";
@@ -210,6 +210,25 @@ describe("connecting", () => {
     await press("Connect with different details");
     expect((await screen.findByLabelText<HTMLInputElement>("API token")).value).toBe("");
     expect(document.body.innerHTML).not.toContain("example-value");
+  });
+
+  it("connects to Google Cloud without a key file, with what the user made there", async () => {
+    const api = await openView(fakeView({ target: "gcp" }));
+    const save = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:key");
+    await user.click(await screen.findByRole("tab", { name: "Without a key file" }));
+    expect(wording()).not.toMatch(BANNED);
+    await press("Connect");
+    for (const label of ["Email of the service account", "Default audience"]) expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
+    expect(called(api, "connect")).toEqual([]);
+    await press("Download the public key");
+    await screen.findByText(/deployer-public-key\.json is with your downloads/);
+    expect(called(api, "googleKey")).toEqual([["d1"]]);
+    expect(save).toHaveBeenCalledTimes(1);
+    await user.type(screen.getByLabelText("Email of the service account"), "deployer@my-project.iam.example.com");
+    await user.type(screen.getByLabelText("Default audience"), " https://iam.example.com/projects/1 ");
+    await press("Connect");
+    await heading("Choose the web address");
+    expect(called(api, "connect")[0]![1]).toEqual({ target: "gcp", serviceAccount: "deployer@my-project.iam.example.com", identityProvider: "https://iam.example.com/projects/1" });
   });
 
   it("loads the choices again for another account", async () => {
@@ -1679,6 +1698,26 @@ describe("another product", () => {
     expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
   });
 
+  it("says what Google Cloud needs for a database and a bucket, and opens the pages for it", async () => {
+    const api = await openView(library({ target: "gcp" }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect(screen.queryByText("Your Google Cloud project needs more for this")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Google Cloud SQL for PostgreSQL" }));
+    const note = () => screen.getByText("Your Google Cloud project needs more for this").parentElement!.textContent;
+    expect(note()).toContain("Cloud SQL Admin and Compute Network Admin.");
+    expect(note()).not.toContain("Storage");
+    await user.click(screen.getByRole("radio", { name: "Google Cloud Storage" }));
+    expect(note()).toContain("Cloud SQL Admin, Compute Network Admin, Storage Admin, Storage HMAC Key Admin and Service Account Admin.");
+    for (const name of [/^Turn on what the database needs/, /^Turn on what the storage needs/]) await user.click(screen.getByRole("button", { name }));
+    expect(called(api, "openLink")).toEqual([["gcp-database-apis"], ["gcp-storage-apis"]]);
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db-custom-1-3840" }, storage: { kind: "managed" } });
+  });
+
   it("offers DynamoDB at AWS only", async () => {
     const api = await openView(library({ target: "aws" }));
     await heading("Review your choices");
@@ -1698,7 +1737,7 @@ describe("another product", () => {
   });
 
   it("offers only what a product for DynamoDB can use", async () => {
-    await openView(library({ target: "aws", about: { ...infoOf(LIBRARY), database: { engines: [], dynamodb: true } } }));
+    await openView(library({ target: "aws", about: { ...infoOf(LIBRARY), database: { engines: [], dynamodb: true, own: false } } }));
     await heading("Review your choices");
     await press("Edit database");
     await heading("Choose where the database and the files are");
@@ -1782,15 +1821,44 @@ describe("another product", () => {
     expect(document.body.textContent).not.toMatch(/example (password|key)/);
   });
 
-  it("fixes the place of the data after the deployment, and says what a deletion takes along", async () => {
+  it("lets the data go to another place after the deployment, and says what that means", async () => {
     await openView(preview("library-ready"));
+    await press("Change settings");
+    await press("Edit files");
+    await screen.findByText(/Choose another place, and the app moves the data there/);
+    const radio = (name: string, n = 0) => screen.getAllByRole("radio", { name })[n] as HTMLInputElement;
+    expect(screen.queryByText(/will move$/)).toBeNull();
+    // Its tables can't go to DynamoDB.
+    expect(radio("Amazon DynamoDB").disabled).toBe(true);
+    expect(screen.queryByText("The app can't copy anything into or out of Amazon DynamoDB.")).not.toBeNull();
+    await user.click(radio("On the server", 0));
+    await screen.findByText("The database will move");
+    await user.click(radio("On the server", 1));
+    const note = (await screen.findByText("The database and the files will move")).closest("section, div")!.textContent!;
+    expect(note).toContain("is offline during the change");
+    expect(note).toContain("what they enter while the data is on its way is lost");
+    await user.click(radio("A database of your own"));
+    expect(screen.queryByText(/Your new database has to be empty/)).not.toBeNull();
+    // It stays PostgreSQL.
+    expect((screen.getByRole("combobox", { name: "Kind of database" }) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("repeats in the plan what moves", async () => {
+    await openView(preview("library-move"));
+    await heading("Check the plan");
+    expect(screen.queryByText("The database and the files will move")).not.toBeNull();
+    expect(document.body.textContent).toContain("the app deletes the old database on the server and the old files on the server");
+  });
+
+  it("fixes the place of data that can't move, and says what a deletion takes along", async () => {
+    await openView({ ...preview("library-ready"), dataMoves: null, dataFixed: true });
     await press("Delete…");
     expect(screen.getByRole("dialog").textContent).toContain("The app also deletes the database and the files that it made in your account, with everything in them.");
     expect(screen.getByRole("dialog").textContent).toContain("one last snapshot of the data disk and of the database");
     await press("Keep it");
     await press("Change settings");
     await press("Edit files");
-    await screen.findByText(/The place can't change any more/);
+    await screen.findByText(/The app can't move the data of this deployment/);
     expect((screen.getAllByRole("radio", { name: "On the server" })[0]!.closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
     expect((screen.getByRole("radio", { name: "2 GB memory" }).closest("fieldset") as HTMLFieldSetElement).disabled).toBe(false);
   });

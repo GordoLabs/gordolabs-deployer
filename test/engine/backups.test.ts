@@ -52,6 +52,14 @@ it.each([["as it is in the app", null], ["encrypted on a server", box()]] as con
   expect(() => again.open(made.id)).toThrow("not here any more");
 });
 
+it("keeps what a move copied besides, and takes no copy without it", async () => {
+  const moving = { database: "postgres" as const, files: false };
+  const backups = createBackups({ dir: join(dir, "kept"), box: null });
+  expect(await add(backups, archive(contents({ moving }), ["database.dump"]))).toMatchObject({ database: null, moving });
+  await expect(add(backups, archive(contents({ moving })))).rejects.toThrow();
+  await expect(add(backups, archive(contents({ moving: { database: "oracle", files: false } as never }), ["database.dump"]))).rejects.toThrow();
+});
+
 it("takes no backup without the tables that its deployment had in DynamoDB", async () => {
   const backups = createBackups({ dir: join(dir, "kept"), box: null });
   await expect(add(backups, archive(contents({ target: "aws", settings: input({ database: { kind: "dynamodb" } }) })))).rejects.toThrow("not a whole backup");

@@ -26,7 +26,11 @@ const STALL_MS = 60_000;
 const DATA_DISKS = new Set(["aws_ebs_volume.data", "azurerm_managed_disk.data", "google_compute_disk.data", "digitalocean_volume.data"]);
 const DATA_SERVICES = new Set(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]",
   "digitalocean_volume.data_server[0]", "aws_ebs_volume.data_server[0]", "google_compute_disk.data_server[0]",
-  "azurerm_managed_disk.data_server[0]", "azurerm_postgresql_flexible_server.this[0]", "azurerm_postgresql_flexible_server_database.this[0]"]);
+  "azurerm_managed_disk.data_server[0]", "azurerm_postgresql_flexible_server.this[0]", "azurerm_postgresql_flexible_server_database.this[0]",
+  "google_sql_database_instance.this[0]", "google_sql_database.this[0]", "google_storage_bucket.files[0]"]);
+
+/** The others hold a database. */
+const FILES = /_bucket$/;
 
 /** The only parent variables Terraform sees; the user's own TF_*, AWS_* and the like must not leak in. */
 const PASSED_ENV = new Set([
@@ -412,10 +416,10 @@ export function createTerraform(opts: {
         const changes: PlannedChange[] = [];
         for (const { address, type, change } of await readPlan(run)) {
           const action = plannedAction(change.actions);
-          if (run.inUse && (DATA_SERVICES.has(address) || address.startsWith("aws_dynamodb_table.this[")) && change.actions.includes("delete")) {
+          if (run.inUse && (DATA_SERVICES.has(address) || address.startsWith("aws_dynamodb_table.this[")) && change.actions.includes("delete") && !(action === "delete" && run.leaves?.[FILES.test(type) ? "files" : "database"])) {
             throw new DeployError({
-              title: `This change would delete the ${type.includes("s3") ? "storage that holds your files" : "database that holds your data"}, so it was stopped.`,
-              hint: "Nothing was changed. Put the settings back as they were, and plan again. To keep the data somewhere else, set up a new deployment.",
+              title: `This change would delete the ${FILES.test(type) ? "storage that holds your files" : "database that holds your data"}, so it was stopped.`,
+              hint: "Nothing was changed. Put the settings back as they were, and plan again.",
             });
           }
           if (DATA_DISKS.has(address) && !change.actions.every((a) => ["no-op", "read", "create", "update"].includes(a))) {

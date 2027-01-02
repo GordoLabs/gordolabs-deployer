@@ -7,6 +7,41 @@ locals {
 
   # Everyone may connect, not only the ranges of a proxy in front of the site.
   web_open = contains(var.web_allowed_cidrs, "0.0.0.0/0")
+
+  db_password = one([for p in terraform_data.database_password : sensitive(p.output)])
+
+  # Names of databases stay taken for a while after a delete, and those of buckets are for all of Google Cloud.
+  ending = one([for e in terraform_data.ending : substr(e.output, 0, 8)])
+
+  services = concat(
+    [for db in google_sql_database.this : {
+      env = var.database.env
+      values = {
+        engine   = "postgres"
+        host     = google_compute_address.database[0].address
+        port     = "5432"
+        name     = db.name
+        username = google_sql_user.this[0].name
+        password = local.db_password
+        tls      = "true"
+        sslmode  = "require"
+        url      = "postgres://${google_sql_user.this[0].name}:${local.db_password}@${google_compute_address.database[0].address}:5432/${db.name}"
+      }
+    }],
+    [for key in google_storage_hmac_key.files : {
+      env = var.storage.env
+      values = {
+        # Programs know Google by this very name, and then leave out what its S3 interface does not take.
+        endpoint        = "https://storage.googleapis.com"
+        region          = "auto"
+        bucket          = google_storage_bucket.files[0].name
+        accessKeyId     = key.access_id
+        secretAccessKey = key.secret
+        pathStyle       = "true"
+      }
+    }],
+    [for s in module.data_server : { env = var.data_server.env, values = s.values }],
+  )
 }
 
 resource "google_compute_address" "this" {
@@ -94,6 +129,157 @@ resource "google_compute_firewall" "deny_ssh" {
     protocol = "tcp"
     ports    = ["22"]
   }
+}
+
+# --- Database (optional) ---------------------------------------------------
+
+# Made up once and kept in the state, like the password below.
+resource "terraform_data" "ending" {
+  count = var.database == null && var.storage == null ? 0 : 1
+
+  input = replace(uuid(), "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+# Made up once and kept in the state. uuid() is random, and gives another one in every plan: those are ignored.
+resource "terraform_data" "database_password" {
+  count = var.database == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+resource "google_sql_database_instance" "this" {
+  count = var.database == null ? 0 : 1
+
+  name             = "${var.name}-db-${local.ending}"
+  database_version = "POSTGRES_${var.database.version}"
+  # The Deployer refuses a plan that deletes a database in use. This would stop its own delete as well.
+  deletion_protection = false
+
+  settings {
+    # Without this, Google takes the bigger edition, which has other sizes.
+    edition = "ENTERPRISE"
+    tier    = var.database.size
+
+    # It grows by itself.
+    disk_size       = 10
+    disk_type       = "PD_SSD"
+    disk_autoresize = true
+
+    # No address on the internet. The one in this network is below.
+    ip_configuration {
+      ipv4_enabled = false
+      ssl_mode     = "ENCRYPTED_ONLY"
+      psc_config {
+        psc_enabled               = true
+        allowed_consumer_projects = [var.project]
+      }
+    }
+
+    backup_configuration {
+      enabled = true
+      backup_retention_settings {
+        retained_backups = 7
+      }
+    }
+
+    # `terraform destroy` leaves a last backup behind.
+    final_backup_config {
+      enabled        = true
+      retention_days = 30
+    }
+  }
+}
+
+resource "google_sql_user" "this" {
+  count = var.database == null ? 0 : 1
+
+  instance = google_sql_database_instance.this[0].name
+  name     = "app"
+  password = local.db_password
+  # PostgreSQL deletes no user that owns tables. It goes with the instance.
+  deletion_policy = "ABANDON"
+}
+
+resource "google_sql_database" "this" {
+  count = var.database == null ? 0 : 1
+
+  instance        = google_sql_database_instance.this[0].name
+  name            = "app"
+  deletion_policy = "ABANDON"
+}
+
+resource "google_compute_address" "database" {
+  count = var.database == null ? 0 : 1
+
+  name         = "${var.name}-db"
+  address_type = "INTERNAL"
+  # A network with automatic subnets gives them its own name.
+  subnetwork = var.network
+}
+
+# Private Service Connect: the database answers at this address, inside the network alone.
+resource "google_compute_forwarding_rule" "database" {
+  count = var.database == null ? 0 : 1
+
+  name                  = "${var.name}-db"
+  network               = var.network
+  ip_address            = google_compute_address.database[0].id
+  target                = google_sql_database_instance.this[0].psc_service_attachment_link
+  load_balancing_scheme = ""
+}
+
+# --- Files (optional) ------------------------------------------------------
+
+resource "google_storage_bucket" "files" {
+  count = var.storage == null ? 0 : 1
+
+  name                        = "${trimsuffix(substr(var.name, 0, 30), "-")}-files-${local.ending}"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  # Deleting the deployment deletes the files too, as the Deployer says before.
+  force_destroy = true
+
+  # A product may have browsers send and fetch files themselves, with addresses it signs.
+  cors {
+    origin          = ["https://${var.domain}"]
+    method          = ["GET", "HEAD", "PUT"]
+    response_header = ["Content-Type", "ETag"]
+    max_age_seconds = 3600
+  }
+}
+
+# The server's own account, for this bucket and nothing else.
+resource "google_service_account" "files" {
+  count = var.storage == null ? 0 : 1
+
+  # Google takes 30 characters.
+  account_id   = "${trimsuffix(substr(var.name, 0, 15), "-")}-files-${local.ending}"
+  display_name = "${var.name}: files"
+}
+
+# The second role is for looking at the bucket itself, which some products do when they start.
+resource "google_storage_bucket_iam_member" "files" {
+  for_each = var.storage == null ? toset([]) : toset(["roles/storage.objectUser", "roles/storage.legacyBucketReader"])
+
+  bucket = google_storage_bucket.files[0].name
+  role   = each.value
+  member = "serviceAccount:${google_service_account.files[0].email}"
+}
+
+# A key for the S3 interface of Cloud Storage.
+resource "google_storage_hmac_key" "files" {
+  count = var.storage == null ? 0 : 1
+
+  service_account_email = google_service_account.files[0].email
 }
 
 # --- Data server (optional) ------------------------------------------------
@@ -222,7 +408,7 @@ module "bootstrap" {
   product        = var.product
   git_token      = var.git_token
   extra_env      = var.extra_env
-  services       = [for s in module.data_server : { env = var.data_server.env, values = s.values }]
+  services       = local.services
   wait_for       = one(concat([for m in google_compute_instance.data_server : "${m.network_interface[0].network_ip}:${module.data_server[0].port}"], [for d in var.shared_data[*] : "${d.host}:${d.port}"]))
   data_device    = "/dev/disk/by-id/google-draftmesh-data"
 }
@@ -267,6 +453,9 @@ resource "google_compute_instance" "this" {
   shielded_instance_config {
     enable_secure_boot = true
   }
+
+  # What the product reaches from its first start on.
+  depends_on = [google_compute_forwarding_rule.database, google_storage_bucket_iam_member.files]
 }
 
 # --- DNS (optional) --------------------------------------------------------

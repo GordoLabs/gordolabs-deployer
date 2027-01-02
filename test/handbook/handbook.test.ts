@@ -85,6 +85,9 @@ describe("the documentation", () => {
     expect(made).toContain("**Not here:** the database and the files");
     expect(made).not.toContain("Everything worth a backup");
     expect(library("digitalocean", { database: { kind: "managed", size: "db-s-1vcpu-1gb" } })).toContain("https://cloud.digitalocean.com/databases");
+    const google = library("gcp", { database: { kind: "managed", size: "db-custom-1-3840" }, storage: { kind: "managed" } });
+    for (const part of ["Database (Cloud SQL)", "its name starts with library-db-", "its name starts with library-files-", "https://docs.cloud.google.com/sql/docs/postgres/"]) expect(google).toContain(part);
+    expect(google).not.toContain("AWS");
     const tables = library("aws", { database: { kind: "dynamodb" } });
     expect(tables).toContain("Amazon DynamoDB, in tables whose names start with `library-`");
     expect(tables).toContain("| Tables (DynamoDB) |");

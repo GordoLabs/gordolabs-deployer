@@ -2,7 +2,9 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AppInfo, Credentials, DeployerApi, DeploymentView, FieldErrors, PickedFile } from "../../shared/contract";
 import { ReplaceEverywhere, SavedKeyChoice, useSavedKeys } from "../saved-keys";
 import { TARGETS } from "../steps";
-import { Button, Checkbox, FileField, Help, LinkButton, Page, Panel, RadioCards, TextField, useFocusInvalid, useSay, type PageAction, type Runner } from "../ui";
+import { GOOGLE_ISSUER, GOOGLE_SUBJECT } from "../../shared/google";
+import { saveFile } from "../save-file";
+import { Button, Checkbox, CopyRow, FileField, Help, LinkButton, Page, Panel, RadioCards, TextField, useFocusInvalid, useSay, type PageAction, type Runner } from "../ui";
 
 interface Secrets {
   token: string;
@@ -38,6 +40,9 @@ export function Connect({ api, runner, view, info, back, onDone }: {
   const [profiles, setProfiles] = useState<string[]>([]);
   const [profile, setProfile] = useState("");
   const [azure, setAzure] = useState({ tenantId: "", clientId: "", subscriptionId: "" });
+  const [googleKind, setGoogleKind] = useState<"file" | "pool">("file");
+  const [google, setGoogle] = useState({ identityProvider: "", serviceAccount: "" });
+  const [downloaded, setDownloaded] = useState<string | null>(null);
   const [file, setFile] = useState<PickedFile | null>(null);
   const [server, setServer] = useState({ host: "", port: "22", user: "root" });
   const [auth, setAuth] = useState<"password" | "keyFile">("password");
@@ -69,6 +74,13 @@ export function Connect({ api, runner, view, info, back, onDone }: {
   });
   const pick = (purpose: "gcp-key" | "ssh-key") =>
     runner.quiet(api.pickFile(purpose).then((picked) => { if (picked) setFile(picked); }));
+
+  const downloadKey = async () => {
+    const result = await runner.call("key", () => api.googleKey(view.id));
+    if (!result?.ok) return;
+    saveFile(result.value.fileName, result.value.json, "application/json");
+    setDownloaded(result.value.fileName);
+  };
 
   /** The credentials, or what is missing. */
   const collect = (): Credentials | FieldErrors => {
@@ -102,6 +114,14 @@ export function Connect({ api, runner, view, info, back, onDone }: {
         };
         break;
       case "gcp":
+        if (googleKind === "pool") {
+          result = {
+            target,
+            serviceAccount: need("serviceAccount", google.serviceAccount, "Paste the email address of the service account."),
+            identityProvider: need("identityProvider", google.identityProvider, "Paste the address under Default audience."),
+          };
+          break;
+        }
         if (!file) missing.file = "Choose the key file you downloaded.";
         result = { target, keyFileRef: file?.ref ?? "" };
         break;
@@ -257,7 +277,7 @@ export function Connect({ api, runner, view, info, back, onDone }: {
 
       {target === "aws" && (
         <>
-          {profiles.length > 0 && <Tabs value={awsKind} onChange={(kind) => { setAwsKind(kind); setErrors({}); }} />}
+          {profiles.length > 0 && <Tabs of={AWS_TABS} id="aws" value={awsKind} onChange={(kind) => { setAwsKind(kind); setErrors({}); }} />}
           {profiles.length > 0 && (
             <Help question="Access key or profile?">
               <p><b>Access key:</b> Works for everyone. You create it in AWS and paste it here.</p>
@@ -340,30 +360,80 @@ export function Connect({ api, runner, view, info, back, onDone }: {
       )}
 
       {target === "gcp" && (
-        <ol className="instructions">
-          <Instruction title="Choose a project, or create one">
-            <p>Everything the app makes goes into one Google Cloud project: the one the key below belongs to. Choose a project with billing turned on, or create one for this server and link a billing account to it. If you are new there, create an account first.</p>
-            <LinkButton api={api} link="gcp-new-project" runner={runner}>Create a project</LinkButton>{" "}
-            <LinkButton api={api} link="gcp-signup" runner={runner}>Create an account</LinkButton>
-          </Instruction>
-          <Instruction title="Turn on Compute Engine">
-            <p>Check that your project is selected at the top of the page, then choose <b>Enable</b>. It can take a minute.</p>
-            <LinkButton api={api} link="gcp-compute-api" runner={runner}>Open the Compute Engine API page</LinkButton>
-          </Instruction>
-          <Instruction title="Create a service account">
-            <p>Choose <b>Create service account</b>, name it deployer, and give it the role <b>Compute Admin</b>. To let the app create the address record for you, add the role <b>DNS Administrator</b>.</p>
-            <LinkButton api={api} link="gcp-service-accounts" runner={runner}>Open the service accounts page</LinkButton>
-          </Instruction>
-          <Instruction title="Download its key and choose the file here">
-            <p>Open the service account, choose <b>Keys</b>, <b>Add key</b>, <b>Create new key</b>, then <b>JSON</b>. Your browser downloads a file.</p>
-            <FileField label="Key file" fileName={file?.name ?? null} error={errors.file ?? errors.keyFileRef} onPick={() => pick("gcp-key")} disabled={busy} />
-            <Help question="What if Google won't create a key?">
-              <p>Many organizations block keys for service accounts. Ask the administrator of your Google Cloud organization to allow them for this project.</p>
-              <p>The file has to be the JSON kind. P12 files, API keys and OAuth clients don't work here.</p>
-              <p><b>Lost the file?</b> Google can't show it again. Create a new key, and delete the old one when nothing uses it.</p>
-            </Help>
-          </Instruction>
-        </ol>
+        <>
+          <Tabs of={GOOGLE_TABS} id="gcp" value={googleKind} onChange={(kind) => { setGoogleKind(kind); setErrors({}); }} />
+          <Help question="Key file or not?">
+            <p><b>Key file:</b> Fewer steps. Google blocks it by default in organizations created since May 2024, and the file opens your project for anybody who gets a copy of it.</p>
+            <p><b>Without a key file:</b> Works in those organizations too, and is what Google recommends. The app makes a key of its own that never leaves {info?.edition === "server" ? "this Deployer" : "this computer"}, and you tell Google to trust it.</p>
+          </Help>
+          <div role="tabpanel" id="gcp-panel" aria-labelledby={`gcp-tab-${googleKind}`}>
+            <ol className="instructions">
+              <Instruction title="Choose a project, or create one">
+                <p>Everything the app makes goes into one Google Cloud project: the one the service account below belongs to. Choose a project with billing turned on, or create one for this server and link a billing account to it. If you are new there, create an account first.</p>
+                <LinkButton api={api} link="gcp-new-project" runner={runner}>Create a project</LinkButton>{" "}
+                <LinkButton api={api} link="gcp-signup" runner={runner}>Create an account</LinkButton>
+              </Instruction>
+              <Instruction title="Turn on Compute Engine">
+                <p>Check that your project is selected at the top of the page, then choose <b>Enable</b>. It can take a minute.</p>
+                <LinkButton api={api} link="gcp-compute-api" runner={runner}>Open the Compute Engine API page</LinkButton>
+                {googleKind === "pool" && (
+                  <>
+                    <p>Then turn on the services for signing in, in the same project.</p>
+                    <LinkButton api={api} link="gcp-sign-in-apis" runner={runner}>Turn on the services for signing in</LinkButton>
+                  </>
+                )}
+              </Instruction>
+              <Instruction title="Create a service account">
+                <p>Choose <b>Create service account</b>, name it deployer, and give it the role <b>Compute Admin</b>. To let the app create the address record for you, add the role <b>DNS Administrator</b>.</p>
+                <LinkButton api={api} link="gcp-service-accounts" runner={runner}>Open the service accounts page</LinkButton>
+                {googleKind === "pool" && (
+                  <TextField
+                    label="Email of the service account" placeholder="deployer@my-project.iam.gserviceaccount.com" value={google.serviceAccount} error={errors.serviceAccount}
+                    onChange={(serviceAccount) => setGoogle((g) => ({ ...g, serviceAccount }))}
+                  />
+                )}
+              </Instruction>
+              {googleKind === "file" ? (
+                <Instruction title="Download its key and choose the file here">
+                  <p>Open the service account, choose <b>Keys</b>, <b>Add key</b>, <b>Create new key</b>, then <b>JSON</b>. Your browser downloads a file.</p>
+                  <FileField label="Key file" fileName={file?.name ?? null} error={errors.file ?? errors.keyFileRef} onPick={() => pick("gcp-key")} disabled={busy} />
+                  <Help question="What if Google won't create a key?">
+                    <p>Many organizations block keys for service accounts. Choose <b>Without a key file</b> at the top of this page.</p>
+                    <p>The file has to be the JSON kind. P12 files, API keys and OAuth clients don't work here.</p>
+                    <p><b>Lost the file?</b> Google can't show it again. Create a new key, and delete the old one when nothing uses it.</p>
+                  </Help>
+                </Instruction>
+              ) : (
+                <>
+                  <Instruction title="Download the app's public key">
+                    <p>Google needs it in the next step. There is nothing secret in this file.</p>
+                    <Button onClick={() => void downloadKey()} disabled={busy}>{downloaded ? "Download it again" : "Download the public key"}</Button>
+                    {downloaded && <p role="status">{downloaded} is with your downloads.</p>}
+                  </Instruction>
+                  <Instruction title="Create an identity pool">
+                    <p>Choose <b>Create pool</b> and name it deployer. Add a provider of the kind <b>OpenID Connect (OIDC)</b>, name it deployer as well, and enter this issuer:</p>
+                    <dl className="copy-list"><CopyRow api={api} runner={runner} label="Issuer" value={GOOGLE_ISSUER} /></dl>
+                    <p>Under <b>JWK file</b>, upload the file you just downloaded. Keep <b>Default audience</b>, and copy the address that stands there. In the next part, enter <b>assertion.sub</b> next to <b>google.subject</b>, then save.</p>
+                    <LinkButton api={api} link="gcp-identity-pools" runner={runner}>Open the identity pools page</LinkButton>
+                    <TextField
+                      label="Default audience" placeholder="https://iam.googleapis.com/projects/…/providers/deployer" value={google.identityProvider} error={errors.identityProvider}
+                      onChange={(identityProvider) => setGoogle((g) => ({ ...g, identityProvider }))}
+                    />
+                    <Help question="What is an identity pool?">
+                      <p>A list of those who may sign in to your project without an account at Google. This one has a single entry: whoever holds the other half of the key you downloaded, which is only this app.</p>
+                      <p><b>You have such a pool already?</b> Each Deployer, and each deployment that you connect on its own, has a key of its own. Add a second provider to the same pool for it. A new JWK file in the old provider would lock out the key that is there.</p>
+                      <p><b>Can't create one?</b> You need the role IAM Workload Identity Pool Admin. Ask the administrator of your Google Cloud organization.</p>
+                    </Help>
+                  </Instruction>
+                  <Instruction title="Let the pool use the service account">
+                    <p>Open the pool, choose <b>Grant access</b>, then <b>Grant access using service account impersonation</b>. Pick the service account from above. Under the identities that may use it, choose <b>subject</b> and enter <b>{GOOGLE_SUBJECT}</b>. Save, and close the window that offers you a configuration file: the app doesn't need it.</p>
+                    <p className="muted">It can take a few minutes to work.</p>
+                  </Instruction>
+                </>
+              )}
+            </ol>
+          </div>
+        </>
       )}
 
       {target === "server" && (
@@ -409,7 +479,9 @@ export function Connect({ api, runner, view, info, back, onDone }: {
             ? "This computer has no protected place to keep sign-in details, so the app asks for them each time you open it."
             : info?.edition === "server"
               ? "Kept encrypted, and offered for your next server. If you leave this off, they are forgotten when the Deployer restarts. Either way, every administrator can use them here."
-              : "Kept encrypted, and offered for your next server. If you leave this off, the app asks again the next time you open it and make a change."}
+              : target === "gcp" && googleKind === "pool"
+                ? "Kept encrypted, and offered for your next server. If you leave this off, the app forgets its key when you close it. You then need to give Google a new one before the next change."
+                : "Kept encrypted, and offered for your next server. If you leave this off, the app asks again the next time you open it and make a change."}
         />
       )}
     </>
@@ -434,19 +506,23 @@ export function Connect({ api, runner, view, info, back, onDone }: {
   );
 }
 
-function Tabs({ value, onChange }: { value: "keys" | "profile"; onChange: (value: "keys" | "profile") => void }) {
+const AWS_TABS = [["keys", "Access key"], ["profile", "Profile on this computer"]] as const;
+const GOOGLE_TABS = [["file", "Key file"], ["pool", "Without a key file"]] as const;
+
+function Tabs<T extends string>({ of, id, value, onChange }: { of: readonly (readonly [T, string])[]; id: string; value: T; onChange: (value: T) => void }) {
   const move = (event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    const next = value === "keys" ? "profile" : "keys";
+    // There are two.
+    const next = of.find(([tab]) => tab !== value)![0];
     onChange(next);
-    document.getElementById(`aws-tab-${next}`)?.focus();
+    document.getElementById(`${id}-tab-${next}`)?.focus();
   };
   return (
     <div role="tablist" aria-label="How to connect" className="tabs" onKeyDown={move}>
-      {([["keys", "Access key"], ["profile", "Profile on this computer"]] as const).map(([id, label]) => (
+      {of.map(([tab, label]) => (
         <button
-          key={id} type="button" role="tab" id={`aws-tab-${id}`} aria-selected={value === id} aria-controls="aws-panel"
-          tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)}
+          key={tab} type="button" role="tab" id={`${id}-tab-${tab}`} aria-selected={value === tab} aria-controls={`${id}-panel`}
+          tabIndex={value === tab ? 0 : -1} onClick={() => onChange(tab)}
         >
           {label}
         </button>

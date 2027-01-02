@@ -158,7 +158,7 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
   }
 
   /** Kept for good where that is safe, and for this session otherwise. "" clears it. */
-  function setText(id: string, key: "oidcClientSecret" | "gitToken", secret: string): void {
+  function setText(id: string, key: "oidcClientSecret" | "gitToken" | "googleKey", secret: string): void {
     folder(id);
     const { [key]: _old, ...others } = session.get(id) ?? {};
     const { [key]: _stored, ...kept } = unseal(id);
@@ -314,6 +314,10 @@ export function createStore(opts: { root: string; templatesDir: string; locksDir
 
     async setGitToken(id, token) {
       setText(id, "gitToken", token);
+    },
+
+    async setGoogleKey(id, privateKey) {
+      setText(id, "googleKey", privateKey);
     },
 
     async setDnsCredentials(id, credentials, remember) {

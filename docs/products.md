@@ -205,9 +205,32 @@ services:
   db: !reset null
 ```
 
-Nothing moves the data, so the choice can't change after the first deployment, and a later version of the product may not drop `database` or
-`storage` again: the Deployer refuses such an update where somebody uses it. Questions with the ids `databasePassword` and `storageSecret` are taken
-for a product with these fields. Deployers from before these fields existed refuse the whole file, so people have to update theirs first.
+A later version of the product may not drop `database` or `storage` again: the Deployer refuses such an update where somebody uses it.
+
+People can [move the data](guide.md#moving-the-data-to-another-place) of a product that runs. From one place outside the server to another, that works as long as it is the same kind of database. For the server itself, the Deployer has to
+know where things are:
+
+```json
+"database": {
+  "engines": ["postgres"],
+  "own": { "service": "db", "folder": "postgres" }
+},
+"storage": {
+  "folders": { "attachments": "data/attachments", "lfs": "git/lfs" }
+}
+```
+
+| | |
+|---|---|
+| `database.own` | The product's own database, which has to run the official `postgres` image or one that works the same: with `pg_dump`, and with `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` in its environment. `service` is its name in the Compose file, and `folder` is where its data is below `${DEPLOYER_DATA_DIR}`. `engines` has to include `postgres`. |
+| `storage.folders` | For each folder at the top of the bucket, where the same files are on the server, below `${DEPLOYER_DATA_DIR}`. Name all of them: the Deployer does not bring files back when it finds one that is not here. |
+| `storage.stay` | `true` for a product that remembers for each file where it is. What is on the server then stays there and goes on working, and only new files go to the bucket. They can't come back to the server. Not together with `folders`. |
+
+Without them, the Deployer says that it can't move what is on the server. It brings a database back with `pg_restore`, as the user of the product and without the
+owners and rights from before. Files that come back get the owner of the folder they go into.
+
+Questions with the ids `databasePassword` and `storageSecret` are taken
+for a product with these fields. Deployers from before these fields existed, `own`, `folders` and `stay` included, refuse the whole file, so people have to update theirs first.
 
 ## Backups
 

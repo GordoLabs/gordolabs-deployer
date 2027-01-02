@@ -6,6 +6,7 @@ import type {
   AppInfo, BackupView, Choice, Credentials, DeployerApi, DeploymentSettings, DeploymentView, DnsHost, DnsProviderId, DnsZone, DraftmeshView, FieldErrors, Finishing, LinkId, PlanReview, ProgressStep,
   Result, SavedKeys, SettingsInput, SourceInput, SourceView, Stage, TargetId, TargetOptions, Usage, UserError,
 } from "../shared/contract";
+import { movingTo } from "../shared/moves";
 import { startingWith } from "../shared/suggest";
 import { drawOverview } from "../handbook/drawing";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, parseProduct, type Product } from "../products";
@@ -128,6 +129,7 @@ function optionsFor(target: TargetId, region: string | undefined, zones: Choice[
         zones: ["b", "c", "d"].map((z) => ({ value: `${chosen}-${z}`, label: `${chosen}-${z}` })),
         sizes: [size("e2-medium", 2, 4), size("e2-standard-2", 2, 8)],
         dnsZones: zones.map((z) => ({ value: z.label.replaceAll(".", "-"), label: z.label })),
+        databases: [size("db-custom-1-3840", 1, 3.75), size("db-custom-2-7680", 2, 7.5), size("db-custom-4-15360", 4, 15)],
         defaults: { region: "us-central1", zone: `${chosen}-b`, size: "e2-medium" },
       };
     }
@@ -186,9 +188,9 @@ export const TRACKER = parseProduct({
 export const LIBRARY = parseProduct({
   format: 1, id: "library", name: "Example Library", summary: "Keeps what people upload.", data: "Your uploads", exampleDomain: "library.example.com", health: "/healthz",
   install: { compose: "compose.yaml", service: "web", port: 8080 },
-  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" },
+  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" }, own: { service: "db", folder: "postgres" },
     dynamodb: { tables: [{ name: "items", key: { name: "id", type: "S" }, sort: { name: "at", type: "N" }, expires: "until", indexes: [{ name: "by-owner", key: { name: "owner", type: "S" } }] }], env: { DYNAMODB_PREFIX: "{prefix}", DYNAMODB_KEY: "{accessKeyId}", DYNAMODB_SECRET: "{secretAccessKey}" } } },
-  storage: { purpose: "Pictures and attachments that people upload.", env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
+  storage: { purpose: "Pictures and attachments that people upload.", folders: { uploads: "uploads" }, env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
 });
 const INFO = new Map([DRAFTMESH, DEPLOYER, TRACKER, LIBRARY].map((product) => [product.id, infoOf(product)]));
 
@@ -280,6 +282,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   "deployer-ready": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "ready", diskFixed: true, finishing: finished, upgradeAvailable: true })],
   "tracker-questions": () => [fakeView({ product: "tracker", ...settled, stage: "draft", settings: { ...settled.settings!, domain: "issues.example.com" } })],
   "library-draft": () => [fakeView({ product: "library", ...settled, target: "aws", stage: "draft", dataServers: [{ id: "git", name: "git.example.com", engine: "postgres", region: "us-east-1" }], settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium" } })],
+  "library-move": () => [fakeView({
+    ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "review", canDiscard: true, diskFixed: true,
+    settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
+    dataMoves: { database: null, storage: null }, review: { ...reviewFor("aws", false)!, create: [{ label: "Managed database", count: 1 }, { label: "Bucket", count: 1 }], moves: { database: true, files: true } },
+  })],
   "library-ready": () => [fakeView({
     ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "ready", diskFixed: true, finishing: { ...finished, setupLinkReady: false },
     settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
@@ -366,6 +373,11 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
     ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "off", off: "off", diskFixed: true,
     settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },
   })],
+  "library-google": () => [fakeView({
+    product: "library", ...settled, target: "gcp", stage: "draft", accountLabel: "Project example-project",
+    settings: { ...settled.settings!, domain: "library.example.com", region: "us-central1", zone: "us-central1-b", size: "e2-medium", database: { kind: "managed", size: "db-custom-1-3840" }, storage: { kind: "managed" } },
+  })],
+  "off-google": () => PREVIEWS["library-google"]!().map((view) => ({ ...view, ...created("session"), stage: "off", off: "off", diskFixed: true, url: "https://library.example.com", product: view.product, settings: view.settings })),
   "turning-off": () => [fakeView({
     ...created("session"), stage: "applying", turning: "off", diskFixed: true, progress: steps(OFF_STEPS, 1),
   })],
@@ -512,7 +524,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     const dns = dnsHost && !view.ownsDnsRecord ? { provider: dnsHost.provider, domain, replaces: null, proxied: dnsHost.proxied, proxyOnly: false } : null;
     const wanted = view.settings.project;
     const project = wanted && view.target === "digitalocean" ? { name: wanted.name, create: wanted.id === "" } : null;
-    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project, source: sourceChange(view) } });
+    patch(id, { stage: "review", progress: [], canDiscard: true, review: { ...reviewFor(view.target, view.hasResources)!, dns, project, source: sourceChange(view), moves: view.dataMoves && movingTo(view.dataMoves, view.settings) } });
   }
 
   function sourceChange({ id, repository, branch, releaseCommit }: DeploymentView): PlanReview["source"] {
@@ -712,6 +724,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
     pickFile: async (purpose) =>
       purpose === "gcp-key" ? { ref: "file-1", name: "draftmesh-key.json" } : { ref: "file-2", name: "server-key" },
     awsProfiles: async () => options.awsProfiles ?? [],
+    googleKey: async () => ({ ok: true, value: { fileName: "deployer-public-key.json", json: "{}" } }),
     async connect(id, credentials: Credentials, remember) {
       if (!views.has(id)) return gone;
       await pause();

@@ -198,6 +198,8 @@ export interface DeploymentSecrets {
   answers?: Record<string, string>;
   /** The one the server was set up with. Another one would change its configuration. */
   gitToken?: string;
+  /** The private half of the key whose public half the user is giving to Google, until it is among the credentials. */
+  googleKey?: string;
   /** Kept for each provider, so that a record can still be deleted after the domain has moved to another. */
   dns?: Partial<Record<DnsProviderId, DnsCredentials>>;
 }
@@ -209,6 +211,8 @@ export type StoredCredentials =
   | { target: "aws"; kind: "profile"; profile: string }
   | { target: "azure"; tenantId: string; clientId: string; clientSecret: string; subscriptionId: string }
   | { target: "gcp"; serviceAccountJson: string }
+  /** Without a key file: Google knows the public half of a key that the app made. */
+  | { target: "gcp"; identityProvider: string; serviceAccount: string; privateKey: string }
   | { target: "server" };
 
 export interface KeyPair {
@@ -248,6 +252,8 @@ export interface DeploymentStore {
   setAnswers(id: string, answers: Record<string, string>): Promise<void>;
   /** "" clears it. */
   setGitToken(id: string, token: string): Promise<void>;
+  /** "" clears it. */
+  setGoogleKey(id: string, privateKey: string): Promise<void>;
   setDnsCredentials(id: string, credentials: DnsCredentials, remember: boolean): Promise<void>;
   /** The details secrets() has for this provider are remembered ones. */
   remembersDns(id: string, provider: DnsProviderId): Promise<boolean>;
@@ -343,6 +349,8 @@ export interface TerraformRun {
   redact: string[];
   /** A deployment has finished before, so its database and its bucket hold something: a plan that deletes one is refused. */
   inUse?: boolean;
+  /** Except one that these go away from: the app has a copy, or makes one before it applies the plan. */
+  leaves?: Moving;
   signal?: AbortSignal;
 }
 
@@ -449,6 +457,8 @@ export interface TargetAdapter {
   placeInProject?(ctx: TargetContext): Promise<ProjectSettings>;
   /** Provider credentials for the Terraform process. */
   env(credentials: StoredCredentials): Record<string, string>;
+  /** More of them, for a sign-in that is good for a short time only: asked for just before each run. All of it is secret. */
+  session?(credentials: StoredCredentials): Promise<Record<string, string>>;
   secretsOf(credentials: StoredCredentials): string[];
   /** After a destroy: removes what prepare() made outside Terraform. Best effort. */
   cleanup(ctx: TargetContext): Promise<void>;

@@ -131,10 +131,20 @@ describe.skipIf(!unix)("running terraform", () => {
     expect(calls().some((c) => c.args[0] === "apply")).toBe(false);
   });
 
-  it.each(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]", "aws_ebs_volume.data_server[0]", 'aws_dynamodb_table.this["items"]'])("refuses a plan that removes %s once it is in use", async (address) => {
+  it.each(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]", "google_sql_database_instance.this[0]", "google_sql_database.this[0]", "google_storage_bucket.files[0]", "aws_ebs_volume.data_server[0]", 'aws_dynamodb_table.this["items"]'])("refuses a plan that removes %s once it is in use", async (address) => {
     const t = setup({ show: shown([address, ["delete", "create"]]) });
     expect(await t.terraform.plan(t.run, t.onEvent)).toHaveLength(1);
-    expect((await failure(t.terraform.plan({ ...t.run, inUse: true }, t.onEvent))).user.title).toMatch(/would delete the (storage that holds your files|database that holds your data)/);
+    expect((await failure(t.terraform.plan({ ...t.run, inUse: true }, t.onEvent))).user.title).toContain(`would delete the ${address.includes("bucket") ? "storage that holds your files" : "database that holds your data"}`);
+  });
+
+  it.each([["aws_db_instance.this[0]", "database"], ["aws_s3_bucket.files[0]", "files"], ["google_storage_bucket.files[0]", "files"], ["digitalocean_volume.data_server[0]", "database"]] as const)("lets a move take %s away, and nothing else", async (address, part) => {
+    const plan = (actions: string[], leaves: { database: boolean; files: boolean }) => {
+      const t = setup({ show: shown([address, actions]) });
+      return t.terraform.plan({ ...t.run, inUse: true, leaves }, t.onEvent);
+    };
+    expect(await plan(["delete"], { database: false, files: false, [part]: true })).toEqual([expect.objectContaining({ address, action: "delete" })]);
+    await failure(plan(["delete"], { database: true, files: true, [part]: false }));
+    await failure(plan(["delete", "create"], { database: true, files: true }));
   });
 
   it("drops an earlier plan when planning fails", async () => {
