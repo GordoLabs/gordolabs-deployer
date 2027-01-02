@@ -3,7 +3,8 @@
 // somebody else writes it: every value is checked here before it reaches a page, a script or a server.
 // The format is described in docs/products.md.
 import { answerField, DATABASE_ENGINES, DATABASE_PASSWORD, EMAIL_PASSWORD, STORAGE_SECRET, type DatabaseEngine, type DeploymentSettings, type FieldErrors, type ListedProduct, type ProductInfo, type Question, type SettingsInput } from "../shared/contract";
-import { databaseValues, storageValues } from "../shared/data-services";
+import type { SharedData } from "../shared/internal";
+import { databaseValues, sharedDatabase, storageValues } from "../shared/data-services";
 import { smtpOf } from "../shared/email";
 import catalogFile from "./catalog.json";
 import deployerFile from "./deployer.json";
@@ -264,7 +265,7 @@ function fill(env: Env, values: Record<string, string | undefined>): Env {
 
 /** The settings of the product's own on the server, except those for what Terraform makes: it fills them in. Holds secrets. */
 export function envFor(
-  product: Product, { settings, repository, branch }: { settings: DeploymentSettings; repository: string; branch: string },
+  product: Product, { settings, repository, branch, sharedData }: { settings: DeploymentSettings; repository: string; branch: string; sharedData?: SharedData | null },
   clientSecret: string | undefined, secretAnswers: Record<string, string>,
 ): Env {
   const { signIn, allowedNetworks, domain, email, database, storage } = settings;
@@ -277,6 +278,7 @@ export function envFor(
     ...answers,
     ...(email ? fill(product.email?.env ?? {}, smtpOf(email, secretAnswers[EMAIL_PASSWORD])) : {}),
     ...(database?.kind === "own" ? fill(product.database?.env ?? {}, databaseValues(database, secretAnswers[DATABASE_PASSWORD])) : {}),
+    ...(database?.kind === "shared" && sharedData ? fill(product.database?.env ?? {}, databaseValues(sharedDatabase(database.engine, sharedData), secretAnswers[DATABASE_PASSWORD])) : {}),
     ...(storage?.kind === "own" ? fill(product.storage?.env ?? {}, storageValues(storage, secretAnswers[STORAGE_SECRET])) : {}),
     ...(signIn.kind === "oidc" ? fill(product.signIn.oidc?.env ?? {}, { ...signIn, name: signIn.name.trim(), clientSecret })
       : signIn.kind === "workos" ? fill(product.signIn.workos?.env ?? {}, { ...signIn, name: signIn.name.trim(), clientSecret, joinRole: signIn.organizationId && signIn.joinRole })

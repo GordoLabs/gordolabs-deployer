@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { DNS_PROVIDER_IDS, ENVIRONMENTS, TARGET_IDS, type TargetId } from "../shared/contract";
 import { DeployError, type DeploymentFiles, type DeploymentRecord, type DeploymentSecrets } from "../shared/internal";
 import { parseRepository } from "../engine/source";
+import { DATA_SHARES } from "../shared/data-services";
 import { publicKeyLine } from "../engine/ssh-key";
 import { parseSettings } from "../main/ipc";
 import { isBuiltIn, parseProduct } from "../products";
@@ -57,6 +58,7 @@ const NAME = /^[^\u0000-\u001f\u007f]+$/;
 /** A host name or an address: nothing that a shell, a URL or Terraform reads as more than that. */
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$/;
 const DOMAIN = /^[a-z0-9.-]+$/i;
+const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const network = (v: unknown): string => (typeof v === "string" && isNetwork(v) ? v : bad("network"));
 
 function readRecord(value: unknown): DeploymentRecord {
@@ -84,11 +86,34 @@ function readRecord(value: unknown): DeploymentRecord {
     if (!Number.isInteger(port) || port < 1 || port > 65535) bad("port");
     return { host: text(s.host, "host", HOST), port, user: text(s.user, "user", /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/, 64) };
   });
+  const address = (v: Fields) => {
+    const port = v.port as number;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) bad("data server");
+    const network = Object.fromEntries(Object.entries(fields(v.network, "data server")).map(([key, value]) => [text(key, "data server", /^[a-z]{1,20}$/), text(value, "data server", /^[A-Za-z0-9][A-Za-z0-9-]*$/)]));
+    return { host: text(v.host, "data server", HOST), port, network };
+  };
+  const number = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= DATA_SHARES ? v as number : bad("data server"));
+  const other = (v: unknown): string => text(v, "data server", ID);
+  const share = or(r.share, (v) => {
+    const s = fields(v, "data server");
+    return {
+      ...address(s),
+      used: list(s.used, "data server", (v) => {
+        const u = fields(v, "data server");
+        return { slot: number(u.slot), id: other(u.id), name: text(u.name, "data server", LINE), gone: flag(u.gone, "data server") };
+      }),
+    };
+  });
+  const sharedData = or(r.sharedData, (v) => {
+    const s = fields(v, "data server");
+    return { ...address(s), from: other(s.from), name: text(s.name, "data server", LINE), slot: number(s.slot) };
+  });
+  if ((settings.database?.kind === "shared" ? settings.database.from : undefined) !== sharedData?.from) bad("data server");
   if ((target === "server") !== (server !== null)) bad("server");
   // Only something at rest moves: the rest of these say so.
   if (r.hasResources !== true || r.applied !== true || r.ready !== true || r.removing !== false || r.webCheck !== false) bad("not at rest");
   return {
-    version: 1, id: text(r.id, "id", /^[a-z0-9][a-z0-9-]{0,63}$/), product, definition, target, environment: or(r.environment, (v) => oneOf(v, "environment", ENVIRONMENTS)),
+    version: 1, id: text(r.id, "id", ID), product, definition, target, environment: or(r.environment, (v) => oneOf(v, "environment", ENVIRONMENTS)),
     // It only mattered while the deployment was set up.
     usage: null,
     createdAt: text(r.createdAt, "created", /^\d{4}-\d\d-\d\dT[\d:.]+Z$/), settings,
@@ -106,6 +131,7 @@ function readRecord(value: unknown): DeploymentRecord {
     dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, installFailed: false, ready: true,
     sshCidr: r.sshCidr === "" ? "" : network(r.sshCidr), webLimit: list(r.webLimit, "limit", network), webSelf: r.webSelf === "" ? "" : network(r.webSelf), webCheck: false,
     server, hostKey: or(r.hostKey, (v) => text(v, "host key", /^SHA256:[A-Za-z0-9+/=]+$/)),
+    share, sharedData,
     outputs: { publicIp: text(outputs.publicIp, "address", HOST), url: `https://${settings.domain}` },
     move: null, takeover: null, bootKey: or(r.bootKey, (v) => text(v, "key", /^ssh-ed25519 [A-Za-z0-9+/=]+ draftmesh-deployer$/)),
   };

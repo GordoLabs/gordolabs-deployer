@@ -8,7 +8,9 @@ services:
     environment:
       MONGO_INITDB_DATABASE: app
       MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD:?}
+      # The administrator, whom nobody uses afterwards: `app` may only reach its own database.
+      MONGO_INITDB_ROOT_PASSWORD: ${SHARES_KEY:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
     volumes:
       - ${DRAFTMESH_DATA_DIR:?}/db:/data/db
     configs:
@@ -16,11 +18,14 @@ services:
       - source: user
         target: /docker-entrypoint-initdb.d/user.js
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://app:$$MONGO_INITDB_ROOT_PASSWORD@127.0.0.1/app\" --eval 'db.runCommand({ ping: 1 }).ok' | grep -q 1"]
+      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://app:$$DB_PASSWORD@127.0.0.1/app\" --eval 'db.runCommand({ ping: 1 }).ok' | grep -q 1"]
       interval: 5s
       timeout: 10s
       retries: 60
 configs:
   user:
     content: |
-      db.getSiblingDB("app").createUser({ user: "app", pwd: process.env.MONGO_INITDB_ROOT_PASSWORD, roles: [{ role: "dbOwner", db: "app" }] });
+      const add = (name, pwd) => db.getSiblingDB(name).createUser({ user: name, pwd, roles: [{ role: "dbOwner", db: name }] });
+      add("app", process.env.DB_PASSWORD);
+      const password = (n) => require("crypto").createHash("sha256").update(`$${process.env.MONGO_INITDB_ROOT_PASSWORD}:$${n}`).digest("hex");
+      for (let n = 1; n <= 15; n++) add(`share$${n}`, password(n));

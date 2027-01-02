@@ -192,7 +192,7 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
-    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
+    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
@@ -252,7 +252,7 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   "deployer-finishing": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "finishing", diskFixed: true, finishing: finishing() })],
   "deployer-ready": () => [fakeView({ ...created("session"), ...DEPLOYER_SERVER, stage: "ready", diskFixed: true, finishing: finished, upgradeAvailable: true })],
   "tracker-questions": () => [fakeView({ product: "tracker", ...settled, stage: "draft", settings: { ...settled.settings!, domain: "issues.example.com" } })],
-  "library-draft": () => [fakeView({ product: "library", ...settled, target: "aws", stage: "draft", settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium" } })],
+  "library-draft": () => [fakeView({ product: "library", ...settled, target: "aws", stage: "draft", dataServers: [{ id: "git", name: "git.example.com", engine: "postgres", region: "us-east-1" }], settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium" } })],
   "library-ready": () => [fakeView({
     ...created("session"), product: "library", target: "aws", url: "https://library.example.com", stage: "ready", diskFixed: true, finishing: { ...finished, setupLinkReady: false },
     settings: { ...settled.settings!, domain: "library.example.com", region: "us-east-1", size: "t3.medium", database: { kind: "managed", size: "db.t4g.micro" }, storage: { kind: "managed" } },

@@ -167,3 +167,30 @@ it("is half-way after the app was closed meanwhile", async () => {
   const again = setup([...t.saved.values()]);
   expect(await again.view()).toMatchObject({ stage: "off", off: "partly" });
 });
+
+const machine = input({ database: { kind: "machine", engine: "postgres", size: "small", diskGb: 20 } });
+const share = { host: "10.0.0.5", port: 5432, network: {}, used: [{ slot: 1, id: "two", name: "git.example.com", gone: false }] };
+const user = record({ id: "two", settings: input({ domain: "git.example.com", database: { kind: "shared", engine: "postgres", from: "one" } }), sharedData: { host: "10.0.0.5", port: 5432, network: {}, from: "one", name: DOMAIN, slot: 1 } });
+
+it("keeps a data server on while other products use it", async () => {
+  const t = setup([record({ settings: machine, share }), user]);
+  expect((await t.view()).canTurnOff).toBe(false);
+  expect(await t.manager.turnOff("one")).toMatchObject({ ok: false, error: { title: "Other products keep their database on this data server.", hint: "It has to stay on for git.example.com." } });
+  expect(t.log).toEqual([]);
+  // The product that uses it can go off.
+  expect((await t.manager.turnOff("two")).ok).toBe(true);
+  await t.manager.idle("two");
+  expect(await t.view("two")).toMatchObject({ off: "off" });
+  expect(t.saved.get("one")).toMatchObject({ off: null });
+  // Even then its data is there, at an address it knows.
+  expect((await t.manager.turnOff("one")).ok).toBe(false);
+
+  const left = setup([record({ settings: machine, share: { ...share, used: [{ ...share.used[0]!, gone: true }] } })]);
+  expect((await left.view()).canTurnOff).toBe(true);
+});
+
+it("offers no data server that is off", async () => {
+  const other = record({ id: "three", hasResources: false, applied: false, everApplied: false });
+  const offered = async (off: DeploymentRecord["off"]) => (await setup([record({ settings: machine, share: { ...share, used: [] }, off }), other]).view("three")).dataServers.length;
+  expect([await offered(null), await offered("partly"), await offered("off")]).toEqual([1, 0, 0]);
+});

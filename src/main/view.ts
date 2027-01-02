@@ -39,6 +39,7 @@ export interface Planned {
   webLimit: string[];
   webSelf: string;
   bootKey: string | null;
+  sharedData: DeploymentRecord["sharedData"];
   dns: PlanReview["dns"];
   workos: PlanReview["workos"];
 }
@@ -147,7 +148,7 @@ export function canAbandon({ record, stage, givenUp }: Runtime): boolean {
 }
 
 /** `newest`: what a first deployment or an update would install. */
-export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): DeploymentView {
+export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>, data: Pick<DeploymentView, "dataServers" | "dataServer" | "sharesData">): DeploymentView {
   const { record, pending } = rt;
   const isDraft = !record.hasResources && newest.commit !== null;
   return structuredClone({
@@ -170,7 +171,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
     hasResources: record.hasResources,
     off: record.off,
     turning: rt.turning,
-    canTurnOff: canTurnOff(record),
+    canTurnOff: canTurnOff(record) && data.sharesData.length === 0,
     rebuilds: rebuilds(record),
     move: record.move && { to: record.move.to, state: record.move.state, silent: rt.moveSilent },
     keyDue: record.takeover?.keyDue ?? false,
@@ -185,6 +186,7 @@ export function toView(rt: Runtime, newest: ReturnType<Source["latest"]>): Deplo
     canDiscard: canDiscard(rt),
     diskFixed: record.target !== "server" && record.everApplied,
     dataFixed: record.everApplied,
+    ...data,
     sshOpen: record.target !== "server" && record.hasResources && record.sshCidr !== "",
     webLimit: webLimitState(rt),
     canLimitWeb: record.target !== "server" && (rt.limitable || pending?.release !== undefined),

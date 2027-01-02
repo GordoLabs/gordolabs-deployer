@@ -9,13 +9,24 @@ variable "engine" {
 }
 
 variable "password" {
-  description = "The password of the one user, `app`."
+  description = "The password of the product's own user, `app`."
   type        = string
   sensitive   = true
 
   validation {
     condition     = can(regex("^[A-Za-z0-9]{32,}$", var.password))
     error_message = "password must be at least 32 letters and digits."
+  }
+}
+
+variable "shares_key" {
+  description = "What the passwords of the databases for other products are made from."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]{32,}$", var.shares_key))
+    error_message = "shares_key must be at least 32 letters and digits."
   }
 }
 

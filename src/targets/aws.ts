@@ -309,11 +309,11 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
       const { region, dnsZone, domain } = record.settings;
       await run(c, async () => {
         const ec2 = clients.ec2(c, region);
-        // The configuration puts the machine in the first available zone by name; not every zone has every type.
+        // The configuration puts the machine in the first available zone by name, or beside the data server that it uses; not every zone has every type.
         const { AvailabilityZones } = await ec2.send(
           new DescribeAvailabilityZonesCommand({ Filters: [{ Name: "state", Values: ["available"] }] }),
         );
-        const zone = (AvailabilityZones ?? []).flatMap((z) => z.ZoneName ?? []).sort()[0];
+        const zone = record.sharedData?.network.zone ?? (AvailabilityZones ?? []).flatMap((z) => z.ZoneName ?? []).sort()[0];
         for (const size of new Set(machinesOf(record).map((m) => m.size))) {
           const offered = zone && (await ec2.send(
             new DescribeInstanceTypeOfferingsCommand({

@@ -90,6 +90,12 @@ describe("the documentation", () => {
       expect(beside).toMatch(/MySQL on a server of its own, `[\w-]+-db`, size `s`, with a data disk of 30 GB/);
       expect(beside).toMatch(/is on the disk `[\w-]+-db-data`, and the Deployer makes no backups of it/);
     }
+    const at = { host: "10.1.1.1", port: 5432, network: { vpc: "vpc-1" } };
+    const joined = all(write([record({ product: "library", definition: LIBRARY, target: "aws", settings: input({ database: { kind: "shared", engine: "postgres", from: "x" } }), sharedData: { ...at, from: "x", name: "git.example.com", slot: 3 } })]));
+    expect(joined).toContain("PostgreSQL on the data server of `git.example.com`, at `10.1.1.1:5432`, database and user `share3`");
+    expect(joined).toContain("the one of the data server it uses, vpc-1");
+    const host = all(write([record({ product: "library", definition: LIBRARY, settings: input({ database: { kind: "machine", engine: "postgres", size: "s", diskGb: 30 } }), share: { ...at, used: [{ slot: 1, id: "y", name: "wiki.example.com", gone: false }, { slot: 2, id: "z", name: "old.example.com", gone: true }] } })]));
+    expect(host).toContain("It also holds the databases of `wiki.example.com`. Only the servers of these products");
     const own = library("digitalocean", { database: { kind: "own", engine: "mysql", host: "db.example.com", port: 3306, name: "library", username: "app", tls: true } });
     expect(own).toContain("MySQL at `db.example.com:3306`, database `library`, user `app`, with TLS");
     expect(all(write([DOCS]))).not.toContain("| **Database** |");

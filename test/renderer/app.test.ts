@@ -778,6 +778,16 @@ describe("after the deployment", () => {
     expect((button("Create your owner account") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("does not delete a data server that others use", async () => {
+    await openView({ ...preview("ready"), sharesData: [{ name: "wiki.example.com", here: true }, { name: "away.example.com", here: false }] });
+    await press("Delete…");
+    const dialog = await screen.findByRole("dialog", { name: "Delete docs.example.com?" });
+    expect(dialog.textContent).toContain("wiki.example.com has its database there. Delete it first.");
+    expect(dialog.textContent).toContain("away.example.com also had a database");
+    await user.type(within(dialog).getByLabelText("Type docs.example.com to confirm"), "docs.example.com");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Delete" }).disabled).toBe(true);
+  });
+
   it("deletes only after the exact domain is typed", async () => {
     const api = await openView(preview("ready"));
     await press("Delete…");
@@ -831,6 +841,12 @@ describe("after the deployment", () => {
     await openView({ ...view, settings: { ...view.settings, database: { kind: "managed", size: "db" } } });
     expect(document.body.textContent).toContain("The managed database, at its full price.");
     expect(document.body.textContent).not.toContain("a month");
+  });
+
+  it("says why a deployment with a shared data server stays on", async () => {
+    await openView({ ...preview("ready"), canTurnOff: false, sharesData: [{ name: "git.example.com", here: true }] });
+    expect(document.body.textContent).toContain("because git.example.com keeps its database on its data server");
+    expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
   });
 
   it("does not offer to turn off a server the user has", async () => {
@@ -1667,6 +1683,35 @@ describe("another product", () => {
     const { database } = called(api, "saveSettings").at(-1)![1] as SettingsInput;
     expect(database).toEqual({ kind: "machine", engine: "mysql", size: expect.stringMatching(/.+/), diskGb: 50 });
     expect(wording()).toContain("MySQL on a server of its own");
+  });
+
+  const servers = [
+    { id: "a", name: "git.example.com", engine: "postgres" as const, region: "nyc3" }, { id: "b", name: "wiki.example.com", engine: "mysql" as const, region: "nyc3" },
+    { id: "c", name: "far.example.com", engine: "postgres" as const, region: "ams3" },
+  ];
+
+  it("offers the data servers of other products in the same region", async () => {
+    const base = library();
+    const api = await openView(library({ dataServers: servers.map((s) => ({ ...s, region: s.id === "c" ? "elsewhere" : base.settings.region })) }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    await user.click(screen.getByRole("radio", { name: "On the data server of another product" }));
+    expect(wording()).not.toContain("far.example.com");
+    await user.selectOptions(screen.getByLabelText("Data server"), "wiki.example.com (MySQL)");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect((called(api, "saveSettings").at(-1)![1] as SettingsInput).database).toEqual({ kind: "shared", engine: "mysql", from: "b" });
+  });
+
+  it("does not offer one where there is none, but says how to get one", async () => {
+    await openView(library());
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect(screen.queryByRole("radio", { name: /^On the data server of/ })).toBeNull();
+    expect(wording()).toContain("give the first product a data server of its own");
   });
 
   it("connects to a database and a storage that the user has", async () => {

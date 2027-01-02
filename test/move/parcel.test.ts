@@ -76,6 +76,10 @@ it.each(TARGET_IDS)("packs a configuration for %s that is known", async (target)
   expect(readParcel(JSON.stringify({ ...parcel, record: own, files: { ...parcel.files, templates, state: state(provider) } })).record.target).toBe(target);
 });
 
+const ADDRESS = { host: "10.1.1.1", port: 5432, network: { tag: "git-database" } };
+const SHARE = { ...ADDRESS, used: [{ slot: 1, id: "two", name: "wiki.example.com", gone: false }] };
+const JOINED = { ...ADDRESS, from: "data", name: "git.example.com", slot: 2 };
+
 describe("refuses", () => {
   it("a configuration that this project never published", () => {
     const evil = 'resource "null_resource" "x" { provisioner "local-exec" { command = "id" } }';
@@ -104,6 +108,8 @@ describe("refuses", () => {
       (r) => { r.settings.domain = 5; }, (r) => { r.settings.surprise = 1; }, (r) => { r.outputs.publicIp = "$(id)"; }, (r) => { r.outputs = null; }, (r) => { r.sshCidr = "all"; }, (r) => { r.webLimit = ["x"]; },
       (r) => { r.hostKey = "x"; }, (r) => { r.server = { host: "a", port: 22, user: "root" }; }, (r) => { r.applied = false; }, (r) => { r.removing = true; }, (r) => { r.bootKey = "ssh-rsa x"; },
       (r) => { r.dnsRecords = [{ provider: "evil" }]; },
+      (r) => { r.share = { ...SHARE, host: "$(id)" }; }, (r) => { r.share = { ...SHARE, network: { tag: "a b" } }; }, (r) => { r.share = { ...SHARE, used: [{ slot: 16, id: "two", name: "x", gone: false }] }; },
+      (r) => { r.sharedData = { ...JOINED, slot: "1;id" }; }, (r) => { r.settings.database = { kind: "shared", engine: "postgres", from: "one" }; }, (r) => { r.sharedData = JOINED; },
     ];
     for (const change of changes) refused(changed((p) => change(p.record)));
     refused(changed((p) => { p.files.privateKey = "x"; }));
@@ -119,6 +125,15 @@ describe("refuses", () => {
     refused(own({ ...TRACKER, health: "$(id)" }));
     refused(own(null));
   });
+});
+
+it("keeps what it knows about a data server that several products use", () => {
+  const settings = { kind: "shared", engine: "postgres", from: "data" };
+  const read = (change: (r: any) => void) => readParcel(changed((p) => change(p.record))).record;
+  expect(read((r) => { r.share = SHARE; }).share).toEqual(SHARE);
+  expect(read((r) => { r.settings.database = settings; r.sharedData = JOINED; }).sharedData).toEqual(JOINED);
+  // From before there were any.
+  expect(read((r) => { delete r.share; delete r.sharedData; })).toMatchObject({ share: null, sharedData: null });
 });
 
 it("never brings along a move of its own, or keys that were left in by mistake", () => {

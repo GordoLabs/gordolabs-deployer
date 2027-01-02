@@ -144,6 +144,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 |---|---|---|
 | **On the server** | The product's own, on the data disk | On the data disk |
 | **On a data server of its own, at any of the clouds** | PostgreSQL, MySQL or MongoDB, as far as the product knows it, on a second server | Not offered |
+| **On the data server of another product** | A database of its own there, next to the one of that product | Not offered |
 | **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
 | **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
@@ -151,10 +152,15 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 - **Choose before you deploy.** The app does not move data, so the place can't be changed afterwards. To move, set up a new deployment and
   bring the data over the way the product offers. Passwords, sizes and the address of a database of your own can change later.
 - **What the app makes costs extra** every month. The price in the plan is for the server only.
-- **A data server is yours to run.** It is a second server that holds the database of this one product. You choose its size and disk. Security
+- **A data server is yours to run.** It is a second server that holds the database of the product, and no site. You choose its size and disk. Security
   updates of the database install themselves in the night to Sunday, which stops it for a few seconds. Back up its disk as well as the one of the
   product: the app makes no backups. The app can change its size later, but not its disk or the kind of database.
-- **Only the server gets in.** The database takes connections from the server alone, over the private network, and the key for the bucket opens
+- **Several products can share a data server.** Give the first product a data server of its own. Products that you set up after it can choose it
+  in their **Data** step, if they are in the same account and region and work with the same kind of database. Each gets its own database and
+  password, and can't read the others. They share the memory, the disk and the quiet minutes of an update, so choose a size with room. One data
+  server takes 15 more products. It belongs to the first one, which can't be deleted while others use it. When you delete one of the others, its
+  database stays on the data server, and no other product gets to use it. At AWS, a product that shares a data server also joins its network.
+- **Only the server gets in.** The database takes connections from the server alone, and from those of the products that share it, over the private network, and the key for the bucket opens
   nothing else. The app makes up the passwords. They are in its records and on the server.
 - **Backups.** DigitalOcean and Amazon RDS back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
   deployment's page in the [documentation](#documentation-for-your-team) says where each part is and how to back it up.
@@ -279,6 +285,7 @@ copy of the data is still the one on the disk.
 - **A database.** A data server that the app made is turned off and on with the product's own server. A managed database at AWS is stopped too, and only its storage and
   backups cost money. AWS starts such a database again after seven days; the Deployer then stops it again, as long as it is running and connected to your
   account. Turning it on can take 15 minutes or more. DigitalOcean can't pause a managed database, so that one **keeps its full price**.
+- **A data server that other products use** keeps its deployment on: you can't turn that one off while they have their databases there. A product that only uses it can be turned off.
 - **Files in a bucket** stay there and cost what they did. A database or storage of your own is not touched.
 - **Small servers at DigitalOcean** save little, because the disk and the address cost at least $6 a month. The app shows the sum before you confirm.
 - **While it is off**, you can't update it, move it or change who can connect. At DigitalOcean you can change its settings, such as the size: you then see the plan before the new server is made.
