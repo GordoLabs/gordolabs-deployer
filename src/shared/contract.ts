@@ -49,7 +49,7 @@ export interface ProductInfo {
   /** It can send email (DeploymentSettings.email); null when it can't. `required`: it does not work without. `purpose`: what it sends. */
   email: { required: boolean; purpose: string | null } | null;
   /** Its database can be somewhere else than on its server (DeploymentSettings.database); null when it can't. */
-  database: { engines: DatabaseEngine[] } | null;
+  database: { engines: DatabaseEngine[]; /** At AWS it can use DynamoDB. */ dynamodb: boolean } | null;
   /** So can its files (DeploymentSettings.storage). `purpose`: what they are. */
   storage: { purpose: string | null } | null;
   /** The folder on the server that holds everything worth a backup. */
@@ -189,6 +189,8 @@ export type DatabaseEngine = (typeof DATABASE_ENGINES)[number];
 export type DatabaseSettings =
   /** A PostgreSQL that the app has the cloud make and run, in the account and region of the server. `size`: a TargetOptions.databases value. */
   | { kind: "managed"; size: string }
+  /** Tables that the app makes in Amazon DynamoDB, in the account and region of the server. */
+  | { kind: "dynamodb" }
   /** A second server that the app makes beside the product's, for its database alone. `size`: a TargetOptions.sizes value. */
   | { kind: "machine"; engine: DatabaseEngine; size: string; diskGb: number }
   /** On the data server ("machine") of another deployment, whose id is `from`: a database there that only this product can open. */
@@ -593,7 +595,7 @@ export const LINK_IDS = [
   "do-signup", "do-token", "aws-signup", "aws-keys", "aws-pricing", "gcp-signup", "gcp-new-project", "gcp-service-accounts",
   "gcp-compute-api", "gcp-pricing", "deployment-guide", "deployer-security",
   "workos-keys", "workos-organizations", "workos-guide", "entra-apps", "google-clients", "cloudflare-tokens", "godaddy-tokens", "hetzner-console", "porkbun-keys",
-  "ses-guide", "ses-identities", "ses-smtp", "ses-account", "do-database-pricing", "aws-database-pricing",
+  "ses-guide", "ses-identities", "ses-smtp", "ses-account", "do-database-pricing", "aws-database-pricing", "aws-dynamodb-pricing",
 ] as const;
 export type LinkId = (typeof LINK_IDS)[number];
 

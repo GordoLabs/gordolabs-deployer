@@ -35,11 +35,12 @@ export function validateSettings(target: TargetId, input: SettingsInput, product
   const networks = hasNetworks ? networksError(input.allowedNetworks) : null;
   const { kind } = input.signIn;
   // A product that can't use one never hears of it: see envFor.
-  const engine = input.database && input.database.kind !== "managed" ? input.database.engine : "postgres";
+  const engine = input.database && "engine" in input.database ? input.database.engine : "postgres";
   return {
     ...validateShared({ ...input, database: database && input.database, storage: storage && input.storage }), ...validators[target].validate(input), ...answerErrors(product, input),
     ...(email?.required && !input.email ? { email: `${sentence(product.name)} does not work without email. Choose a mail service.` } : {}),
     ...(!database || !input.database ? {}
+      : input.database.kind === "dynamodb" ? (!database.dynamodb ? { database: `${sentence(product.name)} does not work with DynamoDB.` } : target !== "aws" ? { database: "The app can only make DynamoDB tables for a server at AWS." } : {})
       : !database.engines.includes(engine) ? { database: `${sentence(product.name)} does not work with ${ENGINES[engine].name}.` }
         : input.database.kind === "managed" && !MANAGED_DATABASE[target] ? { database: "The app can't make a managed database here." }
           : input.database.kind === "machine" && !hasDataServer(target) ? { database: "The app can't make a data server here." } : {}),

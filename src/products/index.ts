@@ -48,10 +48,20 @@ export interface Product {
   /** It can send email through a mail service. `required`: it does not work without. `purpose`: what it sends, for the page that asks. */
   email?: { required?: boolean; purpose?: string; env: Env };
   /** It can use a database outside its server. `compose`: a second compose file, which takes the product's own database away. `env`: only set then. */
-  database?: { engines: DatabaseEngine[]; compose?: string; env: Env };
+  database?: { engines: DatabaseEngine[]; compose?: string; env: Env; dynamodb?: { tables: DynamoTable[]; env: Env } };
   /** It can keep its files in object storage. `purpose`: which files, for the page that asks. */
   storage?: { purpose?: string; env: Env };
   questions: Question[];
+}
+
+interface DynamoKey { name: string; type: "S" | "N" | "B" }
+/** A table for the app to make. `expires`: the attribute with the time after which DynamoDB deletes an item. */
+export interface DynamoTable {
+  name: string;
+  key: DynamoKey;
+  sort?: DynamoKey;
+  expires?: string;
+  indexes: { name: string; key: DynamoKey; sort?: DynamoKey }[];
 }
 
 /** The file is not one this Deployer can use. The message says what to change in it. */
@@ -63,6 +73,7 @@ const PLACEHOLDERS = {
   workos: ["clientId", "clientSecret", "organizationId", "joinRole", "authkitDomain", "name"],
   email: ["host", "port", "security", "username", "password", "from"],
   database: ["engine", "host", "port", "name", "username", "password", "tls", "sslmode", "url"],
+  dynamodb: ["endpoint", "region", "prefix", "accessKeyId", "secretAccessKey"],
   storage: ["endpoint", "region", "bucket", "accessKeyId", "secretAccessKey", "pathStyle"],
 } as const;
 
@@ -144,6 +155,32 @@ const engines: Reader<DatabaseEngine[]> = (v, at) => {
   return all.length > 0 && new Set(all).size === all.length ? all : wrong(at, "must name at least one database, and each only once");
 };
 
+const tableName = text(100, /^[A-Za-z0-9_.-]{3,100}$/, "must be 3 to 100 letters, digits, dots, dashes and underscores");
+const attribute = text(255, /^[A-Za-z0-9_.:#-]+$/, "must be the name of an attribute");
+const dynamoKey: Reader<DynamoKey> = (v, at) => shape<DynamoKey>(v, at, {
+  name: attribute, type: (type, where) => (type === "S" || type === "N" || type === "B" ? type : wrong(where, "must be S, N or B")),
+});
+const table: Reader<DynamoTable> = (v, at) => {
+  const read = shape<DynamoTable>(v, at, {
+    name: tableName, key: dynamoKey, sort: maybe(dynamoKey), expires: maybe(attribute),
+    indexes: listOf(20, (i, where) => shape<DynamoTable["indexes"][number]>(i, where, { name: tableName, key: dynamoKey, sort: maybe(dynamoKey) })),
+  });
+  if (new Set(read.indexes.map((i) => i.name)).size < read.indexes.length) wrong(`${at}.indexes`, "has two with the same name");
+  const types = new Map<string, string>();
+  for (const part of [read, ...read.indexes]) {
+    if (part.key.name === part.sort?.name) wrong(at, `uses ${part.key.name} for both parts of a key`);
+    for (const key of [part.key, part.sort]) {
+      if (key && (types.get(key.name) ?? key.type) !== key.type) wrong(at, `gives ${key.name} two types`);
+      if (key) types.set(key.name, key.type);
+    }
+  }
+  return read;
+};
+const tables: Reader<DynamoTable[]> = (v, at) => {
+  const all = listOf(50, table)(v, at);
+  return all.length > 0 && new Set(all.map((t) => t.name)).size === all.length ? all : wrong(at, "must name at least one table, and each only once");
+};
+
 const install: Reader<Product["install"]> = (v, at) => {
   const service = text(63, SERVICE, "must be the name of a service in the compose file");
   if (fields(v, at).compose === undefined) return shape<Extract<Product["install"], { compose?: undefined }>>(v, at, {
@@ -188,7 +225,9 @@ export function parseProduct(value: unknown): Product {
       required: maybe(flag), purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.email),
     })),
     database: (d, at) => (d === undefined ? undefined : shape<NonNullable<Product["database"]>>(d, at, {
-      engines, compose: maybe(composeFile), env: envOf(PLACEHOLDERS.database),
+      // One that only works with DynamoDB has no others.
+      engines: (e, where) => (e === undefined && fields(d, at).dynamodb !== undefined ? [] : engines(e, where)), compose: maybe(composeFile), env: envOf(PLACEHOLDERS.database),
+      dynamodb: (t, where) => (t === undefined ? undefined : shape<NonNullable<NonNullable<Product["database"]>["dynamodb"]>>(t, where, { tables, env: envOf(PLACEHOLDERS.dynamodb) })),
     })),
     storage: (s, at) => (s === undefined ? undefined : shape<NonNullable<Product["storage"]>>(s, at, {
       purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.storage),
@@ -202,10 +241,15 @@ export function parseProduct(value: unknown): Product {
   const id = twice(questions.map((q) => q.id));
   if (id) wrong("questions", `has two questions with the id ${id}`);
   for (const own of ownSecrets(product)) if (questions.some((q) => q.id === own)) wrong("questions", `may not use the id ${own}: the Deployer asks for that itself`);
-  for (const key of ["database", "storage"] as const) if (product[key] && Object.keys(product[key].env).length === 0) wrong(`${key}.env`, "needs at least one setting, or the product would not know where to connect");
+  const connects = { database: product.database?.engines.length ? product.database.env : undefined, "database.dynamodb": product.database?.dynamodb?.env, storage: product.storage?.env };
+  for (const [key, env] of Object.entries(connects)) if (env && Object.keys(env).length === 0) wrong(`${key}.env`, "needs at least one setting, or the product would not know where to connect");
   const generated = product.install.compose === undefined ? [] : product.install.generate;
   const always = [...questions.map((q) => q.env), ...generated, ...[product, product.email, product.database, product.storage].flatMap((part) => Object.keys(part?.env ?? {}))];
-  const name = [signIn.oidc, signIn.workos].map((way) => twice([...always, ...Object.keys(way?.env ?? {})])).find(Boolean);
+  // Only one of the two kinds of database is ever set, so they may share names.
+  const tablesEnv = Object.keys(product.database?.dynamodb?.env ?? {});
+  const databaseEnv = product.database?.env ?? {};
+  const others = always.filter((name) => !tablesEnv.includes(name) || !Object.hasOwn(databaseEnv, name));
+  const name = [signIn.oidc, signIn.workos].map((way) => twice([...always, ...Object.keys(way?.env ?? {})]) ?? twice([...others, ...tablesEnv, ...Object.keys(way?.env ?? {})])).find(Boolean);
   if (name) wrong(MANIFEST, `sets ${name} in two places`);
   return product;
 }
@@ -250,7 +294,7 @@ export const infoOf = (product: Product): ProductInfo => ({
   id: product.id, name: product.name, summary: product.summary, data: product.data, exampleDomain: product.exampleDomain, memoryGb: product.memoryGb,
   ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions,
   email: product.email ? { required: product.email.required ?? false, purpose: product.email.purpose ?? null } : null,
-  database: product.database ? { engines: product.database.engines } : null,
+  database: product.database ? { engines: product.database.engines, dynamodb: product.database.dynamodb !== undefined } : null,
   storage: product.storage ? { purpose: product.storage.purpose ?? null } : null,
   signIn: { builtin: product.signIn.builtin, oidc: product.signIn.oidc?.redirect ?? null, workos: product.signIn.workos !== undefined, workosAi: product.signIn.workos?.ai !== undefined },
   dataFolder: foldersOf(product).data,

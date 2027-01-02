@@ -116,6 +116,7 @@ const diskError = (gb: number): string | null => (Number.isInteger(gb) && gb >= 
 
 function databaseErrors(database: DatabaseSettings, password: string | undefined): Record<string, string | null> {
   if (database.kind === "managed") return { databaseSize: SLUG.test(database.size) ? null : "Choose a size for the database." };
+  if (database.kind === "dynamodb") return {};
   if (database.kind === "machine") {
     return {
       databaseSize: SLUG.test(database.size) ? null : "Choose a size for the data server.",

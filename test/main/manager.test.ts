@@ -1818,6 +1818,15 @@ describe("a database and files outside the server", () => {
     expect((await s.manager.saveSettings("one", input())).ok).toBe(true);
   });
 
+  it("keep DynamoDB tables, also from an update to a version without them", async () => {
+    const s = library({ target: "aws", settings: input({ region: "us-east-1", database: { kind: "dynamodb" } }) });
+    expect(await s.manager.saveSettings("one", input({ region: "us-east-1" }))).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't change") } });
+    s.state.tracker = { ...PRODUCT, database: { ...PRODUCT.database, dynamodb: undefined } };
+    s.state.source.commit = NEWER;
+    await s.deps.store.setCredentials("one", { target: "aws", kind: "profile", profile: "p" }, false);
+    expect(await s.manager.upgrade("one")).toMatchObject({ ok: false, fields: { database: expect.stringContaining("DynamoDB") } });
+  });
+
   it("stop an update to a version that can't use them", async () => {
     const s = library({ settings: input({ database: { kind: "managed", size: "db-s-1vcpu-1gb" } }) });
     s.state.tracker = { ...TRACKER, questions: [] };

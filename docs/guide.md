@@ -147,6 +147,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 | **On the data server of another product** | A database of its own there, next to the one of that product | Not offered |
 | **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
 | **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
+| **Amazon DynamoDB, for a server at AWS** | Tables that the app makes, for products that work with them. None in the list does yet | Not offered |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
 
 - **Choose before you deploy.** The app does not move data, so the place can't be changed afterwards. To move, set up a new deployment and
@@ -164,7 +165,9 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
   nothing else. The app makes up the passwords. They are in its records and on the server.
 - **Backups.** DigitalOcean and Amazon RDS back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The
   deployment's page in the [documentation](#documentation-for-your-team) says where each part is and how to back it up.
-- **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, and `AmazonS3FullAccess`
+- **DynamoDB has no size to choose.** You pay for each read and write, for what is stored and for its backups. AWS can bring back any second of
+  the last 35 days, into a new table. Deleting the deployment deletes the tables.
+- **AWS needs more permissions** for these than for the server alone. Attach `AmazonRDSFullAccess` for the database, `AmazonDynamoDBFullAccess` and `IAMFullAccess` for DynamoDB, and `AmazonS3FullAccess`
   and `IAMFullAccess` for the bucket, to the user the app connects with. The free plan of an AWS account does not allow a database with these backups.
 - **A database of your own** has to let the server in. Create an empty database, and a user that may create tables in it. The server's address is
   only known once it exists, so the first installation may fail until you let it in: then choose **Try again**. A server at DigitalOcean connects from

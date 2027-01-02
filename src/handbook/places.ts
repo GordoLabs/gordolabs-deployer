@@ -73,6 +73,10 @@ export const PLACES: Record<TargetId, Place> = {
           { what: "Disk of the database (EBS volume)", name: `${name}-db-data`, link: ec2("Volumes") },
           { what: "Firewall of the data server (security group)", name: `${name}-db, its group name starts with ${name}-db-`, link: ec2("SecurityGroups") },
         ] : []),
+        ...(database?.kind === "dynamodb" ? [
+          { what: "Tables (DynamoDB)", name: `their names start with ${name}-`, link: `https://console.aws.amazon.com/dynamodbv2/home?region=${q(region)}#tables` },
+          { what: "The server's user for the tables (IAM)", name: `${name}-tables-${region}`, link: "https://console.aws.amazon.com/iam/home#/users" },
+        ] : []),
         ...(storage?.kind === "managed" ? [
           { what: "Files (S3 bucket)", name: `its name starts with ${name.slice(0, 30).replace(/-$/, "")}-files-`, link: `https://s3.console.aws.amazon.com/s3/buckets?region=${q(region)}` },
           { what: "The server's user for the files (IAM)", name: `${name}-files-${region}`, link: "https://console.aws.amazon.com/iam/home#/users" },

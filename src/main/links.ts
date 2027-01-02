@@ -28,5 +28,6 @@ export const LINKS: Record<LinkId, string> = {
   "ses-account": "https://console.aws.amazon.com/ses/home#/account",
   "porkbun-keys": "https://porkbun.com/account/api",
   "do-database-pricing": "https://www.digitalocean.com/pricing/managed-databases",
+  "aws-dynamodb-pricing": "https://aws.amazon.com/dynamodb/pricing/",
   "aws-database-pricing": "https://aws.amazon.com/rds/postgresql/pricing/",
 };

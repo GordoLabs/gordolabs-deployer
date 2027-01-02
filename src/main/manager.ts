@@ -1270,6 +1270,7 @@ export function createManager(deps: ManagerDeps): Manager {
   function lostData({ record }: Entry, product: Product): FieldErrors {
     if (!record.everApplied) return {};
     const lost = ([["database", "a database outside its server"], ["storage", "file storage outside its server"]] as const).filter(([key]) => record.settings[key] !== null && !product[key]);
+    if (record.settings.database?.kind === "dynamodb" && product.database && !product.database.dynamodb) return { database: `This version of ${product.name} can't use DynamoDB, and this deployment has its data there.` };
     return Object.fromEntries(lost.map(([key, what]) => [key, `This version of ${product.name} can't use ${what}, and this deployment has its data there.`]));
   }
 

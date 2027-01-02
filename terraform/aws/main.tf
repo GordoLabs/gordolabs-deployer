@@ -54,8 +54,21 @@ locals {
         pathStyle       = "false"
       }
     }],
+    [for key in aws_iam_access_key.tables : {
+      env = var.dynamodb.env
+      values = {
+        endpoint        = "https://dynamodb.${var.region}.amazonaws.com"
+        region          = var.region
+        prefix          = local.table_prefix
+        accessKeyId     = key.id
+        secretAccessKey = key.secret
+      }
+    }],
     [for s in module.data_server : { env = var.data_server.env, values = s.values }],
   )
+  # Names of tables are for the whole account in a region.
+  table_prefix = "${var.name}-"
+
   vpc_id      = var.shared_data == null ? one(aws_vpc.this[*].id) : var.shared_data.vpc
   subnet_id   = var.shared_data == null ? one(aws_subnet.public[*].id) : var.shared_data.subnet
   db_password = one([for p in terraform_data.database_password : sensitive(p.output)])
@@ -382,6 +395,83 @@ resource "aws_volume_attachment" "data_server" {
   volume_id                      = aws_ebs_volume.data_server[0].id
   instance_id                    = aws_instance.data_server[0].id
   stop_instance_before_detaching = true
+}
+
+# --- DynamoDB (optional) ---------------------------------------------------
+
+resource "aws_dynamodb_table" "this" {
+  for_each = { for t in try(var.dynamodb.tables, []) : t.name => t }
+
+  name         = "${local.table_prefix}${each.key}"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = each.value.key.name
+  range_key    = try(each.value.sort.name, null)
+
+  # Only the attributes that some key uses, each once.
+  dynamic "attribute" {
+    for_each = { for a in concat([each.value.key], each.value.sort[*], flatten([for i in each.value.indexes : concat([i.key], i.sort[*])])) : a.name => a.type... }
+    content {
+      name = attribute.key
+      type = attribute.value[0]
+    }
+  }
+  dynamic "global_secondary_index" {
+    for_each = { for i in each.value.indexes : i.name => i }
+    content {
+      name            = global_secondary_index.key
+      projection_type = "ALL"
+      dynamic "key_schema" {
+        for_each = concat([global_secondary_index.value.key], global_secondary_index.value.sort[*])
+        content {
+          attribute_name = key_schema.value.name
+          key_type       = key_schema.key == 0 ? "HASH" : "RANGE"
+        }
+      }
+    }
+  }
+  dynamic "ttl" {
+    for_each = each.value.expires[*]
+    content {
+      enabled        = true
+      attribute_name = ttl.value
+    }
+  }
+
+  # Any second of the last 35 days can be brought back, into a new table.
+  point_in_time_recovery {
+    enabled = true
+  }
+}
+
+# The server's own key, for what is in these tables and nothing else.
+resource "aws_iam_user" "tables" {
+  count = var.dynamodb == null ? 0 : 1
+
+  name = "${var.name}-tables-${var.region}"
+}
+
+resource "aws_iam_user_policy" "tables" {
+  count = var.dynamodb == null ? 0 : 1
+
+  name = "tables"
+  user = aws_iam_user.tables[0].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "dynamodb:BatchGetItem", "dynamodb:BatchWriteItem", "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:DescribeTable",
+        "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:UpdateItem",
+      ]
+      Resource = flatten([for t in aws_dynamodb_table.this : [t.arn, "${t.arn}/index/*"]])
+    }]
+  })
+}
+
+resource "aws_iam_access_key" "tables" {
+  count = var.dynamodb == null ? 0 : 1
+
+  user = aws_iam_user.tables[0].name
 }
 
 # --- Files (optional) ------------------------------------------------------

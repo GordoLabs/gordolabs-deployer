@@ -170,7 +170,8 @@ export const TRACKER = parseProduct({
 export const LIBRARY = parseProduct({
   format: 1, id: "library", name: "Example Library", summary: "Keeps what people upload.", data: "Your uploads", exampleDomain: "library.example.com", health: "/healthz",
   install: { compose: "compose.yaml", service: "web", port: 8080 },
-  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" } },
+  database: { engines: ["postgres", "mysql"], compose: "compose.database.yaml", env: { DATABASE_URL: "{url}?sslmode={sslmode}" },
+    dynamodb: { tables: [{ name: "items", key: { name: "id", type: "S" }, sort: { name: "at", type: "N" }, expires: "until", indexes: [{ name: "by-owner", key: { name: "owner", type: "S" } }] }], env: { DYNAMODB_PREFIX: "{prefix}", DYNAMODB_KEY: "{accessKeyId}", DYNAMODB_SECRET: "{secretAccessKey}" } } },
   storage: { purpose: "Pictures and attachments that people upload.", env: { S3_BUCKET: "{bucket}", S3_KEY: "{accessKeyId}", S3_SECRET: "{secretAccessKey}" } },
 });
 const INFO = new Map([DRAFTMESH, DEPLOYER, TRACKER, LIBRARY].map((product) => [product.id, infoOf(product)]));

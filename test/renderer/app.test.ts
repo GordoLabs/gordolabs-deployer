@@ -1620,6 +1620,34 @@ describe("another product", () => {
     expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
   });
 
+  it("offers DynamoDB at AWS only", async () => {
+    const api = await openView(library({ target: "aws" }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    await user.click(screen.getByRole("radio", { name: "Amazon DynamoDB" }));
+    expect(screen.getByText("Your AWS user needs more permissions").parentElement!.textContent).toContain("AmazonDynamoDBFullAccess and IAMFullAccess");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    expect((called(api, "saveSettings").at(-1)![1] as SettingsInput).database).toEqual({ kind: "dynamodb" });
+    cleanup();
+    await openView(library());
+    await heading("Review your choices");
+    await press("Edit database");
+    expect(screen.queryByRole("radio", { name: "Amazon DynamoDB" })).toBeNull();
+  });
+
+  it("offers only what a product for DynamoDB can use", async () => {
+    await openView(library({ target: "aws", about: { ...infoOf(LIBRARY), database: { engines: [], dynamodb: true } } }));
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    expect(screen.queryByRole("radio", { name: "A database of your own" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "On a data server of its own" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Amazon DynamoDB" })).toBeTruthy();
+  });
+
   it("puts the database on a server of its own", async () => {
     const api = await openView(library());
     await heading("Review your choices");

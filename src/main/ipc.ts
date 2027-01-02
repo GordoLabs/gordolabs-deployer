@@ -131,6 +131,7 @@ const settings: Check<SettingsInput> = obj({
   database: any(
     absent,
     obj({ kind: oneOf("managed"), size: text }),
+    obj({ kind: oneOf("dynamodb") }),
     obj({ kind: oneOf("machine"), engine: oneOf(...DATABASE_ENGINES), size: text, diskGb: num }),
     obj({ kind: oneOf("shared"), engine: oneOf(...DATABASE_ENGINES), from: text }),
     obj({ kind: oneOf("own"), engine: oneOf(...DATABASE_ENGINES), host: text, port: num, name: text, username: text, tls: bool }),

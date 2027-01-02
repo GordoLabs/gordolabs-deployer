@@ -88,8 +88,9 @@ describe.each(TARGET_IDS)("%s", (target) => {
   it("gives what Terraform makes the same values as what the user has", () => {
     const main = terraform(target, "main.tf");
     const own = { database: databaseValues({ kind: "own", engine: "postgres", host: "h", port: 1, name: "n", username: "u", tls: true }, "p"), storage: storageValues({ kind: "own", endpoint: "e", region: "r", bucket: "b", accessKeyId: "a" }, "s") };
+    const tables = { endpoint: "", region: "", prefix: "", accessKeyId: "", secretAccessKey: "" };
     const made = Array.from(main.matchAll(/^ +values = \{\n([\s\S]*?)^ +\}\n/gm), ([, body]) => Array.from(body!.matchAll(/^\s*(\w+)\s*=/gm), ([, name]) => name!).sort());
-    const expected = [...(declared.has("database") ? [own.database] : []), ...(declared.has("storage") ? [own.storage] : [])];
+    const expected = [...(declared.has("database") ? [own.database] : []), ...(declared.has("storage") ? [own.storage] : []), ...(declared.has("dynamodb") ? [tables] : [])];
     expect(made).toEqual(expected.map((values) => Object.keys(values).sort()));
     if (declared.has("database")) expect(data({ database: { kind: "managed", size: "s" } }).database).toEqual({ version: "17", size: "s", env: LIBRARY.database!.env });
     if (declared.has("storage")) expect(data({ storage: { kind: "managed" } }).storage).toEqual({ env: LIBRARY.storage!.env });
@@ -105,6 +106,13 @@ describe.each(TARGET_IDS)("%s", (target) => {
       .toEqual(Object.keys(databaseValues({ kind: "own", engine: "mysql", host: "h", port: 1, name: "n", username: "u", tls: true }, "p")).sort());
     // The disk with the database on it is one that a plan may not delete.
     expect(readFileSync(fileURLToPath(new URL("../../src/engine/terraform.ts", import.meta.url)), "utf8")).toContain(`"${/resource "(\w+(?:volume|disk))" "data_server"/.exec(terraform(target, "main.tf"))![1]}.data_server[0]"`);
+  });
+
+  it.runIf(target === "aws")("asks for DynamoDB tables through a declared variable", () => {
+    const vars = data({ database: { kind: "dynamodb" } });
+    expect(vars.dynamodb).toEqual(LIBRARY.database!.dynamodb);
+    expect(vars.product).toMatchObject({ overlay: "compose.database.yaml" });
+    for (const name of ["name", "key", "sort", "expires", "indexes"]) expect(declared.get("dynamodb")).toMatch(new RegExp(`^ +${name} +=`, "m"));
   });
 
   it.skipIf(target === "server")("joins the data server of another product with what that one's outputs say", () => {

@@ -157,6 +157,7 @@ default in the Compose file, such as `DB_HOST: ${DB_HOST:-db}`. A name can't als
 |---|---|
 | `database.engines` | What it works with: `postgres`, `mysql` or `mongodb`. The first one is preselected. On a data server, the Deployer runs PostgreSQL 17, MySQL 8.4 or MongoDB 8.0. A managed database is always PostgreSQL 17. |
 | `database.compose` | A second Compose file, which Docker merges with the first when the database is elsewhere. Use it to take the product's own database away. May be left out. |
+| `database.dynamodb` | For a product that works with Amazon DynamoDB: the tables to make, and the settings for them. See below. Without other databases, leave `engines` and `database.env` out. |
 | `storage.purpose` | Which files these are, on the page that asks. May be left out. |
 
 In `database.env`: `{engine}`, `{host}`, `{port}`, `{name}`, `{username}`, `{password}`, `{tls}` (`true` or `false`), `{sslmode}`
@@ -166,6 +167,34 @@ Amazon RDS, whose certificates come from an authority of their own.
 
 In `storage.env`: `{endpoint}`, such as `https://s3.example.com`, `{region}`, `{bucket}`, `{accessKeyId}`, `{secretAccessKey}` and `{pathStyle}`:
 `true` when the bucket belongs in the path of the address, and `false` at Amazon S3, where it belongs in the host name.
+
+**Amazon DynamoDB** is offered for a server at AWS. The Deployer makes the tables, so the product must not:
+
+```json
+"database": {
+  "compose": "deploy/compose.database.yaml",
+  "dynamodb": {
+    "tables": [
+      {
+        "name": "items",
+        "key": { "name": "pk", "type": "S" }, "sort": { "name": "sk", "type": "N" },
+        "indexes": [{ "name": "by-owner", "key": { "name": "owner", "type": "S" } }],
+        "expires": "ttl"
+      }
+    ],
+    "env": {
+      "DYNAMODB_TABLE_PREFIX": "{prefix}", "AWS_REGION": "{region}",
+      "AWS_ACCESS_KEY_ID": "{accessKeyId}", "AWS_SECRET_ACCESS_KEY": "{secretAccessKey}"
+    }
+  }
+}
+```
+
+- A `type` is `S` (text), `N` (number) or `B` (binary). `sort`, `indexes` and `expires` may be left out. `expires` names the attribute with the time
+  after which DynamoDB deletes an item.
+- The name of a table starts with `{prefix}`, such as `crm-items`, because names count for the whole account. There is also `{endpoint}`.
+- The key may read, write and describe these tables, also in transactions. It can't make or change tables, and can't read streams.
+- A later version may add tables and indexes. It may not drop a table or change its keys: the Deployer stops such an update, because the data would be lost.
 
 The second Compose file changes the first. `!reset` needs no other setting on the server:
 
