@@ -56,9 +56,10 @@ export function statusOf(view: DeploymentView): { text: string; tone: "good" | "
     case "draft": return { text: "Not deployed yet", tone: "idle" };
     case "planning": return { text: "Checking the plan", tone: "busy" };
     case "review": return { text: "Waiting for your review", tone: "idle" };
-    case "applying": return { text: "Deploying", tone: "busy" };
+    case "applying": return { text: view.turning === "off" ? "Turning off" : view.turning === "on" ? "Turning on" : "Deploying", tone: "busy" };
     case "finishing": return { text: "Finishing", tone: "busy" };
     case "ready": return { text: "Ready", tone: "good" };
+    case "off": return view.off === "partly" ? { text: "Only partly turned off", tone: "bad" } : { text: "Turned off", tone: "idle" };
     case "failed": return { text: view.removalFailed ? "Not fully deleted" : "Needs attention", tone: "bad" };
     case "removing": return { text: "Deleting", tone: "busy" };
     case "moved": return view.move?.state === "done" ? { text: "Moved to the web Deployer", tone: "idle" } : { text: "Moving to the web Deployer", tone: "busy" };

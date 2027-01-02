@@ -32,6 +32,8 @@ Never publish anything: no `npm publish`, `docker push` or release.
   Installed apps and running servers look for them.
 - **The Dockerfile's `FROM … AS deployer` line.** The Deployer looks for it in a repository before it deploys itself from there.
 - **`terraform/` with no `product`** must render the same script to the byte. Another one replaces running servers.
+- **A data server at DigitalOcean is made anew when its deployment is turned on.** Its disk may have been set up by an older script in `terraform/modules/data-server/`, so a new
+  one has to work with the data that the older ones made.
 - **`src/move/known-templates.json`** lists every version of the Terraform files. Run `node scripts/known-templates.mjs` after a change under `terraform/`
   or `locks/`, and never take an entry out: a server set up with that version could no longer move.
 - **Two repositories.** `RELEASE_REPOSITORY` in `src/shared/release.ts` is DraftMesh's source, `DEPLOYER_REPOSITORY` is this one.

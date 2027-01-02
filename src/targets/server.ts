@@ -10,6 +10,7 @@ const serverOf = (record: Parameters<TargetAdapter["ssh"]>[0]) => {
 export function serverTarget(): TargetAdapter {
   return {
     id: "server",
+    power: null,
     async verify(credentials) {
       credentialsFor(credentials, "server");
       return { accountId: "server", accountLabel: "Your own server" };

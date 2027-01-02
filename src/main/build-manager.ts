@@ -3,6 +3,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { resolve4, resolveNs } from "node:dns/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createDnsProviders } from "../dns";
 import { fetchCloudflareRanges } from "../dns/cloudflare-ranges";
 import { detectDns } from "../dns/detect";
@@ -82,6 +83,7 @@ export function buildManager(host: Host): Manager {
     draftmesh: createDraftmesh({ ...draftmesh, data, box, fetchFn, now: Date.now, openExternal: host.openExternal }),
     canRemember: box.available,
     now,
+    wait: (ms, signal) => delay(ms, undefined, { signal }),
   });
   const look = async (): Promise<void> => {
     // One after the other: each product is one or two requests to its GitHub.

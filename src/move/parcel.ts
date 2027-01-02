@@ -128,7 +128,7 @@ function readRecord(value: unknown): DeploymentRecord {
         proxied: flag(own.proxied, "record"), written: flag(own.written, "record"),
       };
     }),
-    dnsReplaces: null, dnsProxyAgreed: false, removing: false, installFailed: false, ready: true,
+    dnsReplaces: null, dnsProxyAgreed: false, removing: false, off: null, installFailed: false, ready: true,
     sshCidr: r.sshCidr === "" ? "" : network(r.sshCidr), webLimit: list(r.webLimit, "limit", network), webSelf: r.webSelf === "" ? "" : network(r.webSelf), webCheck: false,
     server, hostKey: or(r.hostKey, (v) => text(v, "host key", /^SHA256:[A-Za-z0-9+/=]+$/)),
     share, sharedData,

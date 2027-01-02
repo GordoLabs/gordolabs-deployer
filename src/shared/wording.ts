@@ -4,6 +4,7 @@ import type { AppInfo } from "./contract";
 const SERVER: [RegExp, string][] = [
   [/You can keep using your computer, but keep this app open until it is done\./g, "You can close this page meanwhile."],
   [/ Keep (this|the) app open( until (then|it is done))?\./g, " You can close this page meanwhile."],
+  [/as long as the app is open and connected/g, "as long as it is connected"],
   [/quit the app and open it again/g, "reload the page"],
   [/The app is closing\./g, "The Deployer is restarting."],
   [/Open it again to continue\./g, "Try again in a few minutes."],

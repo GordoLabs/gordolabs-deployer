@@ -11,7 +11,7 @@
 // - What is saved is never more optimistic than the cloud: hasResources before an apply, SSH "open"
 //   before opening and until after closing, not applied while anything is being changed, "removing"
 //   from just before a delete changes anything until all of it is gone. A delete that fails earlier
-//   leaves the deployment as it was.
+//   leaves the deployment as it was. Likewise "partly" off before the first machine stops or starts.
 //
 // The limit to Cloudflare's addresses comes last and goes first: the firewall closes only once the site
 // has opened through the proxy (watchWeb), and opens in the apply, before syncDns() touches the record.
@@ -40,7 +40,7 @@ import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
 import { readCode, sealFor, talkKey, type MoveAnswer } from "../move/seal";
 import {
   DeployError, NothingFoundError,
-  type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type ServerOnboarding, type SharedData, type Site,
+  type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type Power, type PowerContext, type ServerOnboarding, type SharedData, type Site,
   type Release, type Shelf, type Source, type SourceStart, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformEvent, type TerraformRun, type WorkosSetup,
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
@@ -51,7 +51,7 @@ import type { Picker } from "./picker";
 import { addLines, createResourceSteps, type ResourceSteps } from "./progress";
 import { createRedactor } from "./redact";
 import {
-  canAbandon, canDiscard, canSetProject, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, toReview, toView, wantsLimit,
+  canAbandon, canDiscard, canSetProject, canTurnOff, canUpgrade, hasDnsLeft, isBehindProxy, isFirewallOnly, isLimited, isMachine, labeller, nextProduct, oldRecords, rebuilds, toReview, toView, wantsLimit,
   type Pending, type Runtime,
 } from "./view";
 
@@ -94,6 +94,8 @@ export interface ManagerDeps {
   copyText(text: string): void;
   revealFolder(path: string): Promise<void>;
   now(): Date;
+  /** Rejects as soon as the signal is aborted. */
+  wait(ms: number, signal: AbortSignal): Promise<void>;
   onChange(view: DeploymentView): void;
   onRemoved(id: string): void;
 }
@@ -120,7 +122,7 @@ export interface Manager extends Calls {
 interface Entry extends Runtime {
   /** An emitSoon() that is still to come. */
   soon: NodeJS.Timeout | null;
-  /** The next look at how far a move is. */
+  /** The next look at how far a move is, or whether a database that is off still is. */
   poll: NodeJS.Timeout | null;
   busy: boolean;
   job: Promise<void> | null;
@@ -155,6 +157,9 @@ const LOOK_AGAIN = 10 * 60_000;
 /** How often the app asks whether a deployment that moves was accepted: often at first, then ever less. */
 const ASK_FIRST = 10_000;
 const ASK_AT_MOST = 5 * 60_000;
+/** How often the app looks whether the provider has started a database again that is turned off. */
+const LOOK_OFF_FIRST = 10_000;
+const LOOK_OFF = 60 * 60_000;
 const interrupted = ({ target }: DeploymentRecord): UserError => ({
   title: "The last change did not finish.",
   hint: `Some of it may already ${target === "server" ? "be on your server" : "exist in your account"}. Review and deploy again to complete it, or delete the deployment.`,
@@ -326,14 +331,14 @@ export function createManager(deps: ManagerDeps): Manager {
   function entryFor(record: DeploymentRecord): Entry {
     return {
       record, pending: null, own: null, planned: null, stage: "draft", progress: [], review: null, finishing: null, error: null,
-      problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, moveSilent: false, soon: null, poll: null, busy: false, job: null,
+      problem: null, credentials: "missing", dnsConnected: [], hasClientSecret: false, answered: [], options: null, setupUrl: null, givenUp: false, turning: null, moveSilent: false, soon: null, poll: null, busy: false, job: null,
       limitable: false, taggable: false, web: null, abort: null, follow: null, watch: null, saving: Promise.resolve(), secretKnown: false, secretAsked: false,
     };
   }
 
   /** Puts the stage at what the record says. */
   function settle(rt: Entry): void {
-    const { hasResources, applied, ready, removing } = rt.record;
+    const { hasResources, applied, ready, removing, off } = rt.record;
     rt.planned = null;
     rt.review = null;
     rt.progress = [];
@@ -349,6 +354,10 @@ export function createManager(deps: ManagerDeps): Manager {
     else if (removing || !applied) {
       rt.stage = "failed";
       rt.error = (removing ? removalInterrupted : interrupted)(rt.record);
+    } else if (off) {
+      rt.watch?.abort.abort();
+      Object.assign(rt, { stage: "off", finishing: null, setupUrl: null, watch: null, web: null });
+      keepOff(rt);
     } else if (ready) {
       rt.stage = "ready";
       if (rt.setupUrl) rt.finishing ??= finishingFor(rt, "done");
@@ -358,11 +367,17 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   /** The record itself has nothing wrong with it, so a "failed" stage only reports the last attempt. */
-  const isSound = ({ record }: Entry): boolean => !record.hasResources || (record.applied && record.ready && !record.removing);
+  const isSound = ({ record }: Entry): boolean => !record.hasResources || (record.applied && (record.ready || record.off !== null) && !record.removing);
 
   function notRemoving({ record }: Entry): void {
     if (record.removing) throw refuse("This deployment is being deleted.", removalInterrupted(record).hint);
     if (hasDnsLeft(record)) throw refuse("This deployment is deleted.", dnsLeftError(record.dnsRecords).hint);
+  }
+
+  /** What is turned off is not there to be changed. Where turning it on makes a new server, the settings for that one can change. */
+  function mayChange(rt: Entry, settings = false): void {
+    notRemoving(rt);
+    if (rt.record.off && !(settings && rebuilds(rt.record))) throw refuse("This deployment is turned off.", "Turn it on first, then try again.");
   }
 
   /** A second installation on one server would replace the first one, over the same documents. */
@@ -1140,8 +1155,9 @@ export function createManager(deps: ManagerDeps): Manager {
     };
   }
 
-  const hasRoom = ({ share, hasResources, removing, move }: DeploymentRecord, id: string): boolean =>
-    share !== null && hasResources && !removing && move === null && (share.used.length < DATA_SHARES || share.used.some((u) => u.id === id && !u.gone));
+  /** While it is off, nothing answers there, and it can come back at another address. */
+  const hasRoom = ({ share, hasResources, removing, move, off }: DeploymentRecord, id: string): boolean =>
+    share !== null && hasResources && !removing && move === null && off === null && (share.used.length < DATA_SHARES || share.used.some((u) => u.id === id && !u.gone));
 
   /** Whether the database can go where the settings say. Once it is there, the other deployment may also be managed elsewhere. */
   function sharedNeeds({ record }: Entry, { database, region }: DeploymentSettings): FieldErrors {
@@ -1420,7 +1436,7 @@ export function createManager(deps: ManagerDeps): Manager {
 
   /** The plan is empty: what exists already is what was asked for. */
   async function adopt(rt: Entry, tfRun: TerraformRun, release: Release, candidate: Partial<DeploymentRecord>): Promise<void> {
-    await commitPending(rt, release, candidate);
+    await commitPending(rt, release, { ...candidate, ...(rt.record.off ? { off: null, ready: false } : {}) });
     if (rt.record.applied) {
       await terraform.discard(tfRun.folder);
       await save(rt, deployed(rt.record));
@@ -1464,7 +1480,8 @@ export function createManager(deps: ManagerDeps): Manager {
     rt.planned = null;
     rt.review = null;
     const host = sharedData && !rt.record.sharedData ? entries.get(sharedData.from) : null;
-    if (host === undefined || (host && !hasRoom(host.record, rt.record.id))) throw refuse("The data server was deleted after this plan was made.", "Choose another place for the database, then check the plan again.");
+    if (host === undefined || (host && !hasRoom(host.record, rt.record.id))) throw refuse("The data server was deleted or turned off after this plan was made.", "Choose another place for the database, then check the plan again.");
+    if (host && host.record.share?.host !== sharedData?.host) throw refuse("The data server has another address since this plan was made.", "Check the plan again.");
     rt.stage = "applying";
     rt.setupUrl = null;
     rt.givenUp = false;
@@ -1472,7 +1489,7 @@ export function createManager(deps: ManagerDeps): Manager {
     // First, and before anything is recorded: a server that starts without them lets nobody sign in.
     if (workos && workos.add.length > 0) await deps.workos.add(rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ?? "", workos.add);
     await commitPending(rt, release, {
-      settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, bootKey, sharedData, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, ...attempting(rt.record, settings),
+      settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, bootKey, sharedData, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, off: null, ...attempting(rt.record, settings),
       dnsReplaces: dns?.replaces ?? null,
       dnsProxyAgreed: dns?.proxyOnly ?? false,
       ...(newMachine ? { hostKey: null, installFailed: false } : {}),
@@ -1575,6 +1592,7 @@ export function createManager(deps: ManagerDeps): Manager {
     await refreshSecretKinds(rt);
     await afterEdit(rt);
     retryWatch(rt);
+    if (rt.stage === "off") keepOff(rt);
   }
 
   /** It may have stopped for want of the new details. */
@@ -1733,7 +1751,7 @@ export function createManager(deps: ManagerDeps): Manager {
   });
 
   const switchRunning = (id: string, input: SourceInput | "common", older: boolean): Promise<Result<null>> => start(id, async (rt) => {
-    notRemoving(rt);
+    mayChange(rt, true);
     const { record } = rt;
     if (!record.applied) throw refuse("This server is not set up yet.", "Finish the deployment first.");
     if ((rt.pending?.settings ?? record.settings).image.kind !== "release") throw refuse("This server runs an image that you chose.", "Choose the standard release in the settings first.");
@@ -1903,6 +1921,7 @@ export function createManager(deps: ManagerDeps): Manager {
           dnsReplaces: null,
           dnsProxyAgreed: false,
           removing: false,
+          off: null,
           installFailed: false,
           ready: false,
           sshCidr: "",
@@ -2007,7 +2026,7 @@ export function createManager(deps: ManagerDeps): Manager {
     },
 
     saveSettings: (id, input) => run(id, async (rt, submitted) => {
-      notRemoving(rt);
+      mayChange(rt, true);
       const { clientSecret, secretAnswers = {}, ...settings } = input;
       if (clientSecret) submitted.push(clientSecret);
       submitted.push(...Object.values(secretAnswers).filter(Boolean));
@@ -2084,7 +2103,10 @@ export function createManager(deps: ManagerDeps): Manager {
       }
     },
 
-    plan: (id) => start(id, checkPlan, planJob),
+    plan: (id) => start(id, async (rt) => {
+      mayChange(rt, true);
+      await checkPlan(rt);
+    }, planJob),
 
     apply: (id) => start(id, async (rt) => {
       if (rt.stage !== "review" || !rt.planned) throw refuse("There is nothing to carry out yet.", "Review the changes first.");
@@ -2108,7 +2130,7 @@ export function createManager(deps: ManagerDeps): Manager {
     }),
 
     resume: (id) => run(id, async (rt) => {
-      notRemoving(rt);
+      mayChange(rt);
       if (!rt.record.applied || rt.stage !== "failed") {
         throw refuse("There is nothing to check again.", rt.record.applied ? "Wait for the current step." : "Review and deploy first.");
       }
@@ -2125,7 +2147,7 @@ export function createManager(deps: ManagerDeps): Manager {
         await forgetEntry(rt);
         return null;
       }
-      notRemoving(rt);
+      mayChange(rt);
       const old = oldRecords(rt.record);
       if (old.length > 0 && rt.follow === null) {
         await clearDns(rt, old, true).finally(() => emit(rt));
@@ -2142,6 +2164,7 @@ export function createManager(deps: ManagerDeps): Manager {
     async openSite(id) {
       const rt = entries.get(id) ?? null;
       if (!rt?.record.applied) return keepProblem(rt, await failed(null, refuse("There is no site to open yet.", "Finish the deployment first.")));
+      if (rt.record.off) return keepProblem(rt, await failed(null, refuse("This deployment is turned off.", "Turn it on first, then try again.")));
       return openOwn(rt, siteOrigin(rt));
     },
 
@@ -2152,7 +2175,7 @@ export function createManager(deps: ManagerDeps): Manager {
     },
 
     renewSetupLink: (id) => run(id, async (rt) => {
-      notRemoving(rt);
+      mayChange(rt);
       if (!productOf(rt.record).ownerLink) throw refuse("This product has no setup link.", "Open the site and sign in.");
       if (!rt.record.applied || !["ready", "finishing", "failed"].includes(rt.stage)) {
         throw refuse("The server is not running yet.", "Finish the deployment first.");
@@ -2230,14 +2253,14 @@ export function createManager(deps: ManagerDeps): Manager {
     }, true),
 
     upgrade: (id) => start(id, async (rt) => {
-      notRemoving(rt);
+      mayChange(rt, true);
       const source = await sourceFor(rt);
       if (!canUpgrade(rt.record, source.latest().commit)) throw refuse("There is no newer release to install.", "This deployment already runs the newest one the app knows.");
       await moveTo(rt, source.release());
     }, planJob),
 
     promote: (id, from) => start(id, async (rt) => {
-      notRemoving(rt);
+      mayChange(rt);
       const { record } = rt;
       const staging = entries.get(from);
       if (!staging || staging === rt || staging.record.product !== record.product || staging.record.environment !== "staging") {
@@ -2272,6 +2295,27 @@ export function createManager(deps: ManagerDeps): Manager {
       return null;
     }),
 
+    turnOff: (id) => start(id, async (rt) => {
+      notRemoving(rt);
+      if (!canTurnOff(rt.record)) {
+        throw isCloud(rt) ? refuse("This deployment can't be turned off.", "Finish setting it up first, or delete it.")
+          : refuse("This is your own server.", "Turning the product off would not make it cost less.");
+      }
+      if (!["ready", "finishing", "failed", "off"].includes(rt.stage)) throw refuse("This deployment can't be turned off right now.", "Carry out or leave the reviewed changes first.");
+      if (rt.record.off === "off") throw refuse("This deployment is turned off already.", "There is nothing to do.");
+      notShared(rt);
+      await needCredentials(rt);
+      await verifyAccount(rt);
+    }, (rt, signal) => turn(rt, "off", () => turnOffJob(rt, signal))),
+
+    turnOn: (id) => start(id, async (rt) => {
+      notRemoving(rt);
+      if (!rt.record.off || rt.stage !== "off") throw refuse("This deployment is not turned off.", "There is nothing to turn on.");
+      if (powerOf(rt).deletes.length > 0) await checkPlan(rt);
+      await needCredentials(rt);
+      await verifyAccount(rt);
+    }, (rt, signal) => turn(rt, "on", () => turnOnJob(rt, signal))),
+
     destroy: (id, confirmDomain) => start(id, async (rt) => {
       if (!rt.record.hasResources) throw refuse("There is nothing to delete.", "Remove the deployment from the list instead.");
       if (confirmDomain !== viewOf(rt).settings.domain) throw refuse("The web address does not match.", "Type the deployment's web address exactly as shown.");
@@ -2294,6 +2338,12 @@ export function createManager(deps: ManagerDeps): Manager {
       try {
         if (cloud) {
           await ensureTools(() => undefined);
+          const wake = rt.record.off ? adapterOf(rt).power?.beforeDelete : undefined;
+          if (wake) {
+            setSteps(rt, [["wake", "Starting the database, to keep a last snapshot of it"]], "wake");
+            // One that is gone already must not stand in the way.
+            await wake(await powerContext(rt, signal)).catch(() => signal.throwIfAborted());
+          }
           const tfRun = await buildRun(rt, rt.record, await store.secrets(id), false, signal);
           await withResourceSteps(rt, tfRun, [], (onEvent) => terraform.destroy(tfRun, onEvent, markRemoving));
         } else {
@@ -2320,7 +2370,7 @@ export function createManager(deps: ManagerDeps): Manager {
       }
       if (cloud) await cleanup(rt);
       await save(rt, {
-        hasResources: false, removing: false, ready: false, everApplied: false, deployedDns: null, attemptedDns: null,
+        hasResources: false, removing: false, off: null, ready: false, everApplied: false, deployedDns: null, attemptedDns: null,
         installFailed: false, outputs: null, ...(cloud ? { sshCidr: "", hostKey: null, ...EVERYONE } : {}),
       });
       await clearDns(rt, rt.record.dnsRecords, false, signal);
@@ -2425,7 +2475,7 @@ export function createManager(deps: ManagerDeps): Manager {
     }, true, true),
 
     replaceKey: (id) => run(id, async (rt) => {
-      notRemoving(rt);
+      mayChange(rt);
       if (!rt.record.takeover?.keyDue) throw refuse("This server has its own key already.", "There is nothing to do.");
       if (rt.stage !== "ready" && !(rt.stage === "failed" && isSound(rt))) throw refuse("The key can't be replaced right now.", "Finish or leave what is going on first, then try again.");
       const cloud = isCloud(rt);
@@ -2511,8 +2561,115 @@ export function createManager(deps: ManagerDeps): Manager {
     return readable({ product, ...sourceOf(product).view() });
   }
 
+  // --- Turning off and on --------------------------------------------------------
+
+  /** Without its data server, the products that have a database there would stop, and at DigitalOcean it would come back at another address. */
+  function notShared(rt: Entry): void {
+    const users = usersOf(rt).map(({ name }) => name);
+    if (users.length > 0) throw refuse("Other products keep their database on this data server.", `It has to stay on for ${users.join(" and ")}.`);
+  }
+
+  function powerOf(rt: Entry): Power {
+    const { power } = adapterOf(rt);
+    if (!power) throw refuse("This server can't be turned off or on from here.", "It is yours to manage.");
+    return power;
+  }
+
+  async function powerContext(rt: Entry, signal: AbortSignal): Promise<PowerContext> {
+    const { record } = rt;
+    return {
+      credentials: await needCredentials(rt), record, keyPair: await providerKey(record), resources: await terraform.resources(store.folder(record.id)),
+      wait: (ms) => deps.wait(ms, signal), note: (text) => note(rt, text),
+    };
+  }
+
+  /** A failure leaves the deployment where its record says, which is always somewhere to go on from. */
+  async function turn(rt: Entry, to: "off" | "on", work: () => Promise<void>): Promise<void> {
+    await stopFollow(rt);
+    rt.watch?.abort.abort();
+    if (rt.poll) clearTimeout(rt.poll);
+    Object.assign(rt, { turning: to, stage: "applying", error: null, progress: [], finishing: null, setupUrl: null, watch: null, web: null, poll: null });
+    try {
+      await work();
+    } catch (error) {
+      // An apply that failed says what to do by itself.
+      if (!rt.record.applied) throw error;
+      const result = await failed(rt, error);
+      await restTemplates(rt).catch(() => undefined);
+      settle(rt);
+      keepProblem(rt, result);
+    } finally {
+      rt.turning = null;
+    }
+  }
+
+  async function turnOffJob(rt: Entry, signal: AbortSignal): Promise<void> {
+    const power = powerOf(rt);
+    const steps: [string, string][] = [
+      ["check", "Checking your account"], ["stop", "Shutting down"],
+      ...(power.deletes.length > 0 ? [["delete", "Deleting the server, and keeping its disk and address"] as [string, string]] : []),
+    ];
+    setSteps(rt, steps, "check");
+    await restTemplates(rt);
+    if (power.deletes.length > 0) await ensureTools(() => undefined);
+    const ctx = await powerContext(rt, signal);
+    signal.throwIfAborted();
+    // Another product may have been deployed meanwhile.
+    notShared(rt);
+    await save(rt, { off: "partly", ready: false });
+    setSteps(rt, steps, "stop");
+    await power.off(ctx);
+    if (power.deletes.length > 0) {
+      setSteps(rt, steps, "delete");
+      const tfRun = await buildRun(rt, rt.record, await store.secrets(rt.record.id), false, signal);
+      await terraform.destroyOnly(tfRun, power.deletes, noting(rt, tfRun));
+    }
+    await save(rt, { off: "off" });
+    settle(rt);
+  }
+
+  async function turnOnJob(rt: Entry, signal: AbortSignal): Promise<void> {
+    const power = powerOf(rt);
+    setSteps(rt, [["start", "Starting the server"]], "start");
+    const ctx = await powerContext(rt, signal);
+    if (power.deletes.length === 0) await save(rt, { off: "partly" });
+    await power.on(ctx);
+    if (power.deletes.length === 0) {
+      await save(rt, { off: null, ready: false });
+      return settle(rt);
+    }
+    await planJob(rt, signal);
+    const { planned } = rt;
+    // What the user has not agreed to yet waits for them, as any other plan.
+    if (!planned || rt.pending || planned.dns || planned.workos || !planned.changes.every(({ action }) => action === "create" || action === "update")) return;
+    await applyJob(rt, signal);
+  }
+
+  /** Amazon starts a stopped database again after a week, which then costs as before. Nobody asked for this look, so a failure waits for the next one. */
+  function keepOff(rt: Entry, wait = LOOK_OFF_FIRST): void {
+    if (rt.poll) clearTimeout(rt.poll);
+    rt.poll = null;
+    const look = adapterOf(rt).power?.keepOff;
+    const isOff = (): boolean => !closing && entries.get(rt.record.id) === rt && rt.stage === "off" && rt.record.off === "off";
+    if (closing || !look || rt.record.settings.database?.kind !== "managed") return;
+    rt.poll = setTimeout(() => {
+      if (!isOff()) return;
+      if (rt.busy || rt.credentials === "missing") return keepOff(rt, LOOK_OFF);
+      const abort = new AbortController();
+      Object.assign(rt, { busy: true, abort });
+      rt.job = (async () => {
+        await verifyAccount(rt);
+        await look(await powerContext(rt, abort.signal));
+      })().catch(() => undefined).finally(() => {
+        Object.assign(rt, { busy: false, abort: null, job: null });
+        if (isOff()) keepOff(rt, LOOK_OFF);
+      });
+    }, wait);
+    rt.poll.unref();
+  }
+
   function firewallAtRest(rt: Entry): void {
-    notRemoving(rt);
+    mayChange(rt);
     if (!isCloud(rt)) throw refuse("This server's firewall is yours to manage.", "The app does not change it.");
     if (!rt.record.applied || !["ready", "finishing", "failed"].includes(rt.stage)) {
       throw refuse("The firewall cannot be changed right now.", rt.stage === "review" ? "Carry out or leave the reviewed changes first." : "Finish the deployment first.");
@@ -2595,7 +2752,7 @@ export function createManager(deps: ManagerDeps): Manager {
 
   /** Throws when the deployment is not at rest, or can't live at that address. */
   function canMove(rt: Entry, host: string): void {
-    notRemoving(rt);
+    mayChange(rt);
     const { record } = rt;
     if (record.settings.domain === host) throw refuse("This is the web Deployer itself.", "Its own server stays with this app, so that you can still repair it from here.");
     if (rt.stage !== "ready" || !record.applied || !record.ready) throw refuse("This deployment is not ready to move.", "Finish the deployment or the current step first.");

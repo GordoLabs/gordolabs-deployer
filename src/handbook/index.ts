@@ -36,7 +36,7 @@ const word = (value: string): string => (/^[\w.:@/+-]+$/.test(value) ? value : q
 
 const STATUS: Record<Stage, string> = {
   draft: "Not deployed", planning: "Ready, a change is being checked", review: "Ready, a change waits for review", applying: "Being changed", finishing: "Being finished",
-  ready: "Ready", failed: "Needs attention", removing: "Being deleted", moved: "Moving to another Deployer",
+  ready: "Ready", off: "Turned off to save money", failed: "Needs attention", removing: "Being deleted", moved: "Moving to another Deployer",
 };
 
 const stamp = (at: Date): string => `${at.toISOString().slice(0, 10)}, ${at.toISOString().slice(11, 16)} UTC`;

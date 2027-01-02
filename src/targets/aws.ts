@@ -1,18 +1,21 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  DescribeAvailabilityZonesCommand, DescribeInstanceTypeOfferingsCommand, DescribeRegionsCommand, DescribeTagsCommand, EC2Client, type _InstanceType,
+  DescribeAvailabilityZonesCommand, DescribeInstancesCommand, DescribeInstanceTypeOfferingsCommand, DescribeRegionsCommand, DescribeTagsCommand, EC2Client,
+  StartInstancesCommand, StopInstancesCommand, type _InstanceType,
 } from "@aws-sdk/client-ec2";
+import { DescribeDBInstancesCommand, RDSClient, StartDBInstanceCommand, StopDBInstanceCommand } from "@aws-sdk/client-rds";
 import { GetHostedZoneCommand, ListHostedZonesCommand, ListResourceRecordSetsCommand, Route53Client, type HostedZone } from "@aws-sdk/client-route-53";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { fromIni } from "@aws-sdk/credential-providers";
 import type { Choice } from "../shared/contract";
-import { DeployError, type StoredCredentials, type TargetAdapter } from "../shared/internal";
+import { DeployError, type PowerContext, type StoredCredentials, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
   ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, machinesOf, mustCheckRecord, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
   zoneMismatch,
 } from "./common";
+import { addressesOf, reach, vanished } from "./power";
 import { projectError, validateCloud } from "./validate";
 
 type AwsCredentials = Extract<StoredCredentials, { target: "aws" }>;
@@ -20,6 +23,7 @@ type AwsCredentials = Extract<StoredCredentials, { target: "aws" }>;
 /** The seam for tests: nothing outside the default reads a profile or reaches AWS. */
 export interface AwsClients {
   ec2(credentials: AwsCredentials, region: string): Pick<EC2Client, "send">;
+  rds(credentials: AwsCredentials, region: string): Pick<RDSClient, "send">;
   route53(credentials: AwsCredentials): Pick<Route53Client, "send">;
   sts(credentials: AwsCredentials): Pick<STSClient, "send">;
 }
@@ -59,6 +63,7 @@ function clientConfig(c: AwsCredentials, region: string) {
 
 const realClients: AwsClients = {
   ec2: (c, region) => new EC2Client(clientConfig(c, region)),
+  rds: (c, region) => new RDSClient(clientConfig(c, region)),
   route53: (c) => new Route53Client(clientConfig(c, DEFAULT_REGION)),
   sts: (c) => new STSClient(clientConfig(c, DEFAULT_REGION)),
 };
@@ -129,6 +134,9 @@ function errorFor(error: unknown, credentials: AwsCredentials): DeployError {
       "Ask whoever manages the AWS account to give the user full access to EC2, and to Route 53 if the app should create the DNS record.",
     );
   }
+  if (name === "InsufficientInstanceCapacity") {
+    return fail("AWS has no free server of this size right now.", "Try again in a few minutes. This is at AWS and not about your account, and it usually passes.");
+  }
   if (name === "OptInRequired" || name === "PendingVerification") {
     return fail("AWS has not finished setting up this account.", "Sign in to the AWS console and complete the sign-up steps, or wait for AWS to confirm the account, then try again.");
   }
@@ -187,8 +195,66 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
     if (records.ResourceRecordSets?.some((r) => r.Name === `${domain}.` && ADDRESS_RECORDS.includes(r.Type ?? ""))) throw recordTaken(domain);
   }
 
+  const MACHINES = addressesOf("aws_instance");
+
+  async function turnMachines(ctx: PowerContext, on: boolean): Promise<void> {
+    const ec2 = clients.ec2(credentialsFor(ctx.credentials, "aws"), ctx.record.settings.region);
+    for (const address of on ? [...MACHINES].reverse() : MACHINES) {
+      const machine = ctx.resources[address];
+      if (!machine) continue;
+      const what = address === MACHINES[0] ? "The server" : "The database server";
+      const InstanceIds = [machine.id];
+      ctx.note(`${on ? "Starting" : "Shutting down"} ${what.toLowerCase()} ${machine.id}.`);
+      await reach(ctx, what, {
+        state: async () => {
+          const found = await ec2.send(new DescribeInstancesCommand({ InstanceIds })).catch((error: unknown) => {
+            if ((error as { name?: string } | null)?.name === "InvalidInstanceID.NotFound") return null;
+            throw error;
+          });
+          const state = found?.Reservations?.[0]?.Instances?.[0]?.State?.Name;
+          if (!state || state === "terminated" || state === "shutting-down") throw vanished("AWS", what);
+          return state;
+        },
+        done: [on ? "running" : "stopped"], from: on ? "stopped" : "running",
+        act: () => (on ? ec2.send(new StartInstancesCommand({ InstanceIds })) : ec2.send(new StopInstancesCommand({ InstanceIds }))),
+      });
+    }
+  }
+
+  async function turnDatabase(ctx: PowerContext, on: boolean): Promise<void> {
+    const database = ctx.resources["aws_db_instance.this[0]"];
+    if (!database) return;
+    const rds = clients.rds(credentialsFor(ctx.credentials, "aws"), ctx.record.settings.region);
+    const DBInstanceIdentifier = database.name;
+    ctx.note(`${on ? "Starting" : "Stopping"} the database ${database.name}. ${on ? "This can take 10 minutes or more." : "AWS finishes this by itself."}`);
+    await reach(ctx, "The database", {
+      state: async () => {
+        const found = await rds.send(new DescribeDBInstancesCommand({ DBInstanceIdentifier })).catch((error: unknown) => {
+          if (/^DBInstanceNotFound/.test((error as { name?: string } | null)?.name ?? "")) return null;
+          throw error;
+        });
+        const state = found?.DBInstances?.[0]?.DBInstanceStatus;
+        if (!state || state === "deleting") throw vanished("AWS", "The database");
+        return state;
+      },
+      // Nothing waits for the end of a stop: keepOff() looks again later.
+      done: on ? ["available"] : ["stopping", "stopped"], from: on ? "stopped" : "available",
+      act: () => (on ? rds.send(new StartDBInstanceCommand({ DBInstanceIdentifier })) : rds.send(new StopDBInstanceCommand({ DBInstanceIdentifier }))),
+    });
+  }
+
+  const powered = (work: (ctx: PowerContext) => Promise<void>) => (ctx: PowerContext): Promise<void> => run(credentialsFor(ctx.credentials, "aws"), () => work(ctx));
+
   return {
     id: "aws",
+    power: {
+      off: powered(async (ctx) => { await turnMachines(ctx, false); await turnDatabase(ctx, false); }),
+      deletes: [],
+      on: powered(async (ctx) => { await turnDatabase(ctx, true); await turnMachines(ctx, true); }),
+      // Amazon RDS starts a stopped database again after seven days.
+      keepOff: powered((ctx) => turnDatabase(ctx, false)),
+      beforeDelete: powered((ctx) => turnDatabase(ctx, true)),
+    },
 
     async verify(credentials) {
       const c = credentialsFor(credentials, "aws");

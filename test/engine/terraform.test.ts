@@ -246,6 +246,37 @@ describe.skipIf(!unix)("running terraform", () => {
     expect(existsSync(join(t.folder, "plan.bin"))).toBe(false);
   });
 
+  it("destroys only what it is told to, and is done when that is gone", async () => {
+    const t = setup({ show: shown(["aws_instance.this", ["delete"]], ["aws_eip_association.this", ["delete"]]) });
+    await t.terraform.destroyOnly(t.run, ["aws_instance.this", "aws_instance.data_server[0]"], t.onEvent);
+    expect(calls().map((c) => c.args[0])).toEqual(["init", "plan", "show", "apply"]);
+    expect(calls()[1]?.args).toEqual(expect.arrayContaining(["-destroy", "-target=aws_instance.this", "-target=aws_instance.data_server[0]"]));
+    fake({ show: shown() });
+    await t.terraform.destroyOnly(t.run, ["aws_instance.this"], t.onEvent);
+    expect(calls().filter((c) => c.args[0] === "apply")).toHaveLength(1);
+  });
+
+  it.each(["digitalocean_volume.data", "digitalocean_volume.data_server[0]", "digitalocean_database_cluster.this[0]"])("does not destroy a part that takes %s with it", async (address) => {
+    const t = setup({ show: shown(["digitalocean_droplet.this", ["delete"]], [address, ["delete"]]) });
+    expect((await failure(t.terraform.destroyOnly(t.run, ["digitalocean_droplet.this"], t.onEvent))).user.title).toMatch(/holds your data/);
+    expect(calls().some((c) => c.args[0] === "apply")).toBe(false);
+  });
+
+  it("reads what is there from the saved state", async () => {
+    const t = setup({});
+    expect(await t.terraform.resources(t.folder)).toEqual({});
+    holding(t, JSON.stringify({ resources: [
+      { type: "digitalocean_droplet", name: "this", mode: "managed", instances: [{ attributes: { id: 42, name: "docs" } }] },
+      { type: "aws_db_instance", name: "this", mode: "managed", instances: [{ index_key: 0, attributes: { id: "db-ABC", identifier: "docs-db" } }] },
+      { type: "aws_instance", name: "this", mode: "managed", instances: [{ attributes: { id: "i-1" } }] },
+      { type: "aws_ami", name: "ubuntu", mode: "data", instances: [{ attributes: { id: "ami" } }] },
+      { module: "module.x", type: "terraform_data", name: "a", mode: "managed", instances: [{ attributes: { id: "m" } }] },
+    ] }));
+    expect(await t.terraform.resources(t.folder)).toEqual({
+      "digitalocean_droplet.this": { id: "42", name: "docs" }, "aws_db_instance.this[0]": { id: "db-ABC", name: "docs-db" }, "aws_instance.this": { id: "i-1", name: "i-1" },
+    });
+  });
+
   it.each([
     ["nothing is left to destroy", []],
     ["only links between resources are", [["aws_eip_association.this", ["delete"]]]],

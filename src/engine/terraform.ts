@@ -7,7 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import { unzipSync } from "fflate";
 import {
   DeployError, NothingFoundError,
-  type PlannedChange, type Terraform, type TerraformEvent, type TerraformRun,
+  type PlannedChange, type SavedResource, type Terraform, type TerraformEvent, type TerraformRun,
 } from "../shared/internal";
 import { makeRedactor, terraformError, type Diagnostic } from "./diagnostics";
 import { rescueState } from "./rescue-state";
@@ -382,13 +382,19 @@ export function createTerraform(opts: {
     return (JSON.parse(text) as { resource_changes?: ResourceChange[] }).resource_changes ?? [];
   }
 
-  /** The saved state names resources of this deployment. */
-  function holdsResources(folder: string): boolean {
+  interface StateResource {
+    module?: string; type: string; name: string; mode?: string;
+    instances?: { index_key?: string | number; attributes?: Record<string, unknown> | null }[];
+  }
+  function stateOf(folder: string): StateResource[] {
     const path = join(folder, "state", "terraform.tfstate");
     const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-    if (!text.trim()) return false;
-    const { resources = [] } = JSON.parse(text) as { resources?: { type: string; mode?: string; instances?: unknown[] }[] };
-    return resources.some((r) => isOwnResource(r) && (r.instances?.length ?? 0) > 0);
+    return text.trim() ? (JSON.parse(text) as { resources?: StateResource[] }).resources ?? [] : [];
+  }
+
+  /** The saved state names resources of this deployment. */
+  function holdsResources(folder: string): boolean {
+    return stateOf(folder).some((r) => isOwnResource(r) && (r.instances?.length ?? 0) > 0);
   }
 
   const plain: Omit<Terraform, "ensure" | "discard"> = {
@@ -484,6 +490,44 @@ export function createTerraform(opts: {
       }
     },
 
+    async destroyOnly(run, addresses, onEvent) {
+      const file = planFile(run.folder);
+      const failure = "Not everything could be turned off.";
+      await discard(run.folder);
+      try {
+        await init(run, onEvent);
+        writePrivate(join(run.folder, SETTINGS), JSON.stringify(run.vars, null, 2));
+        writePrivate(file, "");
+        await exec(run, ["plan", "-destroy", "-input=false", "-no-color", "-json", varFile(run), ...addresses.map((a) => `-target=${a}`), `-out=${file}`], failure, { onEvent });
+        const gone = (await readPlan(run)).filter((r) => r.mode !== "data" && plannedAction(r.change.actions) !== null);
+        if (gone.some(({ address }) => DATA_DISKS.has(address) || DATA_SERVICES.has(address))) {
+          throw new DeployError({
+            title: "This would delete the place that holds your data, so it was stopped.",
+            hint: "Nothing was deleted. Turn the deployment on again. If this keeps happening, install an update for it first.",
+          });
+        }
+        if (gone.length > 0) await exec(run, ["apply", "-input=false", "-no-color", "-json", file], failure, { onEvent, changesCloud: true });
+      } finally {
+        settleState(run);
+        await discard(run.folder);
+      }
+    },
+
+    async resources(folder) {
+      rescueState(folder);
+      const found: Record<string, SavedResource> = {};
+      for (const { module, mode, type, name, instances = [] } of stateOf(folder)) {
+        if (module || mode === "data") continue;
+        for (const { index_key: key, attributes } of instances) {
+          const id = String(attributes?.id ?? "");
+          // A database at AWS has an id that its API does not take.
+          const called = attributes?.identifier ?? attributes?.name;
+          found[`${type}.${name}${key === undefined ? "" : `[${JSON.stringify(key)}]`}`] = { id, name: typeof called === "string" && called ? called : id };
+        }
+      }
+      return found;
+    },
+
     async outputs(run) {
       await init(run, () => {});
       const found = JSON.parse(await exec(run, ["output", "-json", "-no-color"], "The deployment's details could not be read.")) as
@@ -498,6 +542,8 @@ export function createTerraform(opts: {
     plan: (run, onEvent) => within(run.folder, () => plain.plan(run, onEvent)),
     apply: (run, onEvent) => within(run.folder, () => plain.apply(run, onEvent)),
     destroy: (run, onEvent, beforeChange) => within(run.folder, () => plain.destroy(run, onEvent, beforeChange)),
+    destroyOnly: (run, addresses, onEvent) => within(run.folder, () => plain.destroyOnly(run, addresses, onEvent)),
+    resources: (folder) => within(folder, () => plain.resources(folder)),
     outputs: (run) => within(run.folder, () => plain.outputs(run)),
   };
 }
