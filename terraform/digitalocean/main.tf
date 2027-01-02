@@ -8,7 +8,7 @@ locals {
   # Everyone may connect, not only the ranges of a proxy in front of the site.
   web_open = contains(var.web_allowed_cidrs, "0.0.0.0/0")
 
-  services = [for db in digitalocean_database_cluster.this : {
+  services = concat([for db in digitalocean_database_cluster.this : {
     env = var.database.env
     values = {
       engine   = "postgres"
@@ -21,7 +21,7 @@ locals {
       sslmode  = "require"
       url      = "postgres://${urlencode(db.user)}:${urlencode(db.password)}@${db.private_host}:${db.port}/${db.database}"
     }
-  }]
+  }], [for s in module.data_server : { env = var.data_server.env, values = s.values }])
 }
 
 resource "digitalocean_reserved_ip" "this" {
@@ -47,13 +47,14 @@ module "bootstrap" {
   git_token      = var.git_token
   extra_env      = var.extra_env
   services       = local.services
+  wait_for       = one([for m in digitalocean_droplet.data_server : "${m.ipv4_address_private}:${module.data_server[0].port}"])
   data_device    = "/dev/disk/by-id/scsi-0DO_Volume_${digitalocean_volume.data.name}"
 }
 
 # --- Database (optional) ---------------------------------------------------
 
 resource "digitalocean_tag" "database" {
-  count = var.database == null ? 0 : 1
+  count = var.database == null && var.data_server == null ? 0 : 1
 
   name = "${var.name}-database"
 }
@@ -80,6 +81,89 @@ resource "digitalocean_database_firewall" "this" {
   }
 }
 
+# --- Data server (optional) ------------------------------------------------
+
+# Made up once and kept in the state. uuid() is random, and gives another one in every plan: those are ignored.
+resource "terraform_data" "data_password" {
+  count = var.data_server == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+module "data_server" {
+  source = "../modules/data-server"
+  count  = var.data_server == null ? 0 : 1
+
+  engine      = var.data_server.engine
+  password    = sensitive(terraform_data.data_password[0].output)
+  host        = digitalocean_droplet.data_server[0].ipv4_address_private
+  data_device = "/dev/disk/by-id/scsi-0DO_Volume_${digitalocean_volume.data_server[0].name}"
+}
+
+resource "digitalocean_volume" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name        = "${var.name}-db-data"
+  region      = var.region
+  size        = var.data_server.disk_gb
+  description = "${local.what} database"
+}
+
+resource "digitalocean_tag" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name = "${var.name}-data-server"
+}
+
+# By tag, so that it is there before the Droplet is. Nothing else gets in, also not over SSH.
+resource "digitalocean_firewall" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name = "${var.name}-db"
+  tags = [digitalocean_tag.data_server[0].name]
+
+  inbound_rule {
+    protocol    = "tcp"
+    port_range  = tostring(module.data_server[0].port)
+    source_tags = [digitalocean_tag.database[0].name]
+  }
+  outbound_rule {
+    protocol              = "tcp"
+    port_range            = "1-65535"
+    destination_addresses = ["0.0.0.0/0", "::/0"]
+  }
+  outbound_rule {
+    protocol              = "udp"
+    port_range            = "1-65535"
+    destination_addresses = ["0.0.0.0/0", "::/0"]
+  }
+}
+
+resource "digitalocean_droplet" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name        = "${var.name}-db"
+  region      = var.region
+  size        = var.data_server.size
+  image       = "ubuntu-24-04-x64"
+  ssh_keys    = var.ssh_key_fingerprints
+  volume_ids  = [digitalocean_volume.data_server[0].id]
+  tags        = [digitalocean_tag.data_server[0].name]
+  user_data   = module.data_server[0].script
+  resize_disk = false
+
+  # A newer script is for new servers. The database here keeps running, and updates itself.
+  lifecycle {
+    ignore_changes = [user_data, ssh_keys]
+  }
+
+  depends_on = [digitalocean_firewall.data_server]
+}
+
 # --- Server ----------------------------------------------------------------
 
 resource "digitalocean_droplet" "this" {
@@ -89,7 +173,7 @@ resource "digitalocean_droplet" "this" {
   image      = "ubuntu-24-04-x64"
   ssh_keys   = var.ssh_key_fingerprints
   volume_ids = [digitalocean_volume.data.id]
-  tags       = var.database == null ? null : [digitalocean_tag.database[0].name]
+  tags       = var.database == null && var.data_server == null ? null : digitalocean_tag.database[*].name
   # cloud-init runs user data once per Droplet, so a changed script means a new Droplet.
   user_data = module.bootstrap.script
 

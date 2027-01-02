@@ -32,6 +32,13 @@ describe("steps", () => {
     expect(sortErrors(fakeView(), { database: "a" })).toEqual({ step: null, unknown: ["a"] });
   });
 
+  it("keeps the size of a data server to what the region has, until it exists", () => {
+    const settings = { ...fakeView().settings, database: { kind: "machine" as const, engine: "postgres" as const, size: "gone", diskGb: 20 } };
+    expect(mergeSettings(fakeView({ settings }), {}, options).database).toMatchObject({ size: mergeSettings(fakeView(), {}, options).size, diskGb: 20 });
+    expect(mergeSettings(fakeView({ settings, hasResources: true }), {}, options).database).toEqual(settings.database);
+    expect(numberErrors("aws", { ...settings, database: { ...settings.database, diskGb: Number.NaN } })).toHaveProperty("databaseDisk");
+  });
+
   it("keeps the size of a database to what the region has, until it exists", () => {
     const settings = { ...fakeView().settings, database: { kind: "managed" as const, size: "gone" } };
     const offered = { ...options, databases: [zone("Small", "db-small")] };

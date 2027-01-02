@@ -8,7 +8,8 @@ import { OTHER_LABEL } from "./progress";
 const MACHINES: ReadonlySet<string> = new Set(["aws_instance", "google_compute_instance", "digitalocean_droplet"]);
 const FIREWALLS: ReadonlySet<string> = new Set(["aws_security_group", "google_compute_firewall", "digitalocean_firewall"]);
 
-export const isMachine = (c: PlannedChange): boolean => MACHINES.has(c.type);
+/** The product's own server. Changes to its data server don't stop the site for good or give it another key. */
+export const isMachine = (c: PlannedChange): boolean => MACHINES.has(c.type) && !/\.data_server\b/.test(c.address);
 export const isFirewallOnly = (c: PlannedChange): boolean => FIREWALLS.has(c.type) && c.action !== "replace";
 
 /** Edits to a deployment that has resources. They reach the record only when their plan is applied. */

@@ -118,6 +118,12 @@ variable "services" {
   sensitive = true
 }
 
+variable "wait_for" {
+  description = "The host and port of a database that has to answer before the product starts, such as 10.0.0.5:5432. Null waits for nothing."
+  type        = string
+  default     = null
+}
+
 variable "product" {
   description = "Another product to install instead of DraftMesh, from var.build_from_git: its id, the compose file in that repository, a second one that changes it (may be left out), the service and port Caddy passes requests to, a script to run before building (may be empty) and the secrets to generate on the server. docs/products.md describes the format the Deployer reads it from."
   type = object({

@@ -1602,6 +1602,23 @@ describe("another product", () => {
     expect(called(api, "saveSettings").at(-1)?.[1]).toMatchObject({ database: { kind: "managed", size: "db.t4g.small" }, storage: { kind: "managed" } });
   });
 
+  it("puts the database on a server of its own", async () => {
+    const api = await openView(library());
+    await heading("Review your choices");
+    await press("Edit database");
+    await heading("Choose where the database and the files are");
+    await user.click(screen.getByRole("radio", { name: "On a data server of its own" }));
+    await user.selectOptions(screen.getByLabelText("Kind of database"), "MySQL");
+    await user.clear(screen.getByLabelText(/^Disk for the database/));
+    await user.type(screen.getByLabelText(/^Disk for the database/), "50");
+    expect(wording()).not.toMatch(BANNED);
+    await press("Save");
+    await heading("Review your choices");
+    const { database } = called(api, "saveSettings").at(-1)![1] as SettingsInput;
+    expect(database).toEqual({ kind: "machine", engine: "mysql", size: expect.stringMatching(/.+/), diskGb: 50 });
+    expect(wording()).toContain("MySQL on a server of its own");
+  });
+
   it("connects to a database and a storage that the user has", async () => {
     const api = await openView(library({ target: "server", accountLabel: "ada@203.0.113.9" }));
     await heading("Review your choices");

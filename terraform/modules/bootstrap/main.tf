@@ -127,10 +127,15 @@ locals {
   })
 
   # The data disk and Docker are set up by the same lines as DraftMesh's.
-  product_bootstrap = join("\n", [
-    split("\n# 3. ", file("${path.module}/files/bootstrap.sh"))[0],
-    file("${path.module}/files/install-product.sh"),
-  ])
+  product_bootstrap = join("\n", concat(
+    [split("\n# 3. ", file("${path.module}/files/bootstrap.sh"))[0]],
+    var.wait_for == null ? [] : [
+      "log \"waiting for the database at ${var.wait_for}\"",
+      "for _ in $(seq 1 180); do ! timeout 3 bash -c '</dev/tcp/${replace(var.wait_for, ":", "/")}' 2>/dev/null || break; sleep 5; done",
+      "timeout 3 bash -c '</dev/tcp/${replace(var.wait_for, ":", "/")}' 2>/dev/null || die \"the data server did not answer\"",
+    ],
+    [file("${path.module}/files/install-product.sh")],
+  ))
 
   product_files = local.product == null ? [] : [
     { name = "docker-compose.yml", mode = "0644", content = local.product_compose },

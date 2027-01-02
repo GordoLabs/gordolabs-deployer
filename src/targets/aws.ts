@@ -10,7 +10,7 @@ import type { Choice } from "../shared/contract";
 import { DeployError, type StoredCredentials, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, mustCheckRecord, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
+  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, machinesOf, mustCheckRecord, noSuitableRegion, recordTaken, sshAt, unnamedAccount, unreachable,
   zoneMismatch,
 } from "./common";
 import { projectError, validateCloud } from "./validate";
@@ -235,7 +235,7 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
 
     async prepare({ credentials, record }) {
       const c = credentialsFor(credentials, "aws");
-      const { region, size, dnsZone, domain } = record.settings;
+      const { region, dnsZone, domain } = record.settings;
       await run(c, async () => {
         const ec2 = clients.ec2(c, region);
         // The configuration puts the machine in the first available zone by name; not every zone has every type.
@@ -243,14 +243,16 @@ export function awsTarget(clients: AwsClients = realClients): TargetAdapter {
           new DescribeAvailabilityZonesCommand({ Filters: [{ Name: "state", Values: ["available"] }] }),
         );
         const zone = (AvailabilityZones ?? []).flatMap((z) => z.ZoneName ?? []).sort()[0];
-        const offered = zone && (await ec2.send(
-          new DescribeInstanceTypeOfferingsCommand({
-            LocationType: "availability-zone",
-            Filters: [{ Name: "instance-type", Values: [size as _InstanceType] }, { Name: "location", Values: [zone] }],
-          }),
-        ));
-        if (!offered || !offered.InstanceTypeOfferings?.length) {
-          throw fail(`AWS does not offer the size ${size} in ${REGION_NAMES[region] ?? region}.`, "Choose another size or another region in the settings.");
+        for (const size of new Set(machinesOf(record).map((m) => m.size))) {
+          const offered = zone && (await ec2.send(
+            new DescribeInstanceTypeOfferingsCommand({
+              LocationType: "availability-zone",
+              Filters: [{ Name: "instance-type", Values: [size as _InstanceType] }, { Name: "location", Values: [zone] }],
+            }),
+          ));
+          if (!offered || !offered.InstanceTypeOfferings?.length) {
+            throw fail(`AWS does not offer the size ${size} in ${REGION_NAMES[region] ?? region}.`, "Choose another size or another region in the settings.");
+          }
         }
         if (dnsZone) await checkZone(c, dnsZone, domain, mustCheckRecord(record));
       });

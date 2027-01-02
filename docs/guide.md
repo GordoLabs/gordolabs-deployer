@@ -109,6 +109,7 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 | | Database | Files |
 |---|---|---|
 | **On the server** | The product's own, on the data disk | On the data disk |
+| **On a data server of its own, at any of the clouds** | PostgreSQL, MySQL or MongoDB, as far as the product knows it, on a second server | Not offered |
 | **Made by the app, at DigitalOcean** | DigitalOcean Managed PostgreSQL | Not offered |
 | **Made by the app, at AWS** | Amazon RDS for PostgreSQL | A private Amazon S3 bucket |
 | **Your own, wherever the server is** | PostgreSQL, MySQL or MongoDB, as far as the product knows it | Anything with the S3 interface, such as Amazon S3, DigitalOcean Spaces or Garage |
@@ -116,6 +117,9 @@ use a database, or storage for files, that is somewhere else. Setup then has a *
 - **Choose before you deploy.** The app does not move data, so the place can't be changed afterwards. To move, set up a new deployment and
   bring the data over the way the product offers. Passwords, sizes and the address of a database of your own can change later.
 - **What the app makes costs extra** every month. The price in the plan is for the server only.
+- **A data server is yours to run.** It is a second server that holds the database of this one product. You choose its size and disk. Security
+  updates of the database install themselves in the night to Sunday, which stops it for a few seconds. Back up its disk as well as the one of the
+  product: the app makes no backups. The app can change its size later, but not its disk or the kind of database.
 - **Only the server gets in.** The database takes connections from the server alone, over the private network, and the key for the bucket opens
   nothing else. The app makes up the passwords. They are in its records and on the server.
 - **Backups.** DigitalOcean and Amazon RDS back their databases up every day and keep that for 7 days. Nobody makes copies of a bucket. The

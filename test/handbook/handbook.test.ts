@@ -74,7 +74,7 @@ describe("the documentation", () => {
   });
 
   it("says which data is not on the server, and that its backup is another one", () => {
-    const library = (target: "aws" | "digitalocean", over: Parameters<typeof input>[0]) =>
+    const library = (target: "aws" | "digitalocean" | "gcp", over: Parameters<typeof input>[0]) =>
       all(write([record({ id: "library", product: "library", definition: LIBRARY, target, settings: input({ name: "library", region: "eu-west-1", ...over }) })]));
     const here = library("aws", {});
     expect(here).toContain("| **Database** | On this server |");
@@ -85,6 +85,11 @@ describe("the documentation", () => {
     expect(made).toContain("**Not here:** the database and the files");
     expect(made).not.toContain("Everything worth a backup");
     expect(library("digitalocean", { database: { kind: "managed", size: "db-s-1vcpu-1gb" } })).toContain("https://cloud.digitalocean.com/databases");
+    for (const target of ["digitalocean", "aws", "gcp"] as const) {
+      const beside = library(target, { database: { kind: "machine", engine: "mysql", size: "s", diskGb: 30 } });
+      expect(beside).toMatch(/MySQL on a server of its own, `[\w-]+-db`, size `s`, with a data disk of 30 GB/);
+      expect(beside).toMatch(/is on the disk `[\w-]+-db-data`, and the Deployer makes no backups of it/);
+    }
     const own = library("digitalocean", { database: { kind: "own", engine: "mysql", host: "db.example.com", port: 3306, name: "library", username: "app", tls: true } });
     expect(own).toContain("MySQL at `db.example.com:3306`, database `library`, user `app`, with TLS");
     expect(all(write([DOCS]))).not.toContain("| **Database** |");
@@ -147,8 +152,8 @@ describe("the documentation", () => {
     const main = (target: string) => readFileSync(new URL(`../../terraform/${target}/main.tf`, import.meta.url), "utf8");
     for (const target of ["digitalocean", "aws", "gcp"] as const) {
       const file = main(target);
-      const names = PLACES[target].parts(record({ target, settings: input({ name: "NAME" }), webLimit: ["104.16.0.0/13"] })).map((part) => part.name).join(" ");
-      for (const suffix of ["-data", ...(target === "gcp" ? ["-web", "-deny-web", "-ssh", "-deny-ssh"] : [])]) {
+      const names = PLACES[target].parts(record({ target, settings: input({ name: "NAME", database: { kind: "machine", engine: "postgres", size: "s", diskGb: 20 } }), webLimit: ["104.16.0.0/13"] })).map((part) => part.name).join(" ");
+      for (const suffix of ["-data", "-db", "-db-data", ...(target === "gcp" ? ["-db-deny", "-web", "-deny-web", "-ssh", "-deny-ssh"] : [])]) {
         expect(file).toContain(`"\${var.name}${suffix}"`);
         expect(names).toContain(`NAME${suffix}`);
       }

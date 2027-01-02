@@ -96,6 +96,109 @@ resource "google_compute_firewall" "deny_ssh" {
   }
 }
 
+# --- Data server (optional) ------------------------------------------------
+
+# Made up once and kept in the state. uuid() is random, and gives another one in every plan: those are ignored.
+resource "terraform_data" "data_password" {
+  count = var.data_server == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+module "data_server" {
+  source = "../modules/data-server"
+  count  = var.data_server == null ? 0 : 1
+
+  engine      = var.data_server.engine
+  password    = sensitive(terraform_data.data_password[0].output)
+  host        = google_compute_instance.data_server[0].network_interface[0].network_ip
+  data_device = "/dev/disk/by-id/google-deployer-data"
+}
+
+resource "google_compute_disk" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name = "${var.name}-db-data"
+  type = "pd-balanced"
+  size = var.data_server.disk_gb
+}
+
+resource "google_compute_firewall" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name        = "${var.name}-db"
+  network     = var.network
+  description = "${local.what}: the database, from the product's server"
+  source_tags = [var.name]
+  target_tags = ["${var.name}-db"]
+  priority    = 900
+
+  allow {
+    protocol = "tcp"
+    ports    = [tostring(module.data_server[0].port)]
+  }
+}
+
+# Google's "default" network lets in SSH from everywhere, and everything from its other VMs.
+resource "google_compute_firewall" "deny_data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name          = "${var.name}-db-deny"
+  network       = var.network
+  description   = "${local.what}: nothing else reaches the database, whatever the network's other rules allow"
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["${var.name}-db"]
+  priority      = 1000
+
+  deny {
+    protocol = "all"
+  }
+}
+
+resource "google_compute_instance" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name                      = "${var.name}-db"
+  machine_type              = var.data_server.size
+  allow_stopping_for_update = true
+  tags                      = ["${var.name}-db"]
+
+  boot_disk {
+    initialize_params {
+      image = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
+      size  = 20
+    }
+  }
+
+  attached_disk {
+    source      = google_compute_disk.data_server[0].id
+    device_name = "deployer-data"
+  }
+
+  # The address on the internet is for downloads: the firewall lets nothing in from there.
+  network_interface {
+    network = var.network
+    access_config {}
+  }
+
+  metadata_startup_script = module.data_server[0].script
+
+  shielded_instance_config {
+    enable_secure_boot = true
+  }
+
+  # A newer script is for new servers. The database here keeps running, and updates itself.
+  lifecycle {
+    ignore_changes = [metadata_startup_script]
+  }
+
+  depends_on = [google_compute_firewall.data_server, google_compute_firewall.deny_data_server]
+}
+
 module "bootstrap" {
   source = "../modules/bootstrap"
 
@@ -107,6 +210,8 @@ module "bootstrap" {
   product        = var.product
   git_token      = var.git_token
   extra_env      = var.extra_env
+  services       = [for s in module.data_server : { env = var.data_server.env, values = s.values }]
+  wait_for       = one([for m in google_compute_instance.data_server : "${m.network_interface[0].network_ip}:${module.data_server[0].port}"])
   data_device    = "/dev/disk/by-id/google-draftmesh-data"
 }
 

@@ -101,6 +101,14 @@ describe("options", () => {
   });
 });
 
+describe("a data server", () => {
+  it("does not take over a server that has its name", async () => {
+    const ctx = context("digitalocean", credentials, { settings: settings({ database: { kind: "machine", engine: "postgres", size: "s-2vcpu-4gb", diskGb: 20 } }) });
+    const fetchFn = fakeFetch({ "GET /v2/firewalls": { body: {} }, "GET /v2/volumes": { body: {} }, "GET /v2/droplets": { body: { droplets: [{ id: 7, name: "draftmesh-db" }] } } });
+    expect((await failure(adapter(fetchFn).prepare(ctx), [TOKEN])).user.title).toContain('a server named "draftmesh-db"');
+  });
+});
+
 describe("a managed database", () => {
   const offer = { body: { options: { pg: { regions: ["nyc3"], layouts: [{ num_nodes: 1, sizes: ["db-s-1vcpu-1gb", "db-s-2vcpu-4gb", "db-other"] }, { num_nodes: 2, sizes: ["db-s-1vcpu-2gb"] }] } } } };
   const ctx = (over = {}, size = "db-s-1vcpu-1gb") => context("digitalocean", credentials, { ...over, settings: settings({ database: { kind: "managed", size } }) });
@@ -179,6 +187,18 @@ describe("projects", () => {
     });
     await adapter(fetchFn).placeInProject!(ctx);
     expect(sent(fetchFn)[0]![1].resources).toEqual([...URNS.slice(0, 2), "do:dbaas:db1", URNS[2]]);
+  });
+
+  it("moves a data server and its disk as well", async () => {
+    const ctx = context("digitalocean", credentials, { ...deployed(), settings: settings({ project: { id: "p1", name: "Docs" }, database: { kind: "machine", engine: "postgres", size: "s-2vcpu-4gb", diskGb: 20 } }) });
+    const at = { region: { slug: "nyc3" } };
+    const fetchFn = fakeFetch({
+      ...own,
+      "GET /v2/droplets": { body: { droplets: [{ id: 7, name: "draftmesh-db", ...at }] } }, "GET /v2/volumes": { body: { volumes: [{ id: "v7", name: "draftmesh-db-data", ...at }] } },
+      "POST /v2/projects/p1/resources": { body: { resources: [] } },
+    });
+    await adapter(fetchFn).placeInProject!(ctx);
+    expect(sent(fetchFn)[0]![1].resources).toEqual(expect.arrayContaining(["do:droplet:7", "do:volume:v7"]));
   });
 
   it("reports parts that DigitalOcean did not move", async () => {

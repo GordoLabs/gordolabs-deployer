@@ -3,7 +3,7 @@ import type { Choice, DeploymentSettings, ProjectSettings, UserError } from "../
 import { DeployError, type DeploymentRecord, type TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken,
+  ADDRESS_RECORDS, MIN_MEMORY_MB, cloudVars, credentialsFor, fail, isFresh, machinesOf, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken,
   requestJson, sshAt, unnamedAccount, type Reply,
 } from "./common";
 import { projectError, validateCloud, zoneNameError } from "./validate";
@@ -122,17 +122,19 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
   const offerOf = async ({ ok }: Api): Promise<DatabaseOffer> => (await ok("/databases/options"))?.options?.pg ?? {};
 
   /** The server, its disk and its database, by the names projects know them by. */
-  async function resourcesOf({ all }: Api, { settings }: DeploymentRecord): Promise<string[]> {
-    const { name, region, database } = settings;
+  async function resourcesOf({ all }: Api, record: DeploymentRecord): Promise<string[]> {
+    const { settings } = record;
+    const { region, database } = settings;
     const q = encodeURIComponent;
+    const names = machinesOf(record).map((m) => m.name);
     const [droplets, volumes, clusters] = await Promise.all([
-      all<Droplet>(`/droplets?name=${q(name)}`, "droplets"),
-      all<Volume>(`/volumes?name=${q(`${name}-data`)}&region=${q(region)}`, "volumes"),
+      Promise.all(names.map((name) => all<Droplet>(`/droplets?name=${q(name)}`, "droplets"))).then((found) => found.flat()),
+      Promise.all(names.map((name) => all<Volume>(`/volumes?name=${q(`${name}-data`)}&region=${q(region)}`, "volumes"))).then((found) => found.flat()),
       database?.kind === "managed" ? all<Cluster>("/databases", "databases") : [],
     ]);
     return [
-      ...droplets.filter((d) => d.name === name && d.region?.slug === region).map((d) => `do:droplet:${d.id}`),
-      ...volumes.filter((v) => v.name === `${name}-data` && v.region?.slug === region).map((v) => `do:volume:${v.id}`),
+      ...droplets.filter((d) => names.includes(d.name) && d.region?.slug === region).map((d) => `do:droplet:${d.id}`),
+      ...volumes.filter((v) => names.includes(v.name.replace(/-data$/, "")) && v.region?.slug === region).map((v) => `do:volume:${v.id}`),
       ...clusters.filter((c) => c.name === clusterOf(settings)).map((c) => `do:dbaas:${c.id}`),
     ];
   }
@@ -214,18 +216,20 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     async prepare({ credentials, record, keyPair }) {
       const client = api(credentials);
       const { all, call, ok, error } = client;
-      const { name, region, size, dnsZone, domain, database } = record.settings;
+      const { region, dnsZone, domain, database } = record.settings;
       const q = encodeURIComponent;
       if (isFresh(record)) {
         const named = (items: { name: string }[], wanted: string) => items.some((i) => i.name === wanted);
-        const [droplets, volumes, firewalls] = await Promise.all([
-          all<{ name: string }>(`/droplets?name=${q(name)}`, "droplets"),
-          all<{ name: string }>(`/volumes?name=${q(`${name}-data`)}&region=${q(region)}`, "volumes"),
-          all<{ name: string }>("/firewalls", "firewalls"),
-        ]);
-        if (named(droplets, name)) throw nameTaken(VENDOR, "server", name);
-        if (named(volumes, `${name}-data`)) throw nameTaken(VENDOR, "disk", `${name}-data`);
-        if (named(firewalls, name)) throw nameTaken(VENDOR, "firewall", name);
+        const firewalls = await all<{ name: string }>("/firewalls", "firewalls");
+        for (const { name } of machinesOf(record)) {
+          const [droplets, volumes] = await Promise.all([
+            all<{ name: string }>(`/droplets?name=${q(name)}`, "droplets"),
+            all<{ name: string }>(`/volumes?name=${q(`${name}-data`)}&region=${q(region)}`, "volumes"),
+          ]);
+          if (named(droplets, name)) throw nameTaken(VENDOR, "server", name);
+          if (named(volumes, `${name}-data`)) throw nameTaken(VENDOR, "disk", `${name}-data`);
+          if (named(firewalls, name)) throw nameTaken(VENDOR, "firewall", name);
+        }
       }
       if (!record.applied && database?.kind === "managed") {
         if (!databasesIn(await offerOf(client), region).some((s) => s.value === database.size)) {
@@ -240,7 +244,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
         const records = await all<{ type: string }>(`/domains/${q(dnsZone)}/records?name=${q(domain)}`, "domain_records");
         if (records.some((r) => ADDRESS_RECORDS.includes(r.type))) throw recordTaken(domain);
       }
-      if (record.hasResources) {
+      for (const { name, size } of record.hasResources ? machinesOf(record) : []) {
         // DigitalOcean refuses a size with a smaller disk only after the server has been turned off.
         const droplets = await all<Droplet>(`/droplets?name=${q(name)}`, "droplets");
         const current = droplets.find((d) => d.name === name && d.region?.slug === region);
@@ -252,7 +256,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
               .filter((s) => usable(s) && s.regions.includes(region) && s.disk >= current.disk)
               .sort(byPrice).slice(0, 5).map((s) => s.slug);
             throw fail(
-              `The server cannot be changed to the size ${size}.`,
+              `The server ${name} cannot be changed to the size ${size}.`,
               `Its system disk has ${current.disk} GB, this size has only ${wanted.disk} GB, and DigitalOcean cannot make a disk smaller. ` +
                 (fitting.length > 0 ? `Choose a size that fits, such as ${fitting.join(", ")}.` : "Keep the size the server has."),
             );
@@ -330,6 +334,7 @@ export function digitalOceanTarget(fetchFn: typeof fetch): TargetAdapter {
     resourceLabels: {
       digitalocean_droplet: "Server",
       digitalocean_volume: "Documents disk",
+      terraform_data: "Password of the database",
       digitalocean_reserved_ip: "Fixed address",
       digitalocean_reserved_ip_assignment: "Fixed address connection",
       digitalocean_firewall: "Firewall",

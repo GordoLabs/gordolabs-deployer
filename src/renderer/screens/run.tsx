@@ -579,7 +579,8 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
 export function DeleteDialog({ api, runner, view, onClose }: Props & { onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const { domain, dnsZone, database, storage } = view.settings;
-  const made = [database?.kind === "managed" && "database", storage?.kind === "managed" && "files"].filter(Boolean).join(" and the ");
+  const made = [database?.kind === "managed" && "database", database?.kind === "machine" && "data server", storage?.kind === "managed" && "files"].filter(Boolean).join(" and the ");
+  const kept = database?.kind === "managed" || database?.kind === "machine";
   const own = [database?.kind === "own" && "database", storage?.kind === "own" && "files"].filter(Boolean).join(" and the ");
   const matches = typed === domain && domain !== "";
   const destroy = async () => {
@@ -598,7 +599,7 @@ export function DeleteDialog({ api, runner, view, onClose }: Props & { onClose: 
         )}
         {made && <p>The app also deletes the <b>{made}</b> that it made in your account, with everything in {storage?.kind === "managed" ? "them" : "it"}.</p>}
         {own && <p>The {own} at the place of your own stay{storage?.kind === "own" ? "" : "s"} there, and the app does not touch {storage?.kind === "own" ? "them" : "it"}.</p>}
-        {view.target === "aws" && <p>AWS keeps one last snapshot of the data disk{database?.kind === "managed" && " and of the database"} in your account, and charges for {database?.kind === "managed" ? "them until you delete them" : "it until you delete it"} there.</p>}
+        {view.target === "aws" && <p>AWS keeps one last snapshot of the data disk{kept && " and of the database"} in your account, and charges for {kept ? "them until you delete them" : "it until you delete it"} there.</p>}
         {view.ownsDnsRecord && <p>The app also deletes the address record it made for {liveDomain(view)}.</p>}
         {!dnsZone && !view.ownsDnsRecord && <p>Afterwards, remove the address record for {liveDomain(view)} where you manage the domain.</p>}
         {runner.error && <ErrorPanel error={runner.error} />}

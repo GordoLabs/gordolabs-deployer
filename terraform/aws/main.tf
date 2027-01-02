@@ -54,6 +54,7 @@ locals {
         pathStyle       = "false"
       }
     }],
+    [for s in module.data_server : { env = var.data_server.env, values = s.values }],
   )
   db_password = one([for p in terraform_data.database_password : sensitive(p.output)])
 }
@@ -243,6 +244,106 @@ resource "aws_db_instance" "this" {
   final_snapshot_identifier = "${local.db_name}-final-${nonsensitive(substr(sha256(local.db_password), 0, 8))}"
 }
 
+# --- Data server (optional) ------------------------------------------------
+
+# Made up once and kept in the state. uuid() is random, and gives another one in every plan: those are ignored.
+resource "terraform_data" "data_password" {
+  count = var.data_server == null ? 0 : 1
+
+  input = replace("${uuid()}${uuid()}", "-", "")
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+module "data_server" {
+  source = "../modules/data-server"
+  count  = var.data_server == null ? 0 : 1
+
+  engine      = var.data_server.engine
+  password    = sensitive(terraform_data.data_password[0].output)
+  host        = aws_instance.data_server[0].private_ip
+  data_device = "/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(aws_ebs_volume.data_server[0].id, "-", "")}"
+}
+
+resource "aws_security_group" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  name_prefix = "${var.name}-db-"
+  description = "The database, from the server of the product only"
+  vpc_id      = aws_vpc.this.id
+  tags        = { Name = "${var.name}-db" }
+
+  ingress {
+    description     = "Database"
+    from_port       = module.data_server[0].port
+    to_port         = module.data_server[0].port
+    protocol        = "tcp"
+    security_groups = [aws_security_group.this.id]
+  }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_ebs_volume" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  availability_zone = local.az
+  size              = var.data_server.disk_gb
+  type              = "gp3"
+  encrypted         = true
+  # `terraform destroy` leaves a snapshot of the database behind.
+  final_snapshot = true
+  tags           = { Name = "${var.name}-db-data" }
+}
+
+# The address on the internet is for downloads: the security group lets nothing in from there.
+resource "aws_instance" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type          = var.data_server.size
+  subnet_id              = aws_subnet.public.id
+  vpc_security_group_ids = [aws_security_group.data_server[0].id]
+  tags                   = { Name = "${var.name}-db" }
+  user_data              = module.data_server[0].script
+
+  metadata_options {
+    http_tokens = "required"
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = 20
+    encrypted   = true
+  }
+
+  # A newer script or Ubuntu image is for new servers. The database here keeps running, and updates itself.
+  lifecycle {
+    ignore_changes = [ami, user_data]
+  }
+
+  depends_on = [aws_route_table_association.public]
+}
+
+resource "aws_volume_attachment" "data_server" {
+  count = var.data_server == null ? 0 : 1
+
+  device_name                    = "/dev/sdf"
+  volume_id                      = aws_ebs_volume.data_server[0].id
+  instance_id                    = aws_instance.data_server[0].id
+  stop_instance_before_detaching = true
+}
+
 # --- Files (optional) ------------------------------------------------------
 
 resource "aws_s3_bucket" "files" {
@@ -319,6 +420,7 @@ module "bootstrap" {
   git_token      = var.git_token
   extra_env      = var.extra_env
   services       = local.services
+  wait_for       = one([for m in aws_instance.data_server : "${m.private_ip}:${module.data_server[0].port}"])
   # A Nitro instance shows an EBS volume as an NVMe disk named after the volume id.
   data_device = "/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(aws_ebs_volume.data.id, "-", "")}"
 }
