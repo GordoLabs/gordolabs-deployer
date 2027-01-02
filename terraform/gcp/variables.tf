@@ -47,6 +47,17 @@ variable "product" {
   default = null
 }
 
+variable "data_server" {
+  description = "A second server to make for the product's database, which only the product's server reaches: postgres, mysql or mongodb, the size of the machine and of its data disk in GB, and the product's settings for it, with placeholders such as {host}. Null makes none."
+  type = object({
+    engine  = string
+    size    = string
+    disk_gb = number
+    env     = map(string)
+  })
+  default = null
+}
+
 variable "git_token" {
   description = "With build_from_git: an access token that may read a private repository. It is stored on the server, readable by root only."
   type        = string

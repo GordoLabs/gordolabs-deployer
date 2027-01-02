@@ -12,7 +12,7 @@ import { LIBRARY } from "../../src/renderer/fake-api";
 import { ENGINES, databaseValues, storageValues } from "../../src/shared/data-services";
 import { COMMIT, context, fakeFetch, settings } from "./helpers";
 
-const terraform = (target: TargetId, file: string) =>
+const terraform = (target: TargetId | "modules/data-server", file: string) =>
   readFileSync(fileURLToPath(new URL(`../../terraform/${target}/${file}`, import.meta.url)), "utf8");
 
 const credentials: Record<TargetId, StoredCredentials> = {
@@ -93,6 +93,18 @@ describe.each(TARGET_IDS)("%s", (target) => {
     expect(made).toEqual(expected.map((values) => Object.keys(values).sort()));
     if (declared.has("database")) expect(data({ database: { kind: "managed", size: "s" } }).database).toEqual({ version: "17", size: "s", env: LIBRARY.database!.env });
     if (declared.has("storage")) expect(data({ storage: { kind: "managed" } }).storage).toEqual({ env: LIBRARY.storage!.env });
+  });
+
+  it.skipIf(target === "server")("asks for a data server through a declared variable, with the same values for the product", () => {
+    const vars = data({ database: { kind: "machine", engine: "mysql", size: "s", diskGb: 30 } });
+    expect(vars.data_server).toEqual({ engine: "mysql", size: "s", disk_gb: 30, env: LIBRARY.database!.env });
+    expect(vars.product).toMatchObject({ overlay: "compose.database.yaml" });
+    expect(Array.from(declared.get("data_server")!.matchAll(/^ {4}(\w+) +=/gm), ([, name]) => name)).toEqual(Object.keys(vars.data_server as object));
+    const values = /values"[\s\S]*?value = \{\n([\s\S]*?)\n {2}\}/.exec(terraform("modules/data-server", "outputs.tf"))![1]!;
+    expect(Array.from(values.matchAll(/^ +(\w+) +=/gm), ([, name]) => name).sort())
+      .toEqual(Object.keys(databaseValues({ kind: "own", engine: "mysql", host: "h", port: 1, name: "n", username: "u", tls: true }, "p")).sort());
+    // The disk with the database on it is one that a plan may not delete.
+    expect(readFileSync(fileURLToPath(new URL("../../src/engine/terraform.ts", import.meta.url)), "utf8")).toContain(`"${/resource "(\w+(?:volume|disk))" "data_server"/.exec(terraform(target, "main.tf"))![1]}.data_server[0]"`);
   });
 
   it("names every kind of resource it creates", () => {

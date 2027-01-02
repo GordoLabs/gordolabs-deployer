@@ -244,6 +244,9 @@ export function mergeSettings(
   if (database?.kind === "managed" && !view.hasResources && options.databases[0] && !options.databases.some((c) => c.value === database.size)) {
     merged.database = { ...database, size: options.databases[0].value };
   }
+  if (database?.kind === "machine" && !sizes.some((c) => c.value === database.size) && !view.hasResources) {
+    merged.database = { ...database, size: pick("", sizes, defaults.size) };
+  }
   return merged;
 }
 
@@ -252,6 +255,7 @@ export function numberErrors(target: TargetId, { diskGb, email, database }: Sett
   return {
     ...(target === "server" || (Number.isInteger(diskGb) && diskGb >= 10 && diskGb <= 1000) ? {} : { diskGb: "Enter a whole number of GB from 10 to 1000." }),
     ...(email?.kind === "smtp" && !Number.isInteger(email.port) ? { emailPort: "Enter a port from 1 to 65535." } : {}),
+    ...(database?.kind === "machine" && !(Number.isInteger(database.diskGb) && database.diskGb >= 10 && database.diskGb <= 1000) ? { databaseDisk: "Enter a whole number of GB from 10 to 1000." } : {}),
     ...(database?.kind === "own" && !Number.isInteger(database.port) ? { databasePort: "Enter a port from 1 to 65535." } : {}),
   };
 }

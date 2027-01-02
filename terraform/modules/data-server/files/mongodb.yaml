@@ -1,0 +1,26 @@
+name: deployer-data
+services:
+  db:
+    image: mongo:8.0
+    network_mode: host
+    restart: unless-stopped
+    command: ["mongod", "--auth", "--bind_ip_all"]
+    environment:
+      MONGO_INITDB_DATABASE: app
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - ${DRAFTMESH_DATA_DIR:?}/db:/data/db
+    configs:
+      # In the database itself and not in `admin`, so that the usual address of a database is enough to sign in.
+      - source: user
+        target: /docker-entrypoint-initdb.d/user.js
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://app:$$MONGO_INITDB_ROOT_PASSWORD@127.0.0.1/app\" --eval 'db.runCommand({ ping: 1 }).ok' | grep -q 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+configs:
+  user:
+    content: |
+      db.getSiblingDB("app").createUser({ user: "app", pwd: process.env.MONGO_INITDB_ROOT_PASSWORD, roles: [{ role: "dbOwner", db: "app" }] });

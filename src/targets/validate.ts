@@ -112,8 +112,16 @@ const wordError = (value: string, missing: string): string | null =>
 const isLocal = (host: string): boolean => /^(localhost|127(\.\d+){3}|0\.0\.0\.0)$/i.test(host);
 const LOCAL = "This leads to the product itself. Enter a name or an address that the server reaches the other one at.";
 
+const diskError = (gb: number): string | null => (Number.isInteger(gb) && gb >= 10 && gb <= 1000 ? null : "Enter a whole number of GB from 10 to 1000.");
+
 function databaseErrors(database: DatabaseSettings, password: string | undefined): Record<string, string | null> {
   if (database.kind === "managed") return { databaseSize: SLUG.test(database.size) ? null : "Choose a size for the database." };
+  if (database.kind === "machine") {
+    return {
+      databaseSize: SLUG.test(database.size) ? null : "Choose a size for the data server.",
+      databaseDisk: diskError(database.diskGb),
+    };
+  }
   const { host, port, name, username } = database;
   return {
     databaseHost: !HOST.test(host) || host.length > 253 ? "Enter only the server's name or address, such as db.example.com or 10.0.0.5." : isLocal(host) ? LOCAL : null,
@@ -196,7 +204,7 @@ export function validateCloud(s: SettingsInput): FieldErrors {
     region: SLUG.test(s.region) ? null : "Choose a region.",
     size: SLUG.test(s.size) ? null : "Choose a size.",
     diskGb:
-      Number.isInteger(s.diskGb) && s.diskGb >= 10 && s.diskGb <= 1000 ? null : "Enter a whole number of GB from 10 to 1000.",
+      diskError(s.diskGb),
   });
 }
 

@@ -1,0 +1,20 @@
+name: deployer-data
+services:
+  db:
+    image: postgres:17-alpine
+    network_mode: host
+    restart: unless-stopped
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/cert.pem", "-c", "ssl_key_file=/tls/key.pem"]
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - ${DRAFTMESH_DATA_DIR:?}/db:/var/lib/postgresql/data
+      - ${DRAFTMESH_DATA_DIR:?}/tls:/tls:ro
+    healthcheck:
+      # Over TCP: during the first start the image runs a server that has only a socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
+      interval: 3s
+      timeout: 3s
+      retries: 100

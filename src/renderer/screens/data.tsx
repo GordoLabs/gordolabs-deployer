@@ -2,14 +2,15 @@
 import { useState } from "react";
 import { answerField, DATABASE_PASSWORD, STORAGE_SECRET } from "../../shared/contract";
 import type { DatabaseEngine, DatabaseSettings, DeploymentView, StorageSettings } from "../../shared/contract";
-import { databaseAccount, ENGINES, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../../shared/data-services";
-import { TARGETS, whatOf } from "../steps";
+import { DATA_SERVER_DISK_GB, databaseAccount, ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../../shared/data-services";
+import { TARGETS, usableSizes, usd, whatOf } from "../steps";
 import { Checkbox, Help, LinkButton, Page, Panel, RadioCards, SelectField, TextField } from "../ui";
 import type { SettingsProps } from "./settings";
 
 type OwnDatabase = Extract<DatabaseSettings, { kind: "own" }>;
 type OwnStorage = Extract<StorageSettings, { kind: "own" }>;
-type Place = "here" | "managed" | "own";
+type Machine = Extract<DatabaseSettings, { kind: "machine" }>;
+type Place = "here" | "machine" | "managed" | "own";
 
 const trimDatabase = (database: DatabaseSettings | null): DatabaseSettings | null =>
   database?.kind === "own" ? { ...database, host: database.host.trim(), name: database.name.trim(), username: database.username.trim() } : database;
@@ -41,6 +42,16 @@ function DatabaseChoice(props: SettingsProps) {
     database?.kind === "own" ? database : saved?.kind === "own" ? saved
       : { kind: "own", engine: engines[0]!, host: "", port: ENGINES[engines[0]!].port, name: "", username: "", tls: true },
   );
+  const machineSizes = usableSizes(options.value?.sizes ?? [], { kind: "release" }, 2);
+  const [machine, setMachine] = useState<Machine>(
+    database?.kind === "machine" ? database : saved?.kind === "machine" ? saved
+      : { kind: "machine", engine: engines[0]!, size: options.value?.defaults.size ?? "", diskGb: DATA_SERVER_DISK_GB },
+  );
+  const changeMachine = (part: Partial<Machine>) => {
+    const next = { ...machine, ...part };
+    setMachine(next);
+    edit({ database: next });
+  };
   const password = useSecret(props, DATABASE_PASSWORD, databaseAccount(saved) === databaseAccount(trimDatabase(database)));
   const change = (part: Partial<OwnDatabase>) => {
     const next = { ...own, ...part };
@@ -49,6 +60,8 @@ function DatabaseChoice(props: SettingsProps) {
   };
   const choices: { value: Place; title: string; text: string; badge?: string }[] = [
     { value: "here", title: "On the server", badge: "Recommended", text: `${Name} runs its own database there. Nothing else to set up or pay for.` },
+    ...(hasDataServer(view.target)
+      ? [{ value: "machine" as const, title: "On a data server of its own", text: `The app creates a second server in your ${TARGETS[view.target].account}, for this database alone. Costs extra every month.` }] : []),
     ...(managed && (sizes.length > 0 || database?.kind === "managed")
       ? [{ value: "managed" as const, title: managed, text: `The app creates it in your ${TARGETS[view.target].account}. ${TARGETS[view.target].name} keeps it up to date and makes backups. Costs extra every month.` }] : []),
     { value: "own", title: "A database of your own", text: ownText(view, engines.length === 1 ? `a ${ENGINES[engines[0]!].name} server` : "a database server") },
@@ -61,15 +74,37 @@ function DatabaseChoice(props: SettingsProps) {
         onChange={(place) => {
           // A password typed for one place is never sent to another.
           password.set("");
-          edit({ database: place === "here" ? null : place === "own" ? own : { kind: "managed", size: sizes[0]?.value ?? "" } });
+          edit({ database: place === "here" ? null : place === "own" ? own : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: sizes[0]?.value ?? "" } });
         }}
       />
       <Help question="Where should the database be?">
         <p><b>On the server</b> is enough for most teams. The database is on the data disk, and the backup of that disk covers it. Somebody has to make those backups.</p>
+        {hasDataServer(view.target) && <p><b>On a data server of its own:</b> Choose it if the database needs more room or memory than the server of {name} has, or if you want the two kept apart. You run it yourself: somebody has to back up its disk as well.</p>}
         {managed && <p><b>{managed}:</b> Choose it if losing a day of work would hurt. It has daily backups of its own, and goes on working when the server is replaced. It is a second thing on the bill.</p>}
         <p><b>A database of your own:</b> Choose it if your organization has a database server that somebody looks after. Ask them for an empty database and a user that owns it.</p>
         <p><b>This can't be changed after the deployment,</b> because the app does not move the data.</p>
       </Help>
+      {database?.kind === "machine" && (
+        <Panel title="Your data server">
+          {engines.length > 1 && (
+            <SelectField
+              label="Kind of database" value={database.engine} error={undefined} disabled={view.dataFixed} choices={engines.map((value) => ({ value, label: ENGINES[value].name }))}
+              onChange={(value) => changeMachine({ engine: value as DatabaseEngine })}
+            />
+          )}
+          <RadioCards
+            legend="Size of the data server" dense value={database.size} error={errors.databaseSize} onChange={(size) => changeMachine({ size })}
+            hint="You can change it later. The database is then away for a few minutes."
+            choices={machineSizes.map((s) => ({ value: s.value, title: s.label, text: s.detail, aside: s.monthlyUsd === undefined ? undefined : `${usd(s.monthlyUsd)} a month` }))}
+          />
+          <TextField
+            label="Disk for the database" type="number" min={10} suffix="GB" value={Number.isNaN(database.diskGb) ? "" : String(database.diskGb)} error={errors.databaseDisk} disabled={view.dataFixed}
+            hint={view.dataFixed ? "The disk can't be changed any more, because it holds the database." : "Leave room to grow: you can't change it after the deployment."}
+            onChange={(text) => changeMachine({ diskGb: text === "" ? Number.NaN : Number(text) })}
+          />
+          <p>Only the server of {name} can connect to it, over the private network. The app makes up the password. Security updates of {ENGINES[database.engine].name} install themselves in the night to Sunday, and stop it for a few seconds.</p>
+        </Panel>
+      )}
       {database?.kind === "managed" && (
         <Panel title={managed ?? "Managed database"}>
           <RadioCards

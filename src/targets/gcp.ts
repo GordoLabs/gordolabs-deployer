@@ -3,7 +3,7 @@ import type { Choice } from "../shared/contract";
 import type { DeployError, StoredCredentials, TargetAdapter } from "../shared/internal";
 import { BOOT_LINES } from "../ssh/boot-log";
 import {
-  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken, requestJson,
+  ADDRESS_RECORDS, cloudVars, credentialsFor, fail, inZone, machinesOf, isFresh, mustCheckRecord, nameTaken, noSuitableRegion, recordTaken, requestJson,
   sshAt, zoneMismatch, type Reply,
 } from "./common";
 import { validateCloud } from "./validate";
@@ -210,7 +210,7 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
 
     async prepare({ credentials, record }) {
       const { find, all } = await connect(fetchFn, credentials);
-      const { name, region, zone, size, dnsZone, domain } = record.settings;
+      const { name, region, zone, dnsZone, domain, database } = record.settings;
 
       const network = await find("compute", ["global", "networks", "default"]);
       if (network === null || network?.autoCreateSubnetworks === false) {
@@ -219,8 +219,10 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
           "The server needs a network named default with automatic subnets. Create one under VPC networks in the Google Cloud console, or use another project.",
         );
       }
-      if ((await find("compute", ["zones", zone, "machineTypes", size])) === null) {
-        throw fail(`Google Cloud does not offer the size ${size} in ${zone}.`, "Choose another size or another zone in the settings.");
+      for (const size of new Set(machinesOf(record).map((m) => m.size))) {
+        if ((await find("compute", ["zones", zone, "machineTypes", size])) === null) {
+          throw fail(`Google Cloud does not offer the size ${size} in ${zone}.`, "Choose another size or another zone in the settings.");
+        }
       }
 
       if (isFresh(record)) {
@@ -232,6 +234,12 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
           ["firewall rule", `${name}-ssh`, ["global", "firewalls"]],
           ["firewall rule", `${name}-deny-ssh`, ["global", "firewalls"]],
           ["firewall rule", `${name}-deny-web`, ["global", "firewalls"]],
+          ...(database?.kind === "machine" ? [
+            ["server", `${name}-db`, ["zones", zone, "instances"]],
+            ["disk", `${name}-db-data`, ["zones", zone, "disks"]],
+            ["firewall rule", `${name}-db`, ["global", "firewalls"]],
+            ["firewall rule", `${name}-db-deny`, ["global", "firewalls"]],
+          ] as [string, string, string[]][] : []),
         ];
         const found = await Promise.all(wanted.map(([, resource, path]) => find("compute", [...path, resource])));
         const taken = wanted.find((_, i) => found[i] !== null);
@@ -285,6 +293,7 @@ export function gcpTarget(fetchFn: typeof fetch): TargetAdapter {
     resourceLabels: {
       google_compute_instance: "Server",
       google_compute_disk: "Documents disk",
+      terraform_data: "Password of the database",
       google_compute_address: "Fixed address",
       google_compute_firewall: "Firewall",
       google_dns_record_set: "DNS record",

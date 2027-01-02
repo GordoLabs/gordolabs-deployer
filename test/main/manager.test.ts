@@ -1794,6 +1794,15 @@ describe("a database and files outside the server", () => {
     expect(s.runs[0]!.inUse).toBe(true);
   });
 
+  it("keep the kind and the disk of a data server, and may change its size", async () => {
+    const machine = { kind: "machine" as const, engine: "postgres" as const, size: "s-2vcpu-4gb", diskGb: 20 };
+    const s = library({ settings: input({ database: machine }) });
+    for (const [next, field] of [[{ ...machine, engine: "mysql" as const }, "database"], [{ ...machine, diskGb: 40 }, "databaseDisk"], [database, "database"]] as const) {
+      expect(await s.manager.saveSettings("one", input({ database: next, secretAnswers: { databasePassword: "x" } }))).toMatchObject({ ok: false, fields: { [field]: expect.stringContaining("change") } });
+    }
+    expect((await s.manager.saveSettings("one", input({ database: { ...machine, size: "s-4vcpu-8gb" } }))).ok).toBe(true);
+  });
+
   it("can move after a first deployment that did not finish", async () => {
     const s = library({ settings: input({ database: { kind: "managed", size: "db-s-1vcpu-1gb" } }), applied: false, everApplied: false, ready: false });
     expect((await s.manager.saveSettings("one", input())).ok).toBe(true);

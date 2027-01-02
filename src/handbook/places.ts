@@ -35,6 +35,11 @@ export const PLACES: Record<TargetId, Place> = {
       { what: "Fixed address (reserved IP)", name: outputs?.publicIp ?? "none yet", link: "https://cloud.digitalocean.com/networking/reserved_ips" },
       { what: "Firewall", name, link: "https://cloud.digitalocean.com/networking/firewalls" },
       ...(database?.kind === "managed" ? [{ what: "Database (managed PostgreSQL)", name: `${name}-db`, link: "https://cloud.digitalocean.com/databases" }] : []),
+      ...(database?.kind === "machine" ? [
+        { what: "Data server (Droplet)", name: `${name}-db`, link: "https://cloud.digitalocean.com/droplets" },
+        { what: "Disk of the database (volume)", name: `${name}-db-data`, link: "https://cloud.digitalocean.com/volumes" },
+        { what: "Firewall of the data server", name: `${name}-db`, link: "https://cloud.digitalocean.com/networking/firewalls" },
+      ] : []),
       { what: "Project", name: project?.name ?? "the default project of the account" },
     ],
     snapshot: {
@@ -63,6 +68,11 @@ export const PLACES: Record<TargetId, Place> = {
         { what: "Firewall (security group)", name: `${name}, its group name starts with ${name}-`, link: ec2("SecurityGroups") },
         { what: "Network (VPC)", name, link: `https://console.aws.amazon.com/vpcconsole/home?region=${q(region)}#vpcs:` },
         ...(database?.kind === "managed" ? [{ what: "Database (RDS)", name: `${name.replace(/-+/g, "-")}-db`, link: `https://console.aws.amazon.com/rds/home?region=${q(region)}#databases:` }] : []),
+        ...(database?.kind === "machine" ? [
+          { what: "Data server (EC2 instance)", name: `${name}-db`, link: ec2("Instances") },
+          { what: "Disk of the database (EBS volume)", name: `${name}-db-data`, link: ec2("Volumes") },
+          { what: "Firewall of the data server (security group)", name: `${name}-db, its group name starts with ${name}-db-`, link: ec2("SecurityGroups") },
+        ] : []),
         ...(storage?.kind === "managed" ? [
           { what: "Files (S3 bucket)", name: `its name starts with ${name.slice(0, 30).replace(/-$/, "")}-files-`, link: `https://s3.console.aws.amazon.com/s3/buckets?region=${q(region)}` },
           { what: "The server's user for the files (IAM)", name: `${name}-files-${region}`, link: "https://console.aws.amazon.com/iam/home#/users" },
@@ -87,13 +97,18 @@ export const PLACES: Record<TargetId, Place> = {
   gcp: {
     name: "Google Cloud",
     user: "draftmesh",
-    parts({ settings: { name }, accountId, outputs, sshCidr, webLimit }) {
+    parts({ settings: { name, database }, accountId, outputs, sshCidr, webLimit }) {
       const at = (page: string): string => `https://console.cloud.google.com/${page}${accountId ? `?project=${q(accountId)}` : ""}`;
       const rules = [`${name}-web`, ...(webLimit.length > 0 ? [`${name}-deny-web`] : []), ...(sshCidr ? [`${name}-ssh`] : []), `${name}-deny-ssh`];
       return [
         { what: "Server (VM instance)", name, link: at("compute/instances") },
         { what: "Data disk", name: `${name}-data`, link: at("compute/disks") },
         { what: "Fixed address", name: `${name}, ${outputs?.publicIp ?? "none yet"}`, link: at("networking/addresses/list") },
+        ...(database?.kind === "machine" ? [
+          { what: "Data server (VM instance)", name: `${name}-db`, link: at("compute/instances") },
+          { what: "Disk of the database", name: `${name}-db-data`, link: at("compute/disks") },
+          { what: "Firewall rules of the data server", name: `${name}-db, ${name}-db-deny`, link: at("networking/firewalls/list") },
+        ] : []),
         { what: "Firewall rules", name: rules.join(", "), link: at("networking/firewalls/list") },
         { what: "Network", name: "default" },
       ];

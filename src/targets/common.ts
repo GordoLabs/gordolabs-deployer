@@ -61,6 +61,8 @@ export function cloudVars(record: DeploymentRecord): Record<string, unknown> {
       : {}),
     // So are these. Terraform fills in where they are and how to sign in.
     ...(database && settings.database?.kind === "managed" ? { database: { version: POSTGRES_VERSION, size: settings.database.size, env: database.env } } : {}),
+    ...(database && settings.database?.kind === "machine"
+      ? { data_server: { engine: settings.database.engine, size: settings.database.size, disk_gb: settings.database.diskGb, env: database.env } } : {}),
     ...(storage && settings.storage?.kind === "managed" ? { storage: { env: storage.env } } : {}),
     ...imageVars(record),
   };
@@ -81,6 +83,10 @@ export function imageVars(record: DeploymentRecord): Record<string, unknown> {
     ...(id === DEPLOYER.id ? { build_branch: record.branch } : {}),
   };
 }
+
+/** What the deployment needs machines of: the product, and its database when that has a server of its own. Names as in terraform/. */
+export const machinesOf = ({ settings: { name, size, database } }: DeploymentRecord): { name: string; size: string }[] =>
+  [{ name, size }, ...(database?.kind === "machine" ? [{ name: `${name}-db`, size: database.size }] : [])];
 
 /** Nothing of this deployment exists yet, so anything carrying its names is someone else's. */
 export const isFresh = (record: DeploymentRecord): boolean => !record.applied && !record.hasResources;

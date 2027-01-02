@@ -186,6 +186,8 @@ export type DatabaseEngine = (typeof DATABASE_ENGINES)[number];
 export type DatabaseSettings =
   /** A PostgreSQL that the app has the cloud make and run, in the account and region of the server. `size`: a TargetOptions.databases value. */
   | { kind: "managed"; size: string }
+  /** A second server that the app makes beside the product's, for its database alone. `size`: a TargetOptions.sizes value. */
+  | { kind: "machine"; engine: DatabaseEngine; size: string; diskGb: number }
   | { kind: "own"; engine: DatabaseEngine; host: string; port: number; name: string; username: string; tls: boolean };
 /** Object storage for files, with the S3 interface. The secret access key travels as the secret answer STORAGE_SECRET. */
 export type StorageSettings =
@@ -253,7 +255,7 @@ export interface SettingsInput extends DeploymentSettings {
 /** Among the FieldErrors of switchSource(): the version may not read the data, so it needs a yes. */
 export const OLDER_FIELD = "older";
 
-/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailEndpoint" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom" | "databaseHost" | "databasePort" | "databaseName" | "databaseUsername" | "databaseSize" | "storageEndpoint" | "storageRegion" | "storageBucket" | "storageAccessKeyId") to message. */
+/** Field name (a key of SettingsInput, answerField(), or "issuer" | "clientId" | "oidcName" | "organizationId" | "authkitDomain" | "image" | "emailRegion" | "emailEndpoint" | "emailHost" | "emailPort" | "emailUsername" | "emailFrom" | "databaseHost" | "databasePort" | "databaseName" | "databaseUsername" | "databaseSize" | "databaseDisk" | "storageEndpoint" | "storageRegion" | "storageBucket" | "storageAccessKeyId") to message. */
 export type FieldErrors = Record<string, string>;
 
 export interface UserError {

@@ -1555,7 +1555,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const now = rt.record.settings;
     const fields: FieldErrors = {};
     if (rt.record.everApplied) {
-      const place = (s: DeploymentSettings["database"] | DeploymentSettings["storage"]): string => (s === null ? "" : "engine" in s ? s.engine : s.kind);
+      const place = (s: DeploymentSettings["database"] | DeploymentSettings["storage"]): string => (s === null ? "" : "engine" in s ? `${s.kind} ${s.engine}` : s.kind);
       for (const [key, what] of [["database", "database"], ["storage", "files"]] as const) {
         if (place(next[key]) !== place(now[key])) fields[key] = `Where the ${what} ${key === "database" ? "is" : "are"} can't change after the deployment, because the app does not move the data. Set up a new deployment instead.`;
       }
@@ -1567,6 +1567,9 @@ export function createManager(deps: ManagerDeps): Manager {
     // Until an apply has finished, the recorded size is only what was asked for, and may be why it failed.
     if (rt.record.everApplied && next.diskGb !== now.diskGb) {
       fields.diskGb = `The size of the documents disk cannot change once the server exists. It has ${now.diskGb} GB.`;
+    }
+    if (rt.record.everApplied && next.database?.kind === "machine" && now.database?.kind === "machine" && next.database.diskGb !== now.database.diskGb) {
+      fields.databaseDisk = `The size of this disk cannot change once the server exists. It has ${now.database.diskGb} GB.`;
     }
     return fields;
   }

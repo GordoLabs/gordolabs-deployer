@@ -9,6 +9,10 @@ export const ENGINES: Record<DatabaseEngine, { name: string; port: number }> = {
 
 /** What the clouds run for us. Always PostgreSQL. null: the app can't make one there. */
 export const MANAGED_DATABASE: Record<TargetId, string | null> = { digitalocean: "DigitalOcean Managed PostgreSQL", aws: "Amazon RDS for PostgreSQL", gcp: null, server: null };
+/** Of a database on a server of its own. */
+export const DATA_SERVER_DISK_GB = 20;
+/** Where the app can make such a server. */
+export const hasDataServer = (target: TargetId): boolean => target !== "server";
 export const MANAGED_STORAGE: Record<TargetId, string | null> = { digitalocean: null, aws: "Amazon S3", gcp: null, server: null };
 
 /** The one a saved password belongs to. "" when the app needs none. */

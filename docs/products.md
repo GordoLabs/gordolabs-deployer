@@ -155,12 +155,12 @@ default in the Compose file, such as `DB_HOST: ${DB_HOST:-db}`. A name can't als
 
 | Field | Meaning |
 |---|---|
-| `database.engines` | What it works with: `postgres`, `mysql` or `mongodb`. The first one is preselected. What the Deployer makes is always PostgreSQL 17. |
+| `database.engines` | What it works with: `postgres`, `mysql` or `mongodb`. The first one is preselected. On a data server, the Deployer runs PostgreSQL 17, MySQL 8.4 or MongoDB 8.0. A managed database is always PostgreSQL 17. |
 | `database.compose` | A second Compose file, which Docker merges with the first when the database is elsewhere. Use it to take the product's own database away. May be left out. |
 | `storage.purpose` | Which files these are, on the page that asks. May be left out. |
 
 In `database.env`: `{engine}`, `{host}`, `{port}`, `{name}`, `{username}`, `{password}`, `{tls}` (`true` or `false`), `{sslmode}`
-(`require` or `disable`) and `{url}`, such as `postgres://user:password@host:5432/name`. The URL has no options, so add what the product needs:
+(`require` or `disable`; a MongoDB data server has no TLS, and is reached over the private network) and `{url}`, such as `postgres://user:password@host:5432/name`. The URL has no options, so add what the product needs:
 `{url}?sslmode={sslmode}`. What a library makes of `require` differs: some then also check the certificate, which fails at DigitalOcean and
 Amazon RDS, whose certificates come from an authority of their own.
 

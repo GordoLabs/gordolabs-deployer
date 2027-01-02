@@ -24,7 +24,8 @@ const SHA256: Record<string, string> = {
 const STALL_MS = 60_000;
 
 const DATA_DISKS = new Set(["aws_ebs_volume.data", "google_compute_disk.data", "digitalocean_volume.data"]);
-const DATA_SERVICES = new Set(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]"]);
+const DATA_SERVICES = new Set(["digitalocean_database_cluster.this[0]", "aws_db_instance.this[0]", "aws_s3_bucket.files[0]",
+  "digitalocean_volume.data_server[0]", "aws_ebs_volume.data_server[0]", "google_compute_disk.data_server[0]"]);
 
 /** The only parent variables Terraform sees; the user's own TF_*, AWS_* and the like must not leak in. */
 const PASSED_ENV = new Set([

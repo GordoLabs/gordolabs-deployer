@@ -25,10 +25,10 @@ export interface Parcel {
 }
 
 const PROVIDERS: Record<TargetId, string[]> = {
-  digitalocean: ['provider["registry.terraform.io/digitalocean/digitalocean"]'],
+  digitalocean: ['provider["registry.terraform.io/digitalocean/digitalocean"]', 'provider["terraform.io/builtin/terraform"]'],
   // The second is part of Terraform, and keeps the password of a database.
   aws: ['provider["registry.terraform.io/hashicorp/aws"]', 'provider["terraform.io/builtin/terraform"]'],
-  gcp: ['provider["registry.terraform.io/hashicorp/google"]'],
+  gcp: ['provider["registry.terraform.io/hashicorp/google"]', 'provider["terraform.io/builtin/terraform"]'],
   server: ['provider["terraform.io/builtin/terraform"]'],
 };
 /** Without these there is no configuration. The lock file keeps Terraform to the providers it names. */

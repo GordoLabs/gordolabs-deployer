@@ -282,6 +282,13 @@ describe("data that is not on the server", () => {
     ["a managed storage where the app makes none", { storage: { kind: "managed" } }, "storage"],
   ])("refuses %s", (_what, over, field) => expect(errors(over)).toEqual([field]));
 
+  it("makes a data server on any cloud, for a database that the product knows", () => {
+    const machine = { kind: "machine" as const, engine: "mysql" as const, size: "s-2vcpu-4gb", diskGb: 20 };
+    for (const target of TARGET_IDS) expect(errors({ database: machine, ...(target === "gcp" ? { zone: "nyc3-a" } : {}) }, target)).toEqual(target === "server" ? ["database"] : []);
+    expect(errors({ database: { ...machine, engine: "mongodb" } })).toEqual(["database"]);
+    expect(errors({ database: { ...machine, size: "", diskGb: 5 } }).sort()).toEqual(["databaseDisk", "databaseSize"]);
+  });
+
   it("makes databases only at DigitalOcean and AWS, and storage only at AWS", () => {
     const managed = { database: { kind: "managed" as const, size: "db-s-1vcpu-1gb" }, storage: { kind: "managed" as const }, zone: "nyc3-a" };
     expect(errors(managed, "aws")).toEqual([]);
