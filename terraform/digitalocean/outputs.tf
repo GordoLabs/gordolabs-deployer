@@ -17,3 +17,19 @@ output "setup_link_command" {
   description = "Prints the one-time setup link from the server's log. Open the link to create the owner account."
   value       = "ssh root@${digitalocean_reserved_ip.this.ip_address} ${module.bootstrap.setup_link_command}"
 }
+
+output "shared_data" {
+  description = "Where the data server is and how another deployment gets in: that one's variable `shared_data`. Null without a data server."
+  value = one([for m in digitalocean_droplet.data_server : {
+    host = m.ipv4_address_private
+    port = module.data_server[0].port
+    vpc  = m.vpc_uuid
+    tag  = digitalocean_tag.database[0].name
+  }])
+}
+
+output "data_shares_key" {
+  description = "What the passwords of the databases for other products are made from: see modules/data-server."
+  value       = one(terraform_data.data_shares[*].output)
+  sensitive   = true
+}

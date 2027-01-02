@@ -59,14 +59,14 @@ export const PLACES: Record<TargetId, Place> = {
   aws: {
     name: "Amazon Web Services",
     user: "ubuntu",
-    parts({ settings: { name, region, project, database, storage }, outputs }) {
+    parts({ settings: { name, region, project, database, storage }, sharedData, outputs }) {
       const ec2 = (page: string): string => `https://console.aws.amazon.com/ec2/home?region=${q(region)}#${page}:`;
       return [
         { what: "Server (EC2 instance)", name, link: ec2("Instances") },
         { what: "Data disk (EBS volume)", name: `${name}-data`, link: ec2("Volumes") },
         { what: "Fixed address (Elastic IP)", name: `${name}, ${outputs?.publicIp ?? "none yet"}`, link: ec2("Addresses") },
         { what: "Firewall (security group)", name: `${name}, its group name starts with ${name}-`, link: ec2("SecurityGroups") },
-        { what: "Network (VPC)", name, link: `https://console.aws.amazon.com/vpcconsole/home?region=${q(region)}#vpcs:` },
+        { what: "Network (VPC)", name: sharedData ? `the one of the data server it uses, ${sharedData.network.vpc}` : name, link: `https://console.aws.amazon.com/vpcconsole/home?region=${q(region)}#vpcs:` },
         ...(database?.kind === "managed" ? [{ what: "Database (RDS)", name: `${name.replace(/-+/g, "-")}-db`, link: `https://console.aws.amazon.com/rds/home?region=${q(region)}#databases:` }] : []),
         ...(database?.kind === "machine" ? [
           { what: "Data server (EC2 instance)", name: `${name}-db`, link: ec2("Instances") },

@@ -80,8 +80,9 @@ function firewallLines({ target, webLimit, sshCidr }: DeploymentRecord): string[
 }
 
 /** What is not on the server: where it is, and who backs it up. */
-function elsewhere({ target, settings: { name, database, storage } }: DeploymentRecord): { what: "database" | "files"; name: string; where: string; backup: string }[] {
+function elsewhere({ target, settings: { name, database, storage }, share, sharedData }: DeploymentRecord): { what: "database" | "files"; name: string; where: string; backup: string }[] {
   const place = PLACES[target];
+  const others = (share?.used ?? []).filter((u) => !u.gone).map((u) => code(u.name));
   const link = target === "aws" ? "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html" : "https://docs.digitalocean.com/products/databases/postgresql/how-to/restore-from-backups/";
   return [
     ...(database?.kind === "managed" ? [{
@@ -89,8 +90,12 @@ function elsewhere({ target, settings: { name, database, storage } }: Deployment
       backup: `**The database** is backed up by the provider every day, and the backups are kept for 7 days. To keep one for longer, take a snapshot or export it. A restore makes a new database, while the Deployer goes on using the one it made. So copy the data over from there, with \`pg_dump\` and \`pg_restore\`. [The provider's own steps](${link}).`,
     }] : database?.kind === "machine" ? [{
       what: "database" as const, name: `${ENGINES[database.engine].name}, server ${name}-db`,
-      where: `${ENGINES[database.engine].name} on a server of its own, ${code(`${name}-db`)}, size ${code(database.size)}, with a data disk of ${database.diskGb} GB. Only the product's server can connect to it`,
+      where: `${ENGINES[database.engine].name} on a server of its own, ${code(`${name}-db`)}, size ${code(database.size)}, with a data disk of ${database.diskGb} GB. ${others.length > 0 ? `It also holds the databases of ${others.join(", ")}. Only the servers of these products can connect to it` : "Only the product's server can connect to it"}`,
       backup: `**The database** is on the disk ${code(`${name}-db-data`)}, and the Deployer makes no backups of it. Take a snapshot of that disk as well. ${place.snapshot.how} ${place.snapshot.schedule} [The provider's own steps](${place.snapshot.link}).`,
+    }] : database?.kind === "shared" ? [{
+      what: "database" as const, name: `${ENGINES[database.engine].name}, on the data server of ${sharedData?.name ?? "another product"}`,
+      where: `${ENGINES[database.engine].name} on the data server of ${code(sharedData?.name ?? "another product")}${sharedData ? `, at ${code(`${sharedData.host}:${sharedData.port}`)}, database and user ${code(`share${sharedData.slot}`)}` : ""}`,
+      backup: `**The database** is on the data server of ${code(sharedData?.name ?? "another product")}. A snapshot of that server's disk covers it, together with the databases of the other products there.`,
     }] : database ? [{
       what: "database" as const, name: `${ENGINES[database.engine].name}, ${database.host}`,
       where: `${ENGINES[database.engine].name} at ${code(`${database.host}:${database.port}`)}, database ${code(database.name)}, user ${code(database.username)}, ${database.tls ? "with" : "without"} TLS. Yours: the Deployer does not manage it`,

@@ -10,7 +10,7 @@ settings, keeps the state and brings its own Terraform.
 | [`digitalocean/`](digitalocean) | A Droplet, a block-storage volume, a reserved IP, a firewall. With `database`, a managed PostgreSQL cluster, and with `data_server`, a second Droplet that runs the database. |
 | [`server/`](server) | Nothing new: it signs in to a Linux server over SSH and sets it up. |
 | [`modules/bootstrap/`](modules/bootstrap) | The script all of them run on the server. It mounts the data disk, installs Docker, and builds and starts the product behind Caddy. On a Deployer server it also adds [`self-update.sh`](modules/bootstrap/files/self-update.sh), which replaces the Deployer when an owner asks. |
-| [`modules/data-server/`](modules/data-server) | The script of a data server: PostgreSQL, MySQL or MongoDB in a container, for one product. A running one never gets a newer script. |
+| [`modules/data-server/`](modules/data-server) | The script of a data server: PostgreSQL, MySQL or MongoDB in a container, for one product, with empty databases for 15 more that can join later through `shared_data`. A running one never gets a newer script. |
 
 ## Before you change anything here
 

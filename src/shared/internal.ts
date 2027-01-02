@@ -79,6 +79,24 @@ export interface WorkosSetup {
 
 // --- What is on disk -------------------------------------------------------
 
+/** Where a data server is and how another deployment gets in: the output `shared_data` in terraform/. */
+interface DataServerAddress {
+  host: string;
+  port: number;
+  /** What the cloud needs to know to let a server in: see the variable `shared_data`. */
+  network: Record<string, string>;
+}
+export interface DataShare extends DataServerAddress {
+  /** Who has which of the databases, by number from 1. `gone`: deleted since. The data is still there, so nobody else gets the number. */
+  used: { slot: number; id: string; name: string; gone: boolean }[];
+}
+export interface SharedData extends DataServerAddress {
+  /** The deployment with the data server, and what it was called. */
+  from: string;
+  name: string;
+  slot: number;
+}
+
 /** One deployment, as persisted (no secrets). */
 export interface DeploymentRecord {
   version: 1;
@@ -137,6 +155,10 @@ export interface DeploymentRecord {
   server: { host: string; port: number; user: string } | null;
   /** Pinned SSH host key fingerprint ("SHA256:..."); null means trust the next one and pin it. */
   hostKey: string | null;
+  /** Its data server, for the other deployments that use it too. Null without one, and for one that was made before they could. */
+  share: DataShare | null;
+  /** The place on the data server of another deployment (settings.database "shared"). Its password is the secret answer DATABASE_PASSWORD. */
+  sharedData: SharedData | null;
   /** Outputs of the last apply. */
   outputs: { publicIp: string; url: string } | null;
   /**

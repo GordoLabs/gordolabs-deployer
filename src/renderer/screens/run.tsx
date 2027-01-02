@@ -582,7 +582,8 @@ export function DeleteDialog({ api, runner, view, onClose }: Props & { onClose: 
   const made = [database?.kind === "managed" && "database", database?.kind === "machine" && "data server", storage?.kind === "managed" && "files"].filter(Boolean).join(" and the ");
   const kept = database?.kind === "managed" || database?.kind === "machine";
   const own = [database?.kind === "own" && "database", storage?.kind === "own" && "files"].filter(Boolean).join(" and the ");
-  const matches = typed === domain && domain !== "";
+  const [here, away] = [true, false].map((at) => view.sharesData.filter((u) => u.here === at).map((u) => u.name)) as [string[], string[]];
+  const matches = typed === domain && domain !== "" && here.length === 0;
   const destroy = async () => {
     const result = await runner.call("destroy", () => api.destroy(view.id, typed));
     if (result?.ok) onClose();
@@ -599,6 +600,9 @@ export function DeleteDialog({ api, runner, view, onClose }: Props & { onClose: 
         )}
         {made && <p>The app also deletes the <b>{made}</b> that it made in your account, with everything in {storage?.kind === "managed" ? "them" : "it"}.</p>}
         {own && <p>The {own} at the place of your own stay{storage?.kind === "own" ? "" : "s"} there, and the app does not touch {storage?.kind === "own" ? "them" : "it"}.</p>}
+        {database?.kind === "shared" && <p><b>Its database stays on the data server of {view.dataServer}</b>, until you delete that one. The app doesn't use it again.</p>}
+        {here.length > 0 && <Panel tone="note" title="Other products use this data server"><p>{here.join(", ")} {here.length > 1 ? "have their databases" : "has its database"} there. Delete {here.length > 1 ? "them" : "it"} first.</p></Panel>}
+        {away.length > 0 && <Panel tone="note" title="Check these first"><p>{away.join(", ")} also had a database on this data server, and {away.length > 1 ? "are" : "is"} managed by another Deployer. If {away.length > 1 ? "they are" : "it is"} still running, {away.length > 1 ? "their" : "its"} data is lost.</p></Panel>}
         {view.target === "aws" && <p>AWS keeps one last snapshot of the data disk{kept && " and of the database"} in your account, and charges for {kept ? "them until you delete them" : "it until you delete it"} there.</p>}
         {view.ownsDnsRecord && <p>The app also deletes the address record it made for {liveDomain(view)}.</p>}
         {!dnsZone && !view.ownsDnsRecord && <p>Afterwards, remove the address record for {liveDomain(view)} where you manage the domain.</p>}

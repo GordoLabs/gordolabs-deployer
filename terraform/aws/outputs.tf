@@ -17,3 +17,21 @@ output "setup_link_command" {
   description = "Prints the one-time setup link from the server's log. Open the link to create the owner account."
   value       = "ssh ubuntu@${aws_eip.this.public_ip} ${module.bootstrap.setup_link_command}"
 }
+
+output "shared_data" {
+  description = "Where the data server is and how another deployment gets in: that one's variable `shared_data`. Null without a data server."
+  value = one([for m in aws_instance.data_server : {
+    host   = m.private_ip
+    port   = module.data_server[0].port
+    vpc    = local.vpc_id
+    subnet = local.subnet_id
+    zone   = m.availability_zone
+    group  = aws_security_group.data_clients[0].id
+  }])
+}
+
+output "data_shares_key" {
+  description = "What the passwords of the databases for other products are made from: see modules/data-server."
+  value       = one(terraform_data.data_shares[*].output)
+  sensitive   = true
+}

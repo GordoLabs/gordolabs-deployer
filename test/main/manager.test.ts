@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { answerErrors, DRAFTMESH } from "../../src/products";
 import { describe, expect, it, vi } from "vitest";
 import type { Credentials, Result, SettingsInput } from "../../src/shared/contract";
@@ -1814,6 +1815,130 @@ describe("a database and files outside the server", () => {
     s.state.source.commit = NEWER;
     expect(await s.manager.upgrade("one")).toMatchObject({ ok: false, fields: { database: expect.stringContaining("has its data there") } });
     expect(s.runs).toEqual([]);
+  });
+});
+
+describe("a data server that several products use", () => {
+  const PRODUCT = { ...TRACKER, questions: [], database: LIBRARY.database! };
+  const KEY = "example-key-of-the-data-server";
+  const passwordOf = (slot: number) => createHash("sha256").update(`${KEY}:${slot}`).digest("hex");
+  const machine = { kind: "machine" as const, engine: "postgres" as const, size: "s-2vcpu-4gb", diskGb: 20 };
+  const shared = { kind: "shared" as const, engine: "postgres" as const, from: "one" };
+  const address = { host: "10.1.1.1", port: 5432, network: { vpc: "v-1", tag: "git-database" } };
+  const DRAFT = { hasResources: false, applied: false, everApplied: false, ready: false, outputs: null };
+  const about = { product: "tracker", definition: PRODUCT, repository: TRACKER_REPOSITORY };
+  const git = (over: Partial<DeploymentRecord> = {}) => record({ ...about, id: "one", settings: input({ domain: "git.example.com", database: machine }), share: { ...address, used: [] }, ...over });
+  const wiki = (id = "two", over: Partial<DeploymentRecord> = {}) => record({ ...about, id, settings: input({ domain: `${id}.example.com` }), ...DRAFT, ...over });
+  const start = (...records: DeploymentRecord[]) => {
+    const s = setup(records, { validateSettings: (target, given, product) => validateSettings(target, given, product) });
+    s.state.shelved = true;
+    s.state.tracker = PRODUCT;
+    Object.assign(s.state.outputs, { shared_data: JSON.stringify({ host: address.host, port: address.port, ...address.network }), data_shares_key: KEY });
+    return s;
+  };
+  const choose = (s: ReturnType<typeof start>, id = "two", over: Partial<SettingsInput> = {}) => s.manager.saveSettings(id, input({ domain: `${id}.example.com`, database: shared, ...over }));
+  const planned = async (s: ReturnType<typeof start>, id = "two") => {
+    expect((await s.manager.plan(id)).ok).toBe(true);
+    await s.manager.idle(id);
+  };
+  const viewOf = async (s: ReturnType<typeof start>, id: string) => (await s.manager.list()).find((v) => v.id === id)!;
+
+  it("is offered once it is there, and only when it was made for that", async () => {
+    const s = start(git({ ...DRAFT, share: null }), wiki());
+    expect((await viewOf(s, "two")).dataServers).toEqual([]);
+    await deploy(s, "one");
+    expect(s.saved.get("one")!.share).toEqual({ ...address, used: [] });
+    expect((await viewOf(s, "two")).dataServers).toEqual([{ id: "one", name: "git.example.com", engine: "postgres", region: "nyc3" }]);
+
+    const old = start(git({ share: null }), wiki());
+    await deploy(old, "one");
+    expect(old.saved.get("one")!.share).toBeNull();
+    expect((await viewOf(old, "two")).dataServers).toEqual([]);
+  });
+
+  it("gives each product a database and a password of its own, and never shows the password", async () => {
+    const s = start(git(), wiki(), wiki("three"));
+    for (const id of ["two", "three"]) {
+      expect((await choose(s, id)).ok).toBe(true);
+      await planned(s, id);
+    }
+    expect(s.saved.get("one")!.share!.used).toEqual([{ slot: 1, id: "two", name: "two.example.com", gone: false }, { slot: 2, id: "three", name: "three.example.com", gone: false }]);
+    expect((await s.deps.store.secrets("two")).answers).toEqual({ databasePassword: passwordOf(1) });
+    expect((await s.deps.store.secrets("three")).answers).toEqual({ databasePassword: passwordOf(2) });
+    await s.manager.apply("two");
+    await s.manager.idle("two");
+    expect(s.saved.get("two")!.sharedData).toEqual({ ...address, from: "one", name: "git.example.com", slot: 1 });
+    expect(await viewOf(s, "two")).toMatchObject({ dataServer: "git.example.com" });
+    // Only a plan so far, so nothing of the third is there.
+    expect((await viewOf(s, "one")).sharesData).toEqual([{ name: "two.example.com", here: true }]);
+    expect(JSON.stringify([await s.manager.list(), [...s.saved.values()]])).not.toMatch(new RegExp(`${KEY}|${passwordOf(1)}|${passwordOf(2)}`));
+    // Saving the form again keeps the password.
+    expect((await choose(s, "two", { size: "s-4vcpu-8gb" })).ok).toBe(true);
+    await planned(s);
+    expect(s.runs.at(-1)!.redact).toContain(passwordOf(1));
+  });
+
+  it.each<[string, Partial<DeploymentRecord>, Partial<SettingsInput>, string]>([
+    ["another region", {}, { region: "ams3" }, "another region"],
+    ["another account", { accountId: "id-other" }, {}, "another account"],
+    ["another kind of database", {}, { database: { ...shared, engine: "mysql" } }, "can't be used"],
+    ["a server that is being deleted", { removing: true }, {}, "can't be used"],
+    ["a server that moved to another Deployer", { move: { state: "done", to: "https://deployer.example.com", id: "m", talk: "t" } as DeploymentRecord["move"] }, {}, "can't be used"],
+    ["one without room", { share: { ...address, used: Array.from({ length: 15 }, (_, i) => ({ slot: i + 1, id: `x${i}`, name: "x", gone: i > 3 })) } }, {}, "can't be used"],
+  ])("refuses %s", async (_case, over, settings, message) => {
+    expect(await choose(start(git(over), wiki()), "two", settings)).toMatchObject({ ok: false, fields: { database: expect.stringContaining(message) } });
+  });
+
+  it("can't be deleted while a product uses it, and never gives a used database to another one", async () => {
+    const s = start(git(), wiki(), wiki("three"));
+    await choose(s);
+    await deploy(s, "two");
+    expect(problem(await s.manager.destroy("one", "git.example.com"))).toContain("two.example.com");
+    expect(s.saved.get("one")!.removing).toBe(false);
+    await s.manager.destroy("two", "two.example.com");
+    await s.manager.idle("two");
+    expect(s.saved.has("two")).toBe(false);
+    expect(s.saved.get("one")!.share!.used).toEqual([{ slot: 1, id: "two", name: "two.example.com", gone: true }]);
+    await choose(s, "three");
+    await planned(s, "three");
+    expect(s.saved.get("one")!.share!.used.at(-1)).toMatchObject({ slot: 2, id: "three" });
+    // A plan alone put nothing into it.
+    await s.manager.forget("three", false);
+    expect(s.saved.get("one")!.share!.used).toHaveLength(1);
+    expect((await s.manager.destroy("one", "git.example.com")).ok).toBe(true);
+  });
+
+  it("is checked once more before the first deployment", async () => {
+    const s = start(git(), wiki());
+    await choose(s);
+    await planned(s);
+    await s.manager.destroy("one", "git.example.com");
+    await s.manager.idle("one");
+    await s.manager.apply("two");
+    await s.manager.idle("two");
+    expect((await viewOf(s, "two")).error?.title).toContain("was deleted");
+    expect(s.saved.get("two")!.hasResources).toBe(false);
+  });
+
+  it("goes on working for a product whose Deployer does not have it", async () => {
+    const sharedData = { ...address, from: "one", name: "git.example.com", slot: 1 };
+    const s = start(wiki("two", { hasResources: true, applied: true, everApplied: true, ready: true, sharedData, settings: input({ domain: "two.example.com", database: shared }) }));
+    await s.manager.plan("two");
+    await s.manager.idle("two");
+    expect((await viewOf(s, "two")).error?.title).toContain("not on this computer");
+    await s.deps.store.setAnswers("two", { databasePassword: passwordOf(1) });
+    await planned(s);
+    expect(await viewOf(s, "two")).toMatchObject({ stage: "review", dataServer: "git.example.com" });
+
+    const other = start(git({ share: { ...address, used: [{ slot: 1, id: "two", name: "two.example.com", gone: false }] } }));
+    expect((await viewOf(other, "one")).sharesData).toEqual([{ name: "two.example.com", here: false }]);
+  });
+
+  it("stays the one that was chosen", async () => {
+    const s = start(git(), git({ id: "other", settings: input({ domain: "other.example.com", database: machine }) }), wiki());
+    await choose(s);
+    await deploy(s, "two");
+    for (const database of [{ ...shared, from: "other" }, null]) expect(await choose(s, "two", { database })).toMatchObject({ ok: false, fields: { database: expect.stringContaining("can't change") } });
   });
 });
 

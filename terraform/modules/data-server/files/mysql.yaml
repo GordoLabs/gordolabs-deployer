@@ -5,17 +5,32 @@ services:
     network_mode: host
     restart: unless-stopped
     # Makes its own certificate, and offers encryption without being told.
-    command: ["mysqld", "--mysqlx=OFF"]
+    command: ["mysqld", "--mysqlx=OFF", "--max-connections=300"]
     environment:
       MYSQL_DATABASE: app
       MYSQL_USER: app
       MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      SHARES_KEY: ${SHARES_KEY:?}
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     volumes:
       - ${DRAFTMESH_DATA_DIR:?}/db:/var/lib/mysql
+    configs:
+      - source: databases
+        target: /docker-entrypoint-initdb.d/databases.sh
     healthcheck:
       # Over TCP: during the first start the image runs a server that has only a socket.
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u app --silent"]
       interval: 3s
       timeout: 3s
       retries: 100
+configs:
+  databases:
+    content: |
+      for n in $$(seq 1 15); do
+        password=$$(printf '%s:%s' "$$SHARES_KEY" "$$n" | sha256sum | cut -c1-64)
+        docker_process_sql <<SQL
+      CREATE DATABASE share$$n;
+      CREATE USER 'share$$n'@'%' IDENTIFIED BY '$$password';
+      GRANT ALL ON share$$n.* TO 'share$$n'@'%';
+      SQL
+      done

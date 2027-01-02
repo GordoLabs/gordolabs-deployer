@@ -15,7 +15,7 @@
 //
 // The limit to Cloudflare's addresses comes last and goes first: the firewall closes only once the site
 // has opened through the proxy (watchWeb), and opens in the apply, before syncDns() touches the record.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
@@ -28,7 +28,7 @@ import { CLOUDFLARE_IPV4 } from "../dns/cloudflare-ranges";
 import { secretsOf as dnsSecretsOf } from "../dns/common";
 import { isPublicIpv4 } from "../dns/public-ip";
 import { nextStep, removeOwn, sameName } from "../dns/record";
-import { databaseAccount, storageAccount } from "../shared/data-services";
+import { DATA_SHARES, databaseAccount, storageAccount } from "../shared/data-services";
 import { accountOf, needsPassword } from "../shared/email";
 import { CATALOG, DEPLOYER, DRAFTMESH, infoOf, isBuiltIn, missingAnswers, ownSecrets, productOf, type Product } from "../products";
 import { InvalidSource } from "../engine/source";
@@ -39,7 +39,7 @@ import { PARCEL_LIMIT, type Parcel } from "../move/parcel";
 import { readCode, sealFor, talkKey, type MoveAnswer } from "../move/seal";
 import {
   DeployError, NothingFoundError,
-  type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type ServerOnboarding, type Site,
+  type DataShare, type DeploymentRecord, type DeploymentSecrets, type DeploymentStore, type DnsProvider, type Finisher, type FinishUpdate, type KeyPair, type ManagedDns, type PlannedChange, type ServerOnboarding, type SharedData, type Site,
   type Release, type Shelf, type Source, type SourceStart, type SshTarget, type StoredCredentials, type TargetAdapter, type Terraform, type TerraformEvent, type TerraformRun, type WorkosSetup,
 } from "../shared/internal";
 import { wordingFor } from "../shared/wording";
@@ -230,7 +230,7 @@ export function createManager(deps: ManagerDeps): Manager {
   const newestOf = ({ record, own }: Pick<Entry, "record" | "own">): ReturnType<Source["latest"]> =>
     (record.ownSource ? own : findSource(record.product))?.latest() ?? { repository: record.repository, branch: record.branch, commit: null };
   const viewOf = (rt: Entry): DeploymentView => {
-    const view = toView(rt, newestOf(rt));
+    const view = toView(rt, newestOf(rt), dataOf(rt));
     return view.ownSource ? { ...view, ownSource: readable(view.ownSource) } : view;
   };
   const readable = (view: SourceView): SourceView => ({ ...view, problem: view.problem && { title: wording(view.problem.title), hint: wording(view.problem.hint) } });
@@ -1101,18 +1101,113 @@ export function createManager(deps: ManagerDeps): Manager {
     });
   };
 
-  async function readOutputs(rt: Entry, tfRun: TerraformRun): Promise<{ publicIp: string; url: string }> {
+  async function readOutputs(rt: Entry, tfRun: TerraformRun): Promise<Pick<DeploymentRecord, "outputs" | "share">> {
     const outputs = await terraform.outputs(tfRun);
     const url = siteOrigin(rt);
     if (isCloud(rt)) {
       if (!isIPv4(outputs.public_ip ?? "")) throw refuse("The new server's address could not be read.", "Review and deploy again; what exists already is kept.");
-      return { publicIp: outputs.public_ip!, url };
+      return { outputs: { publicIp: outputs.public_ip!, url }, share: shareOf(rt.record, outputs.shared_data) };
     }
     // The install is done by now, so not finding the address must not undo it: the name given is the last resort.
     const host = rt.record.server?.host ?? "";
     const publicIp = await finisher.serverIpv4(await sshTarget(rt)).catch(() => null)
       ?? (isIPv4(host) ? host : (await deps.resolve4(host).catch(() => []))[0] ?? host);
-    return { publicIp, url };
+    return { outputs: { publicIp, url }, share: null };
+  }
+
+  // --- Data servers that several deployments use ------------------------------
+
+  /** The others with a database on its data server. */
+  const usersOf = ({ record }: Entry): { name: string; here: boolean }[] =>
+    (record.share?.used ?? []).filter((u) => !u.gone).flatMap(({ id, name }) => {
+      const user = entries.get(id);
+      // Only looked at: nothing of it is there yet.
+      if (user && user.record.sharedData?.from !== record.id) return [];
+      return [{ name: user?.record.settings.domain || name, here: user !== undefined }];
+    });
+
+  /** What the pages show about them. */
+  function dataOf(rt: Entry): Pick<DeploymentView, "dataServers" | "dataServer" | "sharesData"> {
+    const { record: { id, target, accountId, settings, sharedData } } = rt;
+    const database = (rt.pending?.settings ?? settings).database;
+    const servers = accountId === null ? [] : [...entries.values()].flatMap(({ record }) =>
+      record.id !== id && record.target === target && record.accountId === accountId && hasRoom(record, id) && record.settings.database?.kind === "machine"
+        ? [{ id: record.id, name: record.settings.domain, engine: record.settings.database.engine, region: record.settings.region }] : []);
+    return {
+      dataServers: servers, sharesData: usersOf(rt),
+      dataServer: database?.kind === "shared" ? entries.get(database.from)?.record.settings.domain ?? (sharedData?.from === database.from ? sharedData.name : "a deployment that is not in the list") : null,
+    };
+  }
+
+  const hasRoom = ({ share, hasResources, removing, move }: DeploymentRecord, id: string): boolean =>
+    share !== null && hasResources && !removing && move === null && (share.used.length < DATA_SHARES || share.used.some((u) => u.id === id && !u.gone));
+
+  /** Whether the database can go where the settings say. Once it is there, the other deployment may also be managed elsewhere. */
+  function sharedNeeds({ record }: Entry, { database, region }: DeploymentSettings): FieldErrors {
+    if (database?.kind !== "shared" || (record.everApplied && record.sharedData?.from === database.from)) return {};
+    const other = entries.get(database.from)?.record;
+    if (!other || other.id === record.id || other.target !== record.target || other.settings.database?.kind !== "machine" || other.settings.database.engine !== database.engine || !hasRoom(other, record.id)) {
+      return { database: "This data server can't be used any more. Choose another place for the database." };
+    }
+    if (other.accountId !== record.accountId) return { database: `The data server of ${other.settings.domain} is in another account. Choose another place for the database.` };
+    if (other.settings.region !== region) return { database: `The data server of ${other.settings.domain} is in another region. Choose the region ${other.settings.region}, or another place for the database.` };
+    return {};
+  }
+
+  /** What the others show depends on this one. */
+  function tellSharers({ record }: Entry): void {
+    if (record.share || record.sharedData) for (const other of entries.values()) if (other.record.id !== record.id) emit(other);
+  }
+
+  /** Gives up its places on data servers, except on the one of `except`. */
+  async function leaveData({ record: { id, sharedData } }: Entry, except?: string): Promise<void> {
+    for (const other of entries.values()) {
+      const { share } = other.record;
+      if (!share || other.record.id === except || !share.used.some((u) => u.id === id && !u.gone)) continue;
+      // Without data in it, the next one can have it.
+      const used = sharedData?.from === other.record.id ? share.used.map((u) => (u.id === id ? { ...u, gone: true } : u)) : share.used.filter((u) => u.id !== id);
+      await save(other, { share: { ...share, used } });
+      emit(other);
+    }
+  }
+
+  /** Takes a place on the data server that the settings name, and sees to it that the password is known. */
+  async function joinData(rt: Entry, { database }: DeploymentSettings): Promise<SharedData | null> {
+    await leaveData(rt, database?.kind === "shared" ? database.from : undefined);
+    if (database?.kind !== "shared") return null;
+    const { record } = rt;
+    const before = record.sharedData?.from === database.from ? record.sharedData : null;
+    const known = before !== null && Boolean((await secretAnswersOf(rt))[DATABASE_PASSWORD]);
+    const other = entries.get(database.from);
+    if (!other?.record.share) {
+      if (known) return before;
+      throw refuse("The password of the database is not on this computer any more.", "It comes from the deployment that has the data server, and that one is not in the list.");
+    }
+    const { share, settings } = other.record;
+    const { used, ...address } = share;
+    const own = used.find((u) => u.id === record.id && !u.gone);
+    const slot = before?.slot ?? own?.slot ?? Array.from({ length: DATA_SHARES }, (_, i) => i + 1).find((n) => used.every((u) => u.slot !== n));
+    if (slot === undefined) throw refuse(`The data server of ${settings.domain} is full.`, "Choose another place for the database.");
+    if (!own) await save(other, { share: { ...share, used: [...used, { slot, id: record.id, name: nameOf(rt), gone: false }] } });
+    if (!known) {
+      if (other.job) throw refuse(`${settings.domain} is being changed at the moment.`, "Its data server gives this product a database. Wait until that is done, then try again.");
+      const key = (await terraform.outputs({ root: other.record.target, folder: store.folder(other.record.id), vars: {}, env: {}, redact: [], inUse: true })).data_shares_key;
+      if (!key) throw refuse(`The data server of ${settings.domain} could not be read.`, "Choose another place for the database.");
+      // As in terraform/modules/data-server.
+      const answers = { [DATABASE_PASSWORD]: createHash("sha256").update(`${key}:${slot}`).digest("hex") };
+      if (record.hasResources) rt.pending = { ...rt.pending, answers: { ...rt.pending?.answers, ...answers } };
+      else await store.setAnswers(record.id, answers);
+      await refreshSecretKinds(rt);
+    }
+    return { ...address, from: database.from, name: settings.domain, slot };
+  }
+
+  /** What an apply says about the data server. One from before they could be shared stays as it is, because its script runs only once. */
+  function shareOf({ share, everApplied, settings: { database } }: DeploymentRecord, output: string | undefined): DataShare | null {
+    if (database?.kind !== "machine" || (everApplied && !share)) return null;
+    const { host, port, ...network } = (JSON.parse(output ?? "null") ?? {}) as Record<string, unknown>;
+    if (typeof host !== "string" || typeof port !== "number") return share;
+    return { host, port, network: network as Record<string, string>, used: share?.used ?? [] };
   }
 
   // --- Plan and apply --------------------------------------------------------
@@ -1187,7 +1282,7 @@ export function createManager(deps: ManagerDeps): Manager {
       ...deps.validateSettings(rt.record.target, settings, product),
       ...Object.fromEntries(missingAnswers(product, await secretAnswersOf(rt)).map((id) => [answerField(id), "This needs an answer."])),
       ...(await emailNeeds(rt, product.email ? settings.email : null, undefined)),
-      ...(await dataNeeds(rt, supported(settings, product), {})), ...lostData(rt, product),
+      ...(await dataNeeds(rt, supported(settings, product), {})), ...sharedNeeds(rt, settings), ...lostData(rt, product),
     };
     if (Object.keys(fields).length > 0) {
       throw new InvalidSettings({ title: "Some settings still need your attention.", hint: "Go back to the settings and correct them." }, fields);
@@ -1259,7 +1354,8 @@ export function createManager(deps: ManagerDeps): Manager {
     const staysLimited = isLimited(rt.record) && wantsLimit(rt.record, settings) && settings.domain === rt.record.settings.domain;
     const webLimit = staysLimited ? await deps.cloudflareRanges() ?? rt.record.webLimit : [];
     const webSelf = staysLimited && sshCidr === "" ? `${await finisher.publicIpv4()}/32` : "";
-    const candidate = { settings, ...pinned(release, rt), sshCidr, webLimit, webSelf };
+    const sharedData = await joinData(rt, settings);
+    const candidate = { settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, sharedData };
     const secrets = { oidcClientSecret: rt.pending?.clientSecret ?? (await clientSecretOf(rt)), answers: await secretAnswersOf(rt), gitToken: release.token };
     note(rt, isCloud(rt) ? `Checking your sign-in details and the account${rt.record.accountLabel ? ` ${rt.record.accountLabel}` : ""}.` : "Checking the settings for your server.");
     let { bootKey } = rt.record;
@@ -1283,7 +1379,7 @@ export function createManager(deps: ManagerDeps): Manager {
     if (changes.length === 0 && dns === null && workos === null && project === null && rt.record.hasResources) return adopt(rt, tfRun, release, candidate);
 
     const monthlyUsd = await monthlyPrice(rt, settings);
-    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey };
+    rt.planned = { run: tfRun, changes, dns, workos, settings, release, sshCidr, webLimit, webSelf, bootKey, sharedData };
     rt.review = toReview(changes, labeller(rt.record, adapterOf(rt)), monthlyUsd, adapterOf(rt).pricingUrl, dns, workos, project, sourceChange(rt, release));
     rt.progress = [];
     rt.stage = "review";
@@ -1330,7 +1426,7 @@ export function createManager(deps: ManagerDeps): Manager {
       // An apply was cut short after its last resource. This one records the outputs.
       await save(rt, attempting(rt.record, rt.record.settings));
       await terraform.apply(tfRun, noting(rt, tfRun));
-      await save(rt, { outputs: await readOutputs(rt, tfRun), ...deployed(rt.record), ready: false });
+      await save(rt, { ...(await readOutputs(rt, tfRun)), ...deployed(rt.record), ready: false });
     }
     settle(rt);
   }
@@ -1361,10 +1457,12 @@ export function createManager(deps: ManagerDeps): Manager {
   }
 
   async function applyJob(rt: Entry, signal: AbortSignal): Promise<void> {
-    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos } = rt.planned!;
+    const { run: planRun, changes, settings, release, sshCidr, webLimit, webSelf, bootKey, dns, workos, sharedData } = rt.planned!;
     const newMachine = changes.some(isNewMachine);
     rt.planned = null;
     rt.review = null;
+    const host = sharedData && !rt.record.sharedData ? entries.get(sharedData.from) : null;
+    if (host === undefined || (host && !hasRoom(host.record, rt.record.id))) throw refuse("The data server was deleted after this plan was made.", "Choose another place for the database, then check the plan again.");
     rt.stage = "applying";
     rt.setupUrl = null;
     rt.givenUp = false;
@@ -1372,15 +1470,17 @@ export function createManager(deps: ManagerDeps): Manager {
     // First, and before anything is recorded: a server that starts without them lets nobody sign in.
     if (workos && workos.add.length > 0) await deps.workos.add(rt.pending?.clientSecret ?? (await clientSecretOf(rt)) ?? "", workos.add);
     await commitPending(rt, release, {
-      settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, bootKey, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, ...attempting(rt.record, settings),
+      settings, ...pinned(release, rt), sshCidr, webLimit, webSelf, bootKey, sharedData, webCheck: webLimit.length > 0, hasResources: true, applied: false, ready: false, ...attempting(rt.record, settings),
       dnsReplaces: dns?.replaces ?? null,
       dnsProxyAgreed: dns?.proxyOnly ?? false,
       ...(newMachine ? { hostKey: null, installFailed: false } : {}),
     });
+    tellSharers(rt);
     await store.settleTemplates(rt.record.id).catch(() => undefined);
     const tfRun = { ...planRun, signal };
     await withResourceSteps(rt, tfRun, changes, (onEvent) => terraform.apply(tfRun, onEvent));
-    await save(rt, { outputs: await readOutputs(rt, tfRun), ...deployed(rt.record) });
+    await save(rt, { ...(await readOutputs(rt, tfRun)), ...deployed(rt.record) });
+    tellSharers(rt);
     await placeInProject(rt);
     settle(rt);
   }
@@ -1555,7 +1655,7 @@ export function createManager(deps: ManagerDeps): Manager {
     const now = rt.record.settings;
     const fields: FieldErrors = {};
     if (rt.record.everApplied) {
-      const place = (s: DeploymentSettings["database"] | DeploymentSettings["storage"]): string => (s === null ? "" : "engine" in s ? `${s.kind} ${s.engine}` : s.kind);
+      const place = (s: DeploymentSettings["database"] | DeploymentSettings["storage"]): string => (s === null ? "" : "engine" in s ? `${s.kind} ${s.engine} ${"from" in s ? s.from : ""}` : s.kind);
       for (const [key, what] of [["database", "database"], ["storage", "files"]] as const) {
         if (place(next[key]) !== place(now[key])) fields[key] = `Where the ${what} ${key === "database" ? "is" : "are"} can't change after the deployment, because the app does not move the data. Set up a new deployment instead.`;
       }
@@ -1805,6 +1905,8 @@ export function createManager(deps: ManagerDeps): Manager {
           webCheck: false,
           server: null,
           hostKey: null,
+          share: null,
+          sharedData: null,
           outputs: null,
           move: null,
           takeover: null,
@@ -1911,11 +2013,13 @@ export function createManager(deps: ManagerDeps): Manager {
       Object.assign(settings, supported(settings, product));
       for (const id of ownSecrets(product)) known.add(`true ${id}`);
       const answers = Object.fromEntries(Object.entries(secretAnswers).filter(([id]) => known.has(`true ${id}`)));
+      // That one is never typed: see joinData.
+      if (settings.database?.kind === "shared") delete answers[DATABASE_PASSWORD];
       const missing = missingAnswers(product, { ...(await secretAnswersOf(rt)), ...answers });
       const fields = {
         ...Object.fromEntries(missing.map((id) => [answerField(id), "This needs an answer."])),
         ...deps.validateSettings(rt.record.target, input, product), ...fixedSettings(rt, settings), ...(await workosNeeds(rt, input)),
-        ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])), ...(await dataNeeds(rt, settings, answers)),
+        ...(await emailNeeds(rt, settings.email, answers[EMAIL_PASSWORD])), ...(await dataNeeds(rt, settings, answers)), ...sharedNeeds(rt, settings),
       };
       if (Object.keys(fields).length > 0) {
         throw new InvalidSettings({ title: "Some settings need your attention.", hint: "Correct the marked fields, then save again." }, fields);
@@ -1923,7 +2027,7 @@ export function createManager(deps: ManagerDeps): Manager {
       // A password for an account that is no longer used is not kept.
       const stored = await secretAnswersOf(rt);
       const unused = [
-        ...(settings.email && needsPassword(settings.email) ? [] : [EMAIL_PASSWORD]), ...(databaseAccount(settings.database) ? [] : [DATABASE_PASSWORD]), ...(storageAccount(settings.storage) ? [] : [STORAGE_SECRET]),
+        ...(settings.email && needsPassword(settings.email) ? [] : [EMAIL_PASSWORD]), ...(databaseAccount(settings.database) || settings.database?.kind === "shared" ? [] : [DATABASE_PASSWORD]), ...(storageAccount(settings.storage) ? [] : [STORAGE_SECRET]),
       ];
       for (const id of unused) if (stored[id]) answers[id] = "";
       const secretKnown = clientSecret !== undefined || rt.secretAsked || !rt.record.hasResources ||
@@ -2165,6 +2269,8 @@ export function createManager(deps: ManagerDeps): Manager {
     destroy: (id, confirmDomain) => start(id, async (rt) => {
       if (!rt.record.hasResources) throw refuse("There is nothing to delete.", "Remove the deployment from the list instead.");
       if (confirmDomain !== viewOf(rt).settings.domain) throw refuse("The web address does not match.", "Type the deployment's web address exactly as shown.");
+      const users = usersOf(rt).filter((u) => u.here).map((u) => u.name);
+      if (users.length > 0) throw refuse("Other products keep their database on this data server.", `Delete ${users.join(" and ")} first.`);
       await needCredentials(rt);
       await verifyAccount(rt);
     }, async (rt, signal) => {
@@ -2212,6 +2318,7 @@ export function createManager(deps: ManagerDeps): Manager {
         installFailed: false, outputs: null, ...(cloud ? { sshCidr: "", hostKey: null, ...EVERYONE } : {}),
       });
       await clearDns(rt, rt.record.dnsRecords, false, signal);
+      await leaveData(rt);
       await forgetEntry(rt);
     }),
 
@@ -2232,6 +2339,7 @@ export function createManager(deps: ManagerDeps): Manager {
       await rt.saving;
       try {
         await cleanup(rt);
+        await leaveData(rt);
         await forgetEntry(rt);
       } catch (error) {
         if (wasFollowing) startFollow(rt);

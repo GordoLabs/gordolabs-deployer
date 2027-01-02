@@ -138,6 +138,12 @@ describe("prepare", () => {
     expect(JSON.stringify(send.mock.calls[1]![0].input)).toContain('"us-west-2a"');
   });
 
+  it("asks about the zone of the data server of another product, when it uses that", async () => {
+    const { adapter, send } = fakeAws(ready);
+    await adapter.prepare(ctx("", { sharedData: { from: "x", name: "git.example.com", slot: 1, host: "10.1.1.1", port: 5432, network: { zone: "us-west-2b" } } }));
+    expect(JSON.stringify(send.mock.calls[1]![0].input)).toContain('"us-west-2b"');
+  });
+
   it("refuses a size that zone does not have", async () => {
     const { adapter } = fakeAws({ ...ready, DescribeInstanceTypeOfferings: { InstanceTypeOfferings: [] } });
     expect((await failure(adapter.prepare(ctx()), [SECRET])).user.title).toContain("t3.medium");

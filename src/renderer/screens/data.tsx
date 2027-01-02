@@ -10,7 +10,7 @@ import type { SettingsProps } from "./settings";
 type OwnDatabase = Extract<DatabaseSettings, { kind: "own" }>;
 type OwnStorage = Extract<StorageSettings, { kind: "own" }>;
 type Machine = Extract<DatabaseSettings, { kind: "machine" }>;
-type Place = "here" | "machine" | "managed" | "own";
+type Place = "here" | "machine" | "shared" | "managed" | "own";
 
 const trimDatabase = (database: DatabaseSettings | null): DatabaseSettings | null =>
   database?.kind === "own" ? { ...database, host: database.host.trim(), name: database.name.trim(), username: database.username.trim() } : database;
@@ -52,6 +52,8 @@ function DatabaseChoice(props: SettingsProps) {
     setMachine(next);
     edit({ database: next });
   };
+  const others = view.dataServers.filter((s) => s.region === form.region && engines.includes(s.engine));
+  const shared = (id: string): DatabaseSettings => ({ kind: "shared", engine: others.find((s) => s.id === id)!.engine, from: id });
   const password = useSecret(props, DATABASE_PASSWORD, databaseAccount(saved) === databaseAccount(trimDatabase(database)));
   const change = (part: Partial<OwnDatabase>) => {
     const next = { ...own, ...part };
@@ -61,7 +63,9 @@ function DatabaseChoice(props: SettingsProps) {
   const choices: { value: Place; title: string; text: string; badge?: string }[] = [
     { value: "here", title: "On the server", badge: "Recommended", text: `${Name} runs its own database there. Nothing else to set up or pay for.` },
     ...(hasDataServer(view.target)
-      ? [{ value: "machine" as const, title: "On a data server of its own", text: `The app creates a second server in your ${TARGETS[view.target].account}, for this database alone. Costs extra every month.` }] : []),
+      ? [{ value: "machine" as const, title: "On a data server of its own", text: `The app creates a second server in your ${TARGETS[view.target].account}, for this database. Other products can use it later. Costs extra every month.` }] : []),
+    ...(others.length > 0 || database?.kind === "shared"
+      ? [{ value: "shared" as const, title: others.length > 1 ? "On the data server of another product" : `On the data server of ${others[0]?.name ?? view.dataServer}`, text: `${Name} gets a database of its own there, next to the one of the other product. Costs nothing extra.` }] : []),
     ...(managed && (sizes.length > 0 || database?.kind === "managed")
       ? [{ value: "managed" as const, title: managed, text: `The app creates it in your ${TARGETS[view.target].account}. ${TARGETS[view.target].name} keeps it up to date and makes backups. Costs extra every month.` }] : []),
     { value: "own", title: "A database of your own", text: ownText(view, engines.length === 1 ? `a ${ENGINES[engines[0]!].name} server` : "a database server") },
@@ -74,12 +78,13 @@ function DatabaseChoice(props: SettingsProps) {
         onChange={(place) => {
           // A password typed for one place is never sent to another.
           password.set("");
-          edit({ database: place === "here" ? null : place === "own" ? own : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: sizes[0]?.value ?? "" } });
+          edit({ database: place === "here" ? null : place === "own" ? own : place === "shared" ? shared(others[0]!.id) : place === "machine" ? { ...machine, size: machine.size || (options.value?.defaults.size ?? "") } : { kind: "managed", size: sizes[0]?.value ?? "" } });
         }}
       />
       <Help question="Where should the database be?">
         <p><b>On the server</b> is enough for most teams. The database is on the data disk, and the backup of that disk covers it. Somebody has to make those backups.</p>
         {hasDataServer(view.target) && <p><b>On a data server of its own:</b> Choose it if the database needs more room or memory than the server of {name} has, or if you want the two kept apart. You run it yourself: somebody has to back up its disk as well.</p>}
+        {hasDataServer(view.target) && <p><b>On the data server of another product:</b> Choose it if you want one place for all databases, to look after and to pay for. No product can read the database of another, but they share the memory and the disk, and are all away when the server is. {others.length === 0 && "You have none that fits yet: give the first product a data server of its own. Then products that you set up later in the same account and region can use it too."}</p>}
         {managed && <p><b>{managed}:</b> Choose it if losing a day of work would hurt. It has daily backups of its own, and goes on working when the server is replaced. It is a second thing on the bill.</p>}
         <p><b>A database of your own:</b> Choose it if your organization has a database server that somebody looks after. Ask them for an empty database and a user that owns it.</p>
         <p><b>This can't be changed after the deployment,</b> because the app does not move the data.</p>
@@ -102,7 +107,19 @@ function DatabaseChoice(props: SettingsProps) {
             hint={view.dataFixed ? "The disk can't be changed any more, because it holds the database." : "Leave room to grow: you can't change it after the deployment."}
             onChange={(text) => changeMachine({ diskGb: text === "" ? Number.NaN : Number(text) })}
           />
-          <p>Only the server of {name} can connect to it, over the private network. The app makes up the password. Security updates of {ENGINES[database.engine].name} install themselves in the night to Sunday, and stop it for a few seconds.</p>
+          <p>Only the server of {name} can connect to it, over the private network, and those of products that you choose it for later. The app makes up the password. Security updates of {ENGINES[database.engine].name} install themselves in the night to Sunday, and stop it for a few seconds.</p>
+        </Panel>
+      )}
+      {database?.kind === "shared" && (
+        <Panel title="The data server you share">
+          {others.length > 1 && !view.dataFixed && (
+            <SelectField
+              label="Data server" value={database.from} error={undefined} choices={others.map((s) => ({ value: s.id, label: `${s.name} (${ENGINES[s.engine].name})` }))}
+              onChange={(id) => edit({ database: shared(id) })}
+            />
+          )}
+          <p>{Name} gets an empty {ENGINES[database.engine].name} database and a password that opens nothing else. The server of {name} joins the private network of the data server.</p>
+          <p>The data server belongs to the other product. That one can't be deleted while {name} uses it.</p>
         </Panel>
       )}
       {database?.kind === "managed" && (

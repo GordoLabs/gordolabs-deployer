@@ -9,6 +9,11 @@ export const ENGINES: Record<DatabaseEngine, { name: string; port: number }> = {
 
 /** What the clouds run for us. Always PostgreSQL. null: the app can't make one there. */
 export const MANAGED_DATABASE: Record<TargetId, string | null> = { digitalocean: "DigitalOcean Managed PostgreSQL", aws: "Amazon RDS for PostgreSQL", gcp: null, server: null };
+/** How many other products fit on one data server, as in terraform/modules/data-server. */
+export const DATA_SHARES = 15;
+/** The database that a product has on the data server of another one. */
+export const sharedDatabase = (engine: DatabaseEngine, { host, port, slot }: { host: string; port: number; slot: number }): Extract<DatabaseSettings, { kind: "own" }> =>
+  ({ kind: "own", engine, host, port, name: `share${slot}`, username: `share${slot}`, tls: engine !== "mongodb" });
 /** Of a database on a server of its own. */
 export const DATA_SERVER_DISK_GB = 20;
 /** Where the app can make such a server. */
