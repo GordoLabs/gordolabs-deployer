@@ -50,7 +50,7 @@ export function suggest(usage: Usage, { memoryGb, database, storage }: Needs, ta
   const trial = loss === "trial";
   const load = Math.max(MEMORY[people], { none: 0, some: 4, many: 8 }[agents]);
   const organization = isOrganization(usage);
-  // One person is better off with one thing to look after. Nothing moves the data later, so an organization starts with the safer place.
+  // One person is better off with one thing to look after. Moving the data later takes the product offline, so an organization starts with the safer place.
   const managedDatabase = !trial && people !== "one" && (organization || loss === "critical") && Boolean(database?.engines.includes("postgres")) && MANAGED_DATABASE[target] !== null;
   // Without a managed one, a second server takes the load off the first. It is one more thing to look after, so only for much use.
   const ownMachine = !trial && organization && (isBig(usage) || agents === "many") && Boolean(database?.engines.length) && hasDataServer(target);

@@ -173,10 +173,10 @@ function FinishingTasks(props: Props & { info: AppInfo | null; finishing: Finish
       {restore && (
         <section className="panel task">
           <h2><StateMark state={restore.state} /> Put the data back</h2>
-          <p>{restore.state === "done" ? `The data from the backup is on the server. ${name} starts with it now.`
+          <p>{restore.state === "done" ? `The data is in its place. ${name} starts with it now.`
             : restore.state === "failed" ? "The data is not on the server yet. When you try again, the app sends it again from the start."
-            : restore.state === "active" ? "The app is sending the backup to the server. This takes longer the more data there is. The site is offline meanwhile."
-            : `Once the site is up, the app puts the data from the backup on the server. Until then ${name} is empty, so don't use it yet.`}</p>
+            : restore.state === "active" ? "The app is sending the data to the server. This takes longer the more data there is. The site is offline meanwhile."
+            : `Once the site is up, the app puts the data ${view.restoring?.moving ? "in its new place" : "from the backup on the server"}. Until then ${name} is empty, so don't use it yet.`}</p>
           <StepLogs label="Put the data back" lines={restore.log} state={restore.state} />
         </section>
       )}
@@ -585,7 +585,7 @@ export function Manage({ api, runner, view, info, source, onSource, onChange, on
         <section>
           <div>
             <h2>Settings</h2>
-            <p>Change the address, {[...(cloud ? ["size"] : []), ...(cloud && !view.diskFixed ? ["disk"] : []), ...(view.product === "deployer" ? ["networks"] : [])].map((part) => `${part}, `).join("")}or {hasSignInChoice(view.about) ? "sign-in" : "your answers"}. You see the plan before anything changes.</p>
+            <p>Change the address, {[...(cloud ? ["size"] : []), ...(cloud && !view.diskFixed ? ["disk"] : []), ...(view.product === "deployer" ? ["networks"] : [])].map((part) => `${part}, `).join("")}{view.dataMoves && (view.about.database || view.about.storage) && "where the data is, "}or {hasSignInChoice(view.about) ? "sign-in" : "your answers"}. You see the plan before anything changes.</p>
           </div>
           <Button onClick={onChange} disabled={busy}>Change settings</Button>
         </section>

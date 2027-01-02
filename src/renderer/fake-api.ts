@@ -209,7 +209,7 @@ export function fakeView(change: Partial<DeploymentView> = {}): DeploymentView {
     settings: BLANK, hasClientSecret: false, credentials: "missing", accountLabel: null, hasResources: false, move: null, keyDue: false, off: null, turning: null, canTurnOff: change.diskFixed === true && (change.target !== "server"), canBackUp: change.stage === "ready" && change.product !== "deployer" && change.settings?.database?.kind !== "dynamodb", restoring: null, rebuilds: change.off === "off" && (change.target ?? "digitalocean") === "digitalocean",
     dnsConnected: [], ownsDnsRecord: false, dnsLeft: [],
     url: "", progress: [], review: null, finishing: null, error: null, problem: null, removalFailed: false,
-    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: change.diskFixed ?? false, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
+    canAbandon: false, canDiscard: false, diskFixed: false, dataFixed: false, dataMoves: change.diskFixed && change.settings ? { database: change.settings.database, storage: change.settings.storage } : null, dataServers: [], dataServer: null, sharesData: [], sshOpen: false, webLimit: null, canLimitWeb: change.target !== "server", canSetProject: change.target === undefined || change.target === "digitalocean" || change.target === "aws",
     releaseCommit: COMMIT, repository: PUBLIC_SOURCE.repository, branch: PUBLIC_SOURCE.branch, ownSource: null, upgradeAvailable: false, ...change,
   };
 }
@@ -355,7 +355,7 @@ export const PREVIEWS: Record<string, () => DeploymentView[]> = {
   ])),
   "backing-up": () => [fakeView({ ...created("session"), stage: "applying", turning: "backup", diskFixed: true, progress: steps(BACKUP_STEPS, 1).map((step, i) => (i === 1 ? { ...step, note: "148 MB" } : step)) })],
   restoring: () => [fakeView({
-    ...created("session"), stage: "finishing", diskFixed: true, restoring: { domain: "docs.example.com", createdAt: "2026-01-15T10:00:00.000Z" },
+    ...created("session"), stage: "finishing", diskFixed: true, restoring: { domain: "docs.example.com", createdAt: "2026-01-15T10:00:00.000Z", moving: false },
     finishing: { ...finished, setupLinkReady: false, restore: { state: "active", log: [{ at: at(0), text: "Sending the backup of docs.example.com to the server (148 MB)." }] } },
   })],
   off: () => [fakeView({ ...created("session"), stage: "off", off: "off", diskFixed: true })],
@@ -410,6 +410,7 @@ function reviewFor(target: TargetId, replaces: boolean): DeploymentView["review"
     workos: null,
     project: null,
     source: null,
+    moves: null,
   };
 }
 
@@ -704,7 +705,7 @@ export function createFakeApi(options: FakeOptions = {}): FakeApi {
       const problem = input && unreadable(input);
       if (problem) return problem;
       const { repository, branch } = input ?? common;
-      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: backup ? { ...settled.settings!, domain: backup.domain, ...(target === backup.target ? {} : { region: "", size: "" }) } : startOf(target, product, usage), restoring: backup ? { domain: backup.domain, createdAt: backup.createdAt } : null, repository, branch, ownSource: input ? ownOf(common, input) : null });
+      const view = fakeView({ id: `d${nextId++}`, target, product, environment: environment ?? null, usage: usage ?? null, settings: backup ? { ...settled.settings!, domain: backup.domain, ...(target === backup.target ? {} : { region: "", size: "" }) } : startOf(target, product, usage), restoring: backup ? { domain: backup.domain, createdAt: backup.createdAt, moving: false } : null, repository, branch, ownSource: input ? ownOf(common, input) : null });
       views.set(view.id, view);
       return { ok: true, value: view };
     },

@@ -3,6 +3,7 @@ import { DNS_NAMES, type DeployerApi, type DeploymentView, type PlanReview, type
 import { when } from "./people";
 import { ENGINES, MANAGED_DATABASE, MANAGED_STORAGE } from "../../shared/data-services";
 import { hasSignInChoice, isAnswered, isClosed, liveDomain, sizeText, TARGETS, usd, type ConfigStep, whatOf } from "../steps";
+import { MoveNote } from "./data";
 import { shortRepository } from "./source";
 import { Button, CopyRow, Help, LinkButton, Page, Panel, Progress, useSay, type PageAction, type Runner } from "../ui";
 
@@ -52,7 +53,8 @@ function ChangeLater({ view }: { view: DeploymentView }) {
   return (
     <Help question="What can I still change after I deploy?">
       <p><b>Any time:</b> the address{cloud && ", the size"} and everything you chose in the sign-in step. You see the plan again before anything changes.</p>
-      <p><b>Not any more:</b> where it runs{cloud && ", the region, the disk and the name in your account"}{(database || storage) && `, and where the ${[database && "database", storage && "files"].filter(Boolean).join(" and the ")} ${storage ? "are" : "is"}`}. For those, you set up another server.</p>
+      {(database || storage) && <p><b>With an interruption:</b> where the {[database && "database", storage && "files"].filter(Boolean).join(" and the ")} {storage ? "are" : "is"}. The app moves the data, and the site is offline meanwhile. The step <b>Data</b> says what can move.</p>}
+      <p><b>Not any more:</b> where it runs{cloud && ", the region, the disk and the name in your account"}. For those, you set up another server.</p>
     </Help>
   );
 }
@@ -152,11 +154,16 @@ function Plan({ api, runner, view, review }: { api: DeployerApi; runner: Runner;
           <p>{moves && "The app first opens the firewall to everyone, so that the new address can start working. "}About five minutes after the site first opens through Cloudflare, the app closes the server's firewall to everyone else.{say(" Keep the app open until then.")}</p>
         </Panel>
       )}
-      {view.restoring && (
+      <MoveNote view={view} moves={review.moves} to={view.settings} />
+      {view.restoring && (view.restoring.moving ? (
+        <Panel tone="note" title="The move goes on">
+          <p>The app has the copy from {when(view.restoring.createdAt)}. Once the site is up, it puts the data in the places you see below.</p>
+        </Panel>
+      ) : (
         <Panel tone="note" title="The data comes from a backup">
           <p>Once the site is up, the app puts the data that {view.restoring.domain} had on {when(view.restoring.createdAt)} on the new server.</p>
         </Panel>
-      )}
+      ))}
       {cloud && (
         <Panel tone="note" title={review.monthlyUsd !== null ? `About ${usd(review.monthlyUsd)} a month for the server` : "This costs money"}>
           <p>

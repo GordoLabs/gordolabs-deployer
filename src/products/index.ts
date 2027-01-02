@@ -48,11 +48,17 @@ export interface Product {
   /** It can send email through a mail service. `required`: it does not work without. `purpose`: what it sends, for the page that asks. */
   email?: { required?: boolean; purpose?: string; env: Env };
   /** It can use a database outside its server. `compose`: a second compose file, which takes the product's own database away. `env`: only set then. */
-  database?: { engines: DatabaseEngine[]; compose?: string; env: Env; dynamodb?: { tables: DynamoTable[]; env: Env } };
-  /** It can keep its files in object storage. `purpose`: which files, for the page that asks. */
-  storage?: { purpose?: string; env: Env };
+  database?: { engines: DatabaseEngine[]; compose?: string; env: Env; own?: OwnDatabase; dynamodb?: { tables: DynamoTable[]; env: Env } };
+  /**
+   * It can keep its files in object storage. `purpose`: which files, for the page that asks. `folders`: where each folder of the bucket is on the
+   * server, below the data folder. `stay`: files from before go on working where they are on the server, so only new ones go elsewhere.
+   */
+  storage?: { purpose?: string; env: Env; folders?: Record<string, string>; stay?: boolean };
   questions: Question[];
 }
+
+/** Its database on the server: the official image of PostgreSQL. `service`: in the Compose file; `folder`: its data, below the data folder. */
+export interface OwnDatabase { service: string; folder: string }
 
 interface DynamoKey { name: string; type: "S" | "N" | "B" }
 /** A table for the app to make. `expires`: the attribute with the time after which DynamoDB deletes an item. */
@@ -192,6 +198,22 @@ const install: Reader<Product["install"]> = (v, at) => {
   });
 };
 
+/** Below the data folder, and none that the Deployer keeps there itself. */
+const dataFolder: Reader<string> = (v, at) => {
+  const folder = text(200, FILE, "must be a folder below the data folder, such as postgres")(v, at);
+  return /^((caddy|lost\+found|secrets\.env)(\/|$)|\.)/.test(folder) ? wrong(at, "may not be one of the Deployer's own folders") : folder;
+};
+const inside = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+const folders: Reader<Record<string, string>> = (v, at) => {
+  const all = Object.entries(fields(v, at)).map(([name, folder]) => {
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name)) wrong(`${at}.${name}`, "must be the name of a folder at the top of the bucket");
+    return [name, dataFolder(folder, `${at}.${name}`)] as const;
+  });
+  if (all.length === 0 || all.length > 30) wrong(at, "must name 1 to 30 folders");
+  if (all.some(([, a], i) => all.some(([, b], j) => i < j && inside(a, b)))) wrong(at, "has a folder inside another one");
+  return Object.fromEntries(all);
+};
+
 /** The secrets the Deployer asks for itself, by where they are among the secret answers. */
 export const ownSecrets = ({ email, database, storage }: Product): string[] =>
   [...(email ? [EMAIL_PASSWORD] : []), ...(database ? [DATABASE_PASSWORD] : []), ...(storage ? [STORAGE_SECRET] : [])];
@@ -227,10 +249,11 @@ export function parseProduct(value: unknown): Product {
     database: (d, at) => (d === undefined ? undefined : shape<NonNullable<Product["database"]>>(d, at, {
       // One that only works with DynamoDB has no others.
       engines: (e, where) => (e === undefined && fields(d, at).dynamodb !== undefined ? [] : engines(e, where)), compose: maybe(composeFile), env: envOf(PLACEHOLDERS.database),
+      own: maybe((o, where) => shape<OwnDatabase>(o, where, { service: text(63, SERVICE, "must be the name of a service in the compose file"), folder: dataFolder })),
       dynamodb: (t, where) => (t === undefined ? undefined : shape<NonNullable<NonNullable<Product["database"]>["dynamodb"]>>(t, where, { tables, env: envOf(PLACEHOLDERS.dynamodb) })),
     })),
     storage: (s, at) => (s === undefined ? undefined : shape<NonNullable<Product["storage"]>>(s, at, {
-      purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.storage),
+      purpose: maybe(text(200)), env: envOf(PLACEHOLDERS.storage), folders: maybe(folders), stay: maybe(flag),
     })),
     questions: listOf(20, question),
   });
@@ -241,6 +264,10 @@ export function parseProduct(value: unknown): Product {
   const id = twice(questions.map((q) => q.id));
   if (id) wrong("questions", `has two questions with the id ${id}`);
   for (const own of ownSecrets(product)) if (questions.some((q) => q.id === own)) wrong("questions", `may not use the id ${own}: the Deployer asks for that itself`);
+  if (product.database?.own && !product.database.engines.includes("postgres")) wrong("database.own", "is for a product whose engines include postgres");
+  if (product.storage?.folders && product.storage.stay) wrong("storage.stay", "can't be used together with folders");
+  const ownFolder = product.database?.own?.folder;
+  if (ownFolder && Object.values(product.storage?.folders ?? {}).some((folder) => inside(folder, ownFolder))) wrong("storage.folders", "may not have the folder of the database");
   const connects = { database: product.database?.engines.length ? product.database.env : undefined, "database.dynamodb": product.database?.dynamodb?.env, storage: product.storage?.env };
   for (const [key, env] of Object.entries(connects)) if (env && Object.keys(env).length === 0) wrong(`${key}.env`, "needs at least one setting, or the product would not know where to connect");
   const generated = product.install.compose === undefined ? [] : product.install.generate;
@@ -294,8 +321,8 @@ export const infoOf = (product: Product): ProductInfo => ({
   id: product.id, name: product.name, summary: product.summary, data: product.data, exampleDomain: product.exampleDomain, memoryGb: product.memoryGb,
   ownerLink: product.ownerLink !== undefined, networks: opensFrom(product), customImage: product.install.compose === undefined, questions: product.questions,
   email: product.email ? { required: product.email.required ?? false, purpose: product.email.purpose ?? null } : null,
-  database: product.database ? { engines: product.database.engines, dynamodb: product.database.dynamodb !== undefined } : null,
-  storage: product.storage ? { purpose: product.storage.purpose ?? null } : null,
+  database: product.database ? { engines: product.database.engines, dynamodb: product.database.dynamodb !== undefined, own: product.database.own !== undefined } : null,
+  storage: product.storage ? { purpose: product.storage.purpose ?? null, moves: product.storage.folders ? "both" : product.storage.stay ? "away" : null, stay: product.storage.stay ?? false } : null,
   signIn: { builtin: product.signIn.builtin, oidc: product.signIn.oidc?.redirect ?? null, workos: product.signIn.workos !== undefined, workosAi: product.signIn.workos?.ai !== undefined },
   dataFolder: foldersOf(product).data,
 });

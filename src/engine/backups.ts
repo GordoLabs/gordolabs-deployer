@@ -8,8 +8,9 @@ import { pipeline as chain, PassThrough, Transform, type Readable } from "node:s
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { parseSettings } from "../main/ipc";
-import { DATABASE_ENGINES, TARGET_IDS, type DatabaseEngine, type DeploymentSettings, type FieldErrors, type TargetId } from "../shared/contract";
-import { DATA_SERVER_DISK_GB, ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE } from "../shared/data-services";
+import { DATABASE_ENGINES, TARGET_IDS, type DatabaseEngine, type DeploymentSettings, type FieldErrors, type ProductInfo, type TargetId } from "../shared/contract";
+import { DATA_SERVER_DISK_GB, databaseAccount, ENGINES, hasDataServer, MANAGED_DATABASE, MANAGED_STORAGE, storageAccount } from "../shared/data-services";
+import { databaseProblem, filesProblem, isSamePlace, type Moving } from "../shared/moves";
 import { DeployError, type Backup, type BackupContents, type Backups, type SecretBox } from "../shared/internal";
 import { rename, writeAtomic } from "./files";
 import { parseRepository } from "./source";
@@ -56,6 +57,10 @@ function readContents(json: string): BackupContents {
       database: given.database === null ? null : DATABASE_ENGINES.find((engine) => engine === given.database) ?? bad("database"), files: given.files === true,
     };
     const { database, files } = outsideOf(settings);
+    if (given.moving !== undefined) {
+      const moving = given.moving as Record<string, unknown>;
+      contents.moving = { database: moving.database === null ? null : DATABASE_ENGINES.find((engine) => engine === moving.database) ?? bad("moving"), files: moving.files === true };
+    }
     if (database !== contents.database || files !== contents.files || settings.database?.kind === "dynamodb") bad("places");
     return contents;
   } catch (error) {
@@ -64,6 +69,26 @@ function readContents(json: string): BackupContents {
 }
 
 const placeNeeded = (engine: DatabaseEngine): string => `The backup has a copy of a ${ENGINES[engine].name} database. Choose a place for it that the app sets up.`;
+
+/** What a copy for a move has besides. */
+export const copyFor = ({ database, files }: Moving, now: DeploymentSettings): NonNullable<BackupContents["moving"]> =>
+  ({ database: !database ? null : now.database === null || !("engine" in now.database) ? "postgres" : now.database.engine, files });
+
+/**
+ * A move that did not finish goes on from its copy: to where it was going, back to where the data was, or to another place that the app makes.
+ * Another one of the user's own was never looked at, and what is in it would be lost.
+ */
+export function strays({ settings: before, moving }: BackupContents, about: ProductInfo, going: Moving, now: DeploymentSettings, next: DeploymentSettings): FieldErrors {
+  const fits = <T extends DeploymentSettings["database"] | DeploymentSettings["storage"]>(moves: boolean, copied: boolean, from: T, to: T, chosen: T, account: (place: T) => string, problem: string | null): string | null => {
+    const known = [from, to].some((place) => isSamePlace(place, chosen) && account(place) === account(chosen));
+    if (!moves) return isSamePlace(to, chosen) ? null : "Another move has not finished yet. Finish that first.";
+    if (chosen?.kind === "own" && !known) return "Choose the place from before, the one you moved to, or one that the app makes. After that, you can move it again.";
+    return known ? null : copied ? problem : "The copy of the move does not have this part.";
+  };
+  const database = fits(going.database, moving?.database != null, before.database, now.database, next.database, (p) => (p?.kind === "own" ? `${databaseAccount(p)} ${p.name}` : ""), databaseProblem(about, before.database, next.database));
+  const storage = fits(going.files, moving?.files === true, before.storage, now.storage, next.storage, (p) => (p?.kind === "own" ? `${storageAccount(p)} ${p.bucket}` : ""), filesProblem(about, before.storage, next.storage));
+  return { ...(database ? { database } : {}), ...(storage ? { storage } : {}) };
+}
 
 /** What of these settings has no place for the data in the backup. */
 export function misfits({ database: engine, files, settings: before }: BackupContents, { database, storage }: DeploymentSettings): FieldErrors {
@@ -148,7 +173,7 @@ export async function inspect(file: Readable): Promise<BackupContents> {
   }
   if (header === null || zeros < 2) throw damaged("it ends early");
   const contents = readContents(header);
-  for (const [name, needed] of [["data", true], ["database.dump", contents.database !== null], ["files", contents.files]] as const) {
+  for (const [name, needed] of [["data", true], ["database.dump", (contents.database ?? contents.moving?.database ?? null) !== null], ["files", contents.files || (contents.moving?.files === true && contents.settings.storage !== null)]] as const) {
     if (needed && !seen.has(name)) throw damaged(`no ${name}`);
   }
   return contents;
